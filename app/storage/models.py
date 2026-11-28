@@ -125,6 +125,12 @@ class TelegramStatus(enum.StrEnum):
     failed = "failed"
 
 
+class TelegramChatStatus(enum.StrEnum):
+    pending = "pending"  # bot qo'shildi, admin hali ruxsat bermagan
+    approved = "approved"
+    blocked = "blocked"
+
+
 # --- Foydalanuvchilar ------------------------------------------------------
 
 
@@ -449,4 +455,29 @@ class TelegramMessage(TimestampMixin, Base):
         DateTime(timezone=True), server_default=func.now()
     )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class TelegramChat(TimestampMixin, Base):
+    """Bot qo'shilgan chat. Xabar faqat admin ruxsat bergan (`approved`) chatlarga ketadi."""
+
+    __tablename__ = "telegram_chats"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    bot_id: Mapped[int | None] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(String(256), default="")
+    kind: Mapped[str] = mapped_column(String(32), default="")  # private/group/supergroup/channel
+    username: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[TelegramChatStatus] = mapped_column(
+        _enum(TelegramChatStatus, "telegram_chat_status"), default=TelegramChatStatus.pending
+    )
+    member_status: Mapped[str] = mapped_column(String(32), default="member")  # left/kicked/...
+    event_types: Mapped[list[str]] = mapped_column(JsonType, default=list)
+    send_images: Mapped[bool] = mapped_column(Boolean, default=True)
+    added_by: Mapped[str] = mapped_column(String(128), default="")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     last_error: Mapped[str | None] = mapped_column(Text)

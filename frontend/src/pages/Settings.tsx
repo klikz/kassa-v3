@@ -1,80 +1,262 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Save, Send } from 'lucide-react'
+import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
 import { api } from '@/api/client'
-import { Alert, Badge, Button, Card, ErrorState, Input, Label, Loading, PageHeader } from '@/components/ui'
+import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader } from '@/components/ui'
+import { fmtDate } from '@/lib/utils'
 
-interface TelegramOut { enabled: boolean; chat_id: string; send_images: boolean; silent_mode: boolean; event_types: string[]; has_token: boolean; token_source: string }
+interface TelegramOut {
+  enabled: boolean
+  silent_mode: boolean
+  default_event_types: string[]
+  has_token: boolean
+  bot_username: string
+  bot_name: string
+  last_poll_at: string | null
+  poll_error: string | null
+}
+
+type ChatStatus = 'pending' | 'approved' | 'blocked'
+interface Chat {
+  id: number
+  chat_id: number
+  title: string
+  kind: string
+  username: string | null
+  status: ChatStatus
+  member_status: string
+  active: boolean
+  event_types: string[]
+  send_images: boolean
+  added_by: string
+  created_at: string | null
+  last_seen_at: string | null
+  last_error: string | null
+}
 
 const EVENT_TYPES: [string, string][] = [
-  ['after_hours', 'Ishdan tashqari begona odam'],
-  ['desk_take', 'Stoldan narsa olish (begona)'],
-  ['desk_cross', 'Mijoz kassir tomoniga o`tdi'],
+  ['after_hours', "Ishdan tashqari begona odam"],
+  ['desk_take', "Stoldan narsa olish (begona)"],
+  ['desk_cross', "Mijoz kassir tomoniga o'tdi"],
   ['money_transfer', 'Pul berish'],
-  ['hand_contact', 'Qo`l kontakti'],
-  ['handshake', 'Qo`l berib so`rashish'],
+  ['hand_contact', "Qo'l kontakti"],
+  ['handshake', "Qo'l berib so'rashish"],
   ['camera_offline', 'Kamera uzildi'],
-  ['camera_blocked', 'Kamera to`sildi'],
+  ['camera_blocked', "Kamera to'sildi"],
   ['camera_frozen', 'Kadr qotdi'],
   ['camera_moved', 'Kamera surildi'],
 ]
 
+const KIND: Record<string, string> = { private: 'Shaxsiy', group: 'Guruh', supergroup: 'Guruh', channel: 'Kanal' }
+const STATUS: Record<ChatStatus, [string, 'amber' | 'green' | 'red']> = {
+  pending: ['Ruxsat kutilmoqda', 'amber'],
+  approved: ['Ruxsat berilgan', 'green'],
+  blocked: ['Bloklangan', 'red'],
+}
+
+const KEY = ['settings', 'telegram']
+
 export default function Settings() {
-  const q = useQuery({ queryKey: ['settings', 'telegram'], queryFn: () => api<TelegramOut>('/api/settings/telegram') })
+  const q = useQuery({ queryKey: KEY, queryFn: () => api<TelegramOut>('/api/settings/telegram') })
   return (
     <>
       <PageHeader title="Sozlamalar" />
-      {q.isPending ? <Loading /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : <Telegram data={q.data} />}
-      <Card className="mt-4 p-4 text-sm text-zinc-500">Saqlash muddati va aniqlash chegaralari: T2.12 da qo'shiladi.</Card>
+      {q.isPending ? (
+        <Loading />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : (
+        <div className="max-w-3xl space-y-4">
+          <BotCard data={q.data} />
+          <Notifications key={JSON.stringify(q.data)} data={q.data} />
+          {q.data.has_token && <Chats bot={q.data.bot_username} />}
+        </div>
+      )}
+      <Card className="mt-4 max-w-3xl p-4 text-sm text-zinc-500">Saqlash muddati va aniqlash chegaralari: T2.12 da qo'shiladi.</Card>
     </>
   )
 }
 
-function Telegram({ data }: { data: TelegramOut }) {
+function BotCard({ data }: { data: TelegramOut }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ ...data })
   const [token, setToken] = useState('')
+  const [editing, setEditing] = useState(!data.has_token)
   const save = useMutation({
-    mutationFn: () => api<TelegramOut>('/api/settings/telegram', { method: 'PUT', json: { ...f, bot_token: token ? token : undefined } }),
-    onSuccess: (d) => { qc.setQueryData(['settings', 'telegram'], d); setToken('') },
+    mutationFn: (bot_token: string) => api<TelegramOut>('/api/settings/telegram/token', { method: 'PUT', json: { bot_token } }),
+    onSuccess: (d) => {
+      qc.setQueryData(KEY, d)
+      qc.invalidateQueries({ queryKey: ['telegram-chats'] })
+      setToken('')
+      setEditing(!d.has_token)
+    },
   })
-  const test = useMutation({ mutationFn: () => api<{ status: string; error: string | null }>('/api/settings/telegram/test', { method: 'POST' }) })
-  const toggle = (t: string) => setF((o) => ({ ...o, event_types: o.event_types.includes(t) ? o.event_types.filter((x) => x !== t) : [...o.event_types, t] }))
-
   return (
-    <Card className="max-w-2xl space-y-4 p-5">
+    <Card className="space-y-3 p-5">
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Telegram</h2>
+        <h2 className="flex items-center gap-2 font-semibold"><KeyRound className="size-4" /> Telegram bot</h2>
+        {data.has_token ? <Badge tone="green">Ulangan</Badge> : <Badge>Token berilmagan</Badge>}
+      </div>
+      {data.has_token && (
+        <div className="text-sm">
+          Bot: <b>{data.bot_name}</b>{' '}
+          {data.bot_username && (
+            <a className="text-sky-600 hover:underline" href={`https://t.me/${data.bot_username}`} target="_blank" rel="noreferrer">@{data.bot_username}</a>
+          )}
+          <div className="mt-1 text-zinc-500">
+            Xabar olish uchun botni kerakli guruh yoki kanalga qo'shing (yoki botga shaxsiy xabar yozing). Chat quyidagi ro'yxatda nomi bilan paydo bo'ladi, ruxsat berganingizdan keyin xabarlar keladi.
+          </div>
+          {data.poll_error && <Alert tone="red">Telegram'dan o'qishda xato: {data.poll_error}</Alert>}
+        </div>
+      )}
+      {editing ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => { e.preventDefault(); if (token.trim()) save.mutate(token.trim()) }}
+        >
+          <label className="block min-w-64 flex-1">
+            <Label hint="(@BotFather beradi; saqlangandan keyin ko'rsatilmaydi)">Bot token</Label>
+            <Input type="password" autoComplete="off" placeholder="123456789:AA..." value={token} onChange={(e) => setToken(e.target.value)} />
+          </label>
+          <Button type="submit" loading={save.isPending} disabled={!token.trim()}><Save className="size-4" /> Tekshirib saqlash</Button>
+          {data.has_token && <Button type="button" variant="secondary" onClick={() => setEditing(false)}>Bekor</Button>}
+        </form>
+      ) : (
+        <div className="flex gap-2">
+          <Button variant="secondary" onClick={() => setEditing(true)}>Tokenni almashtirish</Button>
+          <Button variant="secondary" onClick={() => save.mutate('')} loading={save.isPending}><Trash2 className="size-4" /> Botni uzish</Button>
+        </div>
+      )}
+      {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+    </Card>
+  )
+}
+
+function EventChecks({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const toggle = (t: string) => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])
+  return (
+    <div className="grid gap-1 sm:grid-cols-2">
+      {EVENT_TYPES.map(([v, l]) => (
+        <label key={v} className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={value.includes(v)} onChange={() => toggle(v)} /> {l}
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function Notifications({ data }: { data: TelegramOut }) {
+  const qc = useQueryClient()
+  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, default_event_types: data.default_event_types })
+  const save = useMutation({
+    mutationFn: () => api<TelegramOut>('/api/settings/telegram', { method: 'PUT', json: f }),
+    onSuccess: (d) => qc.setQueryData(KEY, d),
+  })
+  return (
+    <Card className="space-y-4 p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Xabar yuborish</h2>
         {f.silent_mode ? <Badge tone="amber">Ovozsiz rejim</Badge> : f.enabled ? <Badge tone="green">Yoqilgan</Badge> : <Badge>O'chiq</Badge>}
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Xabar yuborish yoqilgan</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.silent_mode} onChange={(e) => setF({ ...f, silent_mode: e.target.checked })} /> Ovozsiz rejim (hodisalar faqat yoziladi, xabar ketmaydi)</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.send_images} onChange={(e) => setF({ ...f, send_images: e.target.checked })} /> Xabarga rasm qo'shish</label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <Label hint={data.has_token ? `(saqlangan: ${data.token_source})` : '(berilmagan)'}>Bot token</Label>
-          <Input type="password" autoComplete="off" placeholder={data.has_token ? "o'zgartirish uchun kiriting" : '123456:ABC...'} value={token} onChange={(e) => setToken(e.target.value)} />
-        </label>
-        <label className="block">
-          <Label>Chat ID</Label>
-          <Input value={f.chat_id} placeholder="-100..." onChange={(e) => setF({ ...f, chat_id: e.target.value })} />
-        </label>
-      </div>
       <div>
-        <Label>Qaysi hodisalar yuborilsin</Label>
-        <div className="grid gap-1 sm:grid-cols-2">
-          {EVENT_TYPES.map(([v, l]) => (
-            <label key={v} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.event_types.includes(v)} onChange={() => toggle(v)} /> {l.replace(/`/g, "'")}</label>
-          ))}
-        </div>
+        <Label hint="(har chat uchun keyin alohida o'zgartiriladi)">Yangi chat uchun boshlang'ich hodisalar</Label>
+        <EventChecks value={f.default_event_types} onChange={(v) => setF({ ...f, default_event_types: v })} />
       </div>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
-      {test.data && (test.data.status === 'sent' ? <div className="text-sm text-emerald-600">Sinov xabari yuborildi</div> : <Alert tone="red">Yuborilmadi: {test.data.error ?? test.data.status}</Alert>)}
-      {test.isError && <Alert tone="red">{test.error.message}</Alert>}
-      <div className="flex gap-2">
-        <Button onClick={() => save.mutate()} loading={save.isPending}><Save className="size-4" /> Saqlash</Button>
-        <Button variant="secondary" onClick={() => test.mutate()} loading={test.isPending}><Send className="size-4" /> Sinov xabari</Button>
-      </div>
+      <Button onClick={() => save.mutate()} loading={save.isPending}><Save className="size-4" /> Saqlash</Button>
     </Card>
+  )
+}
+
+function Chats({ bot }: { bot: string }) {
+  const qc = useQueryClient()
+  // Yangi chat paydo bo'lishini ko'rish uchun har 5 soniyada Telegram'dan o'qiladi.
+  const q = useQuery({
+    queryKey: ['telegram-chats'],
+    queryFn: () => api<Chat[]>('/api/settings/telegram/chats/refresh', { method: 'POST' }),
+    refetchInterval: 5000,
+  })
+  return (
+    <Card className="space-y-3 p-5">
+      <div className="flex items-center justify-between">
+        <h2 className="flex items-center gap-2 font-semibold"><Users className="size-4" /> Chatlar</h2>
+        <Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ['telegram-chats'] })} loading={q.isFetching}>
+          <RefreshCw className="size-4" /> Yangilash
+        </Button>
+      </div>
+      {q.isPending ? (
+        <Loading />
+      ) : q.isError ? (
+        <ErrorState error={q.error} onRetry={() => q.refetch()} />
+      ) : q.data.length === 0 ? (
+        <Empty title="Hali chat yo'q">@{bot} ni guruhga qo'shing — u shu yerda paydo bo'ladi.</Empty>
+      ) : (
+        <div className="space-y-3">
+          {q.data.map((c) => <ChatRow key={`${c.id}-${c.status}-${c.event_types.join()}-${c.send_images}`} chat={c} />)}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function ChatRow({ chat }: { chat: Chat }) {
+  const qc = useQueryClient()
+  const [types, setTypes] = useState(chat.event_types)
+  const [open, setOpen] = useState(chat.status === 'pending')
+  const done = () => qc.invalidateQueries({ queryKey: ['telegram-chats'] })
+  const patch = useMutation({
+    mutationFn: (json: Partial<Pick<Chat, 'status' | 'event_types' | 'send_images'>>) =>
+      api<Chat>(`/api/settings/telegram/chats/${chat.id}`, { method: 'PATCH', json }),
+    onSuccess: done,
+  })
+  const del = useMutation({ mutationFn: () => api(`/api/settings/telegram/chats/${chat.id}`, { method: 'DELETE' }), onSuccess: done })
+  const test = useMutation({ mutationFn: () => api<{ status: string; error: string | null }>(`/api/settings/telegram/chats/${chat.id}/test`, { method: 'POST' }) })
+  const [label, tone] = STATUS[chat.status]
+  const dirty = types.join() !== chat.event_types.join()
+
+  return (
+    <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="text-left font-medium hover:underline" onClick={() => setOpen(!open)}>{chat.title}</button>
+        <Badge tone="blue">{KIND[chat.kind] ?? chat.kind}</Badge>
+        <Badge tone={tone}>{label}</Badge>
+        {!chat.active && <Badge tone="red">Bot chatdan chiqarilgan</Badge>}
+        <div className="ml-auto flex gap-1">
+          {chat.status !== 'approved' && (
+            <Button onClick={() => patch.mutate({ status: 'approved', event_types: types })} loading={patch.isPending}><Check className="size-4" /> Ruxsat berish</Button>
+          )}
+          {chat.status !== 'blocked' && (
+            <Button variant="secondary" onClick={() => patch.mutate({ status: 'blocked' })} loading={patch.isPending}><Ban className="size-4" /> Bloklash</Button>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 text-xs text-zinc-500">
+        {chat.username && <>@{chat.username} · </>}
+        ID {chat.chat_id}
+        {chat.added_by && <> · qo'shgan: {chat.added_by}</>}
+        {chat.created_at && <> · {fmtDate(chat.created_at)}</>}
+      </div>
+      {chat.last_error && <div className="mt-1 text-xs text-red-600">Oxirgi xato: {chat.last_error}</div>}
+      {open && (
+        <div className="mt-3 space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <div>
+            <Label>Bu chatga qaysi hodisalar yuborilsin</Label>
+            <EventChecks value={types} onChange={setTypes} />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={chat.send_images} onChange={(e) => patch.mutate({ send_images: e.target.checked })} /> Xabarga rasm qo'shish
+          </label>
+          {patch.isError && <Alert tone="red">{patch.error.message}</Alert>}
+          {test.data && (test.data.status === 'sent' ? <div className="text-sm text-emerald-600">Sinov xabari yuborildi</div> : <Alert tone="red">Yuborilmadi: {test.data.error ?? test.data.status}</Alert>)}
+          {test.isError && <Alert tone="red">{test.error.message}</Alert>}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => patch.mutate({ event_types: types })} disabled={!dirty} loading={patch.isPending}><Save className="size-4" /> Saqlash</Button>
+            <Button variant="secondary" onClick={() => test.mutate()} loading={test.isPending} disabled={!chat.active}><Send className="size-4" /> Sinov xabari</Button>
+            <Button variant="secondary" onClick={() => del.mutate()} loading={del.isPending}><Trash2 className="size-4" /> Ro'yxatdan o'chirish</Button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }

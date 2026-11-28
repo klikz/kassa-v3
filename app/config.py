@@ -34,9 +34,6 @@ class Settings(BaseSettings):
     cam_k1_customer_host: str = "192.168.0.24"
     cam_k1_cashier_host: str = "192.168.0.21"
 
-    telegram_bot_token: SecretStr = SecretStr("")
-    telegram_chat_id: str = ""
-
     data_dir: Path = Path("/var/lib/kassa")
     log_level: str = "INFO"
 

@@ -6,7 +6,7 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 - `pyproject.toml` (`uv`, Python 3.12), ruff, pytest, loguru sozlamasi.
 - `app/` papkalari: `capture`, `vision`, `logic`, `storage`, `web`, `notify`; `tools/`, `deploy/`, `tests/`.
 - `frontend/`: Vite + React 19 + TypeScript + Tailwind + shadcn/ui, oxlint (Vite shabloni standarti, ESLint o'rniga), Vitest. shadcn/ui komponentlari kerak bo'lganda T1.9 da qo'shiladi.
-- `.env.example`: `DATABASE_URL`, `REDIS_URL`, `CAMERA_USER`, `CAMERA_PASSWORD`, `TELEGRAM_BOT_TOKEN`, `DATA_DIR`.
+- `.env.example`: `DATABASE_URL`, `REDIS_URL`, `CAMERA_USER`, `CAMERA_PASSWORD`, `DATA_DIR` (Telegram token panel orqali kiritiladi).
 - Sozlamalar `pydantic-settings` orqali.
 
 **Natija:** `uv run pytest` va `npm run build` bo'sh loyihada o'tadi, ruff va ESLint toza.

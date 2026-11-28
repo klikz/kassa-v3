@@ -1,75 +1,225 @@
-"""Sozlamalar (admin): Telegram."""
+"""Sozlamalar (admin): Telegram bot va chatlar."""
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.notify.telegram import (
+    POLL_KEY,
     SETTINGS_KEY,
+    PermanentError,
+    PollState,
     TelegramSettings,
     enqueue,
+    get_me,
     load_settings,
+    poll_updates,
     process_queue,
 )
 from app.storage.audit import audit
-from app.storage.models import TelegramMessage
-from app.storage.settings import put_setting
+from app.storage.models import EventType, TelegramChat, TelegramChatStatus, TelegramMessage
+from app.storage.settings import get_setting, put_setting
 from app.web.deps import AdminUser, Db
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
+EVENT_TYPE_VALUES = {e.value for e in EventType}
+
 
 class TelegramOut(BaseModel):
     enabled: bool
-    chat_id: str
-    send_images: bool
     silent_mode: bool
-    event_types: list[str]
+    default_event_types: list[str]
     has_token: bool
-    token_source: str  # "panel", ".env" yoki ""
+    bot_username: str
+    bot_name: str
+    last_poll_at: datetime | None
+    poll_error: str | None
 
 
 class TelegramIn(BaseModel):
     enabled: bool
-    chat_id: str = Field(default="", max_length=64)
-    send_images: bool = True
     silent_mode: bool = True
-    event_types: list[str] = []
-    bot_token: str | None = Field(default=None, max_length=128)  # None = o'zgartirmaslik
+    default_event_types: list[str] = []
 
 
-def _out(cfg: TelegramSettings) -> TelegramOut:
-    src = "panel" if cfg.bot_token else (".env" if cfg.token() else "")
+class TokenIn(BaseModel):
+    bot_token: str = Field(max_length=128)  # bo'sh = o'chirish
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(timeout=15)
+
+
+def _out(db: Db, cfg: TelegramSettings) -> TelegramOut:
+    st = get_setting(db, POLL_KEY, PollState)
     return TelegramOut(
         enabled=cfg.enabled,
-        chat_id=cfg.chat_id,
-        send_images=cfg.send_images,
         silent_mode=cfg.silent_mode,
-        event_types=cfg.event_types,
-        has_token=bool(cfg.token()),
-        token_source=src,
+        default_event_types=cfg.default_event_types,
+        has_token=bool(cfg.bot_token),
+        bot_username=cfg.bot_username,
+        bot_name=cfg.bot_name,
+        last_poll_at=st.last_poll_at,
+        poll_error=st.last_error,
     )
+
+
+def _check_types(types: list[str]) -> list[str]:
+    bad = [t for t in types if t not in EVENT_TYPE_VALUES]
+    if bad:
+        raise HTTPException(422, f"Noma'lum hodisa turi: {', '.join(bad)}")
+    return list(dict.fromkeys(types))
 
 
 @router.get("/telegram", response_model=TelegramOut)
 def get_telegram(_: AdminUser, db: Db) -> TelegramOut:
-    return _out(load_settings(db))
+    return _out(db, load_settings(db))
 
 
 @router.put("/telegram", response_model=TelegramOut)
 def put_telegram(body: TelegramIn, p: AdminUser, db: Db) -> TelegramOut:
     cfg = load_settings(db)
-    data = body.model_dump(exclude={"bot_token"})
+    data = body.model_dump()
+    data["default_event_types"] = _check_types(body.default_event_types)
     new = cfg.model_copy(update=data)
-    if body.bot_token is not None:
-        new.bot_token = body.bot_token.strip()
     put_setting(db, SETTINGS_KEY, new)
-    details = {**data, "bot_token_changed": body.bot_token is not None}
-    audit(db, p.user, "settings_telegram", "settings", SETTINGS_KEY, details)
+    audit(db, p.user, "settings_telegram", "settings", SETTINGS_KEY, data)
     db.commit()
-    return _out(new)
+    return _out(db, new)
+
+
+@router.put("/telegram/token", response_model=TelegramOut)
+def put_token(body: TokenIn, p: AdminUser, db: Db) -> TelegramOut:
+    """Tokenni Telegram'da tekshirib saqlaydi (getMe). Token javobda hech qachon qaytmaydi."""
+    cfg = load_settings(db)
+    token = body.bot_token.strip()
+    if token:
+        try:
+            with _client() as c:
+                me = get_me(c, token)
+        except PermanentError as e:
+            raise HTTPException(422, f"Token noto'g'ri: {e}") from e
+        except ConnectionError as e:
+            raise HTTPException(502, f"Telegram bilan bog'lanib bo'lmadi: {e}") from e
+        cfg.bot_token = token
+        cfg.bot_id = int(me["id"])
+        cfg.bot_username = str(me.get("username", ""))
+        cfg.bot_name = str(me.get("first_name", ""))
+    else:
+        cfg.bot_token, cfg.bot_id, cfg.bot_username, cfg.bot_name = "", None, "", ""
+    put_setting(db, SETTINGS_KEY, cfg)
+    audit(
+        db, p.user, "settings_telegram_token", "settings", SETTINGS_KEY,
+        {"bot_username": cfg.bot_username, "removed": not token},
+    )  # fmt: skip
+    db.commit()
+    return _out(db, cfg)
+
+
+# --- Chatlar ------------------------------------------------------------------
+
+
+class ChatOut(BaseModel):
+    id: int
+    chat_id: int
+    title: str
+    kind: str
+    username: str | None
+    status: TelegramChatStatus
+    member_status: str
+    active: bool  # bot hali chatda
+    event_types: list[str]
+    send_images: bool
+    added_by: str
+    created_at: datetime | None
+    last_seen_at: datetime | None
+    last_error: str | None
+
+
+class ChatIn(BaseModel):
+    status: TelegramChatStatus | None = None
+    event_types: list[str] | None = None
+    send_images: bool | None = None
+
+
+def _chat_out(c: TelegramChat) -> ChatOut:
+    return ChatOut(
+        id=c.id,
+        chat_id=c.chat_id,
+        title=c.title,
+        kind=c.kind,
+        username=c.username,
+        status=c.status,
+        member_status=c.member_status,
+        active=c.member_status not in ("left", "kicked"),
+        event_types=c.event_types or [],
+        send_images=c.send_images,
+        added_by=c.added_by,
+        created_at=c.created_at,
+        last_seen_at=c.last_seen_at,
+        last_error=c.last_error,
+    )
+
+
+def _get_chat(db: Db, chat_id: int) -> TelegramChat:
+    c = db.get(TelegramChat, chat_id)
+    if c is None:
+        raise HTTPException(404, "Chat topilmadi")
+    return c
+
+
+@router.get("/telegram/chats", response_model=list[ChatOut])
+def list_chats(_: AdminUser, db: Db) -> list[ChatOut]:
+    rows = db.scalars(select(TelegramChat).order_by(TelegramChat.created_at.desc()))
+    return [_chat_out(c) for c in rows]
+
+
+@router.post("/telegram/chats/refresh", response_model=list[ChatOut])
+def refresh_chats(_: AdminUser, db: Db) -> list[ChatOut]:
+    """Botga kelgan yangilanishlarni hozir o'qiydi (notifier ishlamasa ham chat ko'rinadi)."""
+    if not load_settings(db).bot_token:
+        raise HTTPException(409, "Avval bot tokenini kiriting")
+    try:
+        with _client() as c:
+            poll_updates(db, c)
+    except PermanentError as e:
+        raise HTTPException(422, str(e)) from e
+    except ConnectionError as e:
+        raise HTTPException(502, f"Telegram bilan bog'lanib bo'lmadi: {e}") from e
+    return list_chats(_, db)
+
+
+@router.patch("/telegram/chats/{chat_pk}", response_model=ChatOut)
+def update_chat(chat_pk: int, body: ChatIn, p: AdminUser, db: Db) -> ChatOut:
+    c = _get_chat(db, chat_pk)
+    changes = body.model_dump(exclude_none=True, mode="json")
+    if body.status is not None:
+        c.status = body.status
+        if body.status == TelegramChatStatus.approved:
+            c.approved_by_user_id = p.user.id
+    if body.event_types is not None:
+        c.event_types = _check_types(body.event_types)
+    if body.send_images is not None:
+        c.send_images = body.send_images
+    audit(db, p.user, "telegram_chat_update", "telegram_chat", c.chat_id,
+          {"title": c.title, **changes})  # fmt: skip
+    db.commit()
+    return _chat_out(c)
+
+
+@router.delete("/telegram/chats/{chat_pk}", status_code=204)
+def delete_chat(chat_pk: int, p: AdminUser, db: Db) -> None:
+    """Ro'yxatdan o'chiradi. Bot chatda qolsa, keyingi xabarda yana `pending` bo'lib chiqadi."""
+    c = _get_chat(db, chat_pk)
+    audit(db, p.user, "telegram_chat_delete", "telegram_chat", c.chat_id, {"title": c.title})
+    db.delete(c)
+    db.commit()
 
 
 class TestResult(BaseModel):
@@ -77,12 +227,16 @@ class TestResult(BaseModel):
     error: str | None
 
 
-@router.post("/telegram/test", response_model=TestResult)
-def test_telegram(p: AdminUser, db: Db) -> TestResult:
-    msg = enqueue(db, f"✅ Kassa nazorati: sinov xabari ({p.user.username})", force=True)
-    assert msg is not None
+@router.post("/telegram/chats/{chat_pk}/test", response_model=TestResult)
+def test_chat(chat_pk: int, p: AdminUser, db: Db) -> TestResult:
+    c = _get_chat(db, chat_pk)
+    if not load_settings(db).bot_token:
+        raise HTTPException(409, "Avval bot tokenini kiriting")
+    (msg,) = enqueue(
+        db, f"✅ Kassa nazorati: sinov xabari ({p.user.username})", chats=[c], force=True
+    )
     db.commit()
-    with httpx.Client(timeout=15) as client:
+    with _client() as client:
         process_queue(db, client)
     m = db.get(TelegramMessage, msg.id)
     db.refresh(m)

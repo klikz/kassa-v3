@@ -68,11 +68,18 @@ Holat: `app/logic/schedule.py` (jadval, bayram, ko'chirilgan ish kuni, tungi ora
 ## [~] T2.10 Telegram (`notifier`)
 - Navbat PostgreSQL'da, internet uzilsa keyin yuboradi.
 - Xabarda hodisa, shaxs, usul, ishonch, rasm (rasm yuborish o'chirilishi mumkin).
-- `/settings` da token, chat va hodisa turlari.
+- `/settings` da bot token (faqat panel orqali), chatlar va hodisa turlari.
+- Bot biror chatga qo'shilsa, chat nomi bilan panelda paydo bo'ladi; admin ruxsat beradi/bloklaydi, har chat uchun hodisa turlari va rasm alohida.
 
 **Natija:** sinov xabari keladi; internet uzilib qaytganda navbatdagilar yuboriladi.
 
-Holat: navbat, qayta urinish (15 s → 10 daqiqa), doimiy xatoda `failed`, ovozsiz rejim, hodisa turlari filtri, `/settings` (token faqat yoziladi, ko'rsatilmaydi), sinov tugmasi tayyor; uzilish testlari soxta tarmoq bilan o'tdi. **Qolgan:** haqiqiy bot token bilan sinov xabari va hodisa xabari matni (shaxs, usul, ishonch) hodisalar tayyor bo'lgach.
+Holat:
+- [x] Navbat, qayta urinish (15 s → 10 daqiqa), doimiy xatoda `failed`, ovozsiz rejim.
+- [x] Token faqat panelda (`.env` dan olib tashlandi), saqlashda `getMe` bilan tekshiriladi, javobda qaytmaydi.
+- [x] Chatlar (`telegram_chats`): `getUpdates` orqali bot qo'shilgan/chiqarilgan chatlar, nomi, turi, kim qo'shgani; guruh supergroup'ga aylansa ID yangilanadi. Yangi chat `pending`, xabar faqat `approved` chatlarga.
+- [x] Har chat uchun hodisa turlari, rasm, sinov xabari; ruxsat/bloklash/o'chirish auditga yoziladi.
+- [ ] Haqiqiy bot bilan sinov (token kiritilgach).
+- [ ] Hodisa xabari matni (shaxs, usul, ishonch) hodisalar tayyor bo'lgach.
 
 ## [ ] T2.11 Kamera salomatligi
 - Uzilish, to'silish, kadr qotishi, surilish (kalibrovka nuqtalari joyidan ketsa) hodisalari.
