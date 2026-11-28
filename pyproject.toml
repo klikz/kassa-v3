@@ -11,6 +11,8 @@ dependencies = [
     "httpx>=0.29.0",
     "loguru>=0.8.0",
     "numpy>=2.5.5",
+    "onnx>=1.23.2",
+    "onnxruntime-gpu[cuda,cudnn]>=1.32.0",
     "opencv-python-headless>=5.1.0.95",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
@@ -18,6 +20,7 @@ dependencies = [
     "python-multipart>=0.0.34",
     "redis>=8.2.0",
     "sqlalchemy>=2",
+    "tensorrt-cu13>=11.5.0.63",
     "uvicorn[standard]>=0.54.0",
 ]
 
