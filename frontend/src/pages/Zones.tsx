@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { Circle, Image as KImage, Layer, Line, Stage, Text } from 'react-konva'
 import { ArrowLeft, Check, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react'
 import { api, zonePurposes, type Camera, type Zone } from '@/api/client'
 import { Alert, Badge, Button, Card, ErrorState, Input, Loading, PageHeader, Select } from '@/components/ui'
+import { useWidth } from '@/hooks/ui'
 import { cn } from '@/lib/utils'
 
 const purposeOf = (v: string) => zonePurposes.find((p) => p.value === v) ?? zonePurposes[zonePurposes.length - 1]
@@ -22,18 +23,6 @@ function useImage(src: string) {
     i.src = src
   }, [src])
   return { img, error }
-}
-
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(800)
-  useEffect(() => {
-    if (!ref.current) return
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
-    ro.observe(ref.current)
-    return () => ro.disconnect()
-  }, [])
-  return { ref, w }
 }
 
 export default function Zones() {
@@ -215,7 +204,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
           <Card className="space-y-3 p-4">
             <div className="text-sm font-medium">Yangi zona</div>
             <Select value={purpose} onChange={(e) => { setPurpose(e.target.value); setDraft([]) }}>
-              {zonePurposes.map((p) => (
+              {zonePurposes.filter((p) => p.value !== 'desk_divider').map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label} ({p.kind === 'line' ? 'chiziq' : 'zona'})
                 </option>

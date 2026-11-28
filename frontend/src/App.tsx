@@ -14,6 +14,7 @@ import UserDetail from '@/pages/UserDetail'
 import Users from '@/pages/Users'
 
 const Zones = lazy(() => import('@/pages/Zones'))
+const Floorplan = lazy(() => import('@/pages/Floorplan'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -60,7 +61,7 @@ export default function App() {
               <Route path="persons/:id" element={<Placeholder title="Shaxs" task="T2.6" />} />
               <Route path="staff" element={<Placeholder title="Kassir va kassa xodimlari" task="T2.6" />} />
               <Route path="staff/:id" element={<Placeholder title="Xodim" task="T2.6" />} />
-              <Route path="floorplan" element={<Placeholder title="Xona chizmasi" task="T1.11" />} />
+              <Route path="floorplan" element={<Suspense fallback={<Loading />}><Floorplan /></Suspense>} />
               <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
               <Route path="cameras" element={admin(<Cameras />)} />
               <Route path="cameras/:id/zones" element={admin(<Suspense fallback={<Loading />}><Zones /></Suspense>)} />

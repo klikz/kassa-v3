@@ -115,5 +115,34 @@ export const zonePurposes: { value: string; label: string; kind: ZoneKind; color
   { value: 'customer_side', label: 'Mijoz tomoni', kind: 'polygon', color: '#10b981' },
   { value: 'cashier_seat', label: 'Kassir joyi', kind: 'polygon', color: '#6366f1' },
   { value: 'ignore', label: "E'tiborsiz joy", kind: 'polygon', color: '#71717a' },
+  { value: 'desk_divider', label: "Stol o'rtasi", kind: 'line', color: '#f97316' },
   { value: 'custom', label: 'Boshqa', kind: 'polygon', color: '#ec4899' },
 ]
+
+// --- Xona chizmasi ---
+export interface Door { id: string; kind: 'customer' | 'staff'; x1: number; y1: number; x2: number; y2: number; depth: number }
+export interface Desk {
+  id: string; till: number; x: number; y: number; w: number; h: number; rotation: number
+  height: number; cashier_side: 'top' | 'bottom'; side_depth: number
+}
+export interface Column { x: number; y: number; w: number; h: number }
+export interface Wall { x1: number; y1: number; x2: number; y2: number }
+export interface CameraPlacement { camera_id: string; x: number; y: number; height: number; yaw: number; fov: number; range: number }
+export interface FloorplanData {
+  room: { width: number; height: number }
+  walls: Wall[]
+  columns: Column[]
+  doors: Door[]
+  desks: Desk[]
+  cameras: CameraPlacement[]
+}
+export interface Floorplan { id: number | null; version: number; is_active: boolean; data: FloorplanData; comment: string; created_at: string | null }
+export interface Coverage {
+  cell_w: number; cell_h: number; grid: number[][]; uncovered_ratio: number; single_ratio: number
+  per_camera: Record<string, number>; gaps: { area_m2: number; x: number; y: number; w: number; h: number }[]
+}
+export interface Calibration {
+  camera_id: string; plane: 'floor' | 'desk'; plane_height_m: number
+  image_points: [number, number][]; plan_points: [number, number][]; homography: number[][]
+  error_m: number; max_error_m: number | null; per_point_m: number[] | null; method: string | null; ok: boolean
+}

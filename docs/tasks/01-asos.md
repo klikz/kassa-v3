@@ -80,16 +80,20 @@ Holat: karkas tayyor, panel porti **8800** (serverda 8000 band). Hali yozilmagan
 
 Holat: API va sahifalar tayyor. Uchala 1-kassa kamerasidan panel orqali kadr olinadi (~1.5 s). Kamera uchun alohida parol `.env` da `CAM_<ID>_PASSWORD` (UI'dan parol kiritish hali yo'q). Zona muharriri brauzerda qo'lda tekshirilmagan.
 
-## [ ] T1.11 Xona chizmasi muharriri
+## [x] T1.11 Xona chizmasi muharriri
 - `/floorplan`: xona o'lchami, devor, ustun, eshiklar (mijoz va xodim), stollar (kassir va mijoz tomoni bilan), kameralar (joyi, balandligi, yo'nalishi, ko'rish burchagi).
 - Chizma versiyalanadi.
 - Kameralar qamrovi va bo'sh joylar ko'rsatiladi.
 
 **Natija:** 1-kassa xonasi chiziladi, kamera qamrovi va bo'sh joylar ko'rinadi.
 
-## [ ] T1.12 Kalibrovka
+Holat: muharrir, versiyalar va qamrov xaritasi (0/1/2+ kamera, bo'sh joylar ro'yxati) tayyor. Hozirgi namunaviy chizma (8×6 m) taxminiy: haqiqiy o'lchamlar T3.3 da kiritiladi.
+
+## [x] T1.12 Kalibrovka
 - Kamera kadrida va chizmada kamida 4 ta mos nuqta → homografiya (pol va stol tekisligi alohida).
 - Kalibrovka xatosini ko'rsatish.
 - Chizmadan eshik zonasi, kirish/chiqish chiziqlari, stol zonalari va tomonlar avtomatik hosil bo'ladi.
 
 **Natija:** video faylda kalibrovka xatosi ko'rsatiladi; zonalar kadrga to'g'ri tushadi.
+
+Holat: homografiya kadrning nisbiy koordinatalarida (0..1) saqlanadi. Xato 5+ nuqtada leave-one-out, 4 nuqtada esa 0 (ogohlantirish bilan), alohida tekshiruv nuqtalari ham qo'llab-quvvatlanadi. Kalibrovka saqlanganda eshik zonasi, kirish chizig'i, stol, stol o'rtasi, kassir/mijoz tomonlari kadrga avtomatik tushadi (kadr chegarasida kesiladi). Sun'iy homografiyada testlangan; haqiqiy xona kalibrovkasi T3.3 da.
