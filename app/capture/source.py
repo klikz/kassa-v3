@@ -59,6 +59,17 @@ def build_rtsp_url(
     return f"rtsp://{auth}{host}:{port}{path}"
 
 
+def with_credentials(url: str, user: str, password: str) -> str:
+    """To'liq RTSP manzilga login/parol qo'shadi (manzilda allaqachon bo'lmasa)."""
+    if not user or "://" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    if "@" in rest.split("/", 1)[0]:
+        return url
+    auth = quote(user, safe="") + (":" + quote(password, safe="") if password else "")
+    return f"{scheme}://{auth}@{rest}"
+
+
 def redact_url(url: str) -> str:
     """Loglar va UI uchun: paroli yashirilgan manzil."""
     if "://" in url and "@" in url.split("://", 1)[1].split("/", 1)[0]:

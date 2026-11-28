@@ -70,13 +70,15 @@ Holat: API (`/api/users`, testlar bilan) va `/users`, `/users/:id`, `/profile` s
 
 Holat: karkas tayyor, panel porti **8800** (serverda 8000 band). Hali yozilmagan sahifalar "tayyor emas" belgisi va task raqami bilan ochiladi. Brauzerda vizual tekshirish hali qilinmagan.
 
-## [ ] T1.10 Kameralar va zonalar
+## [x] T1.10 Kameralar va zonalar
 - `/cameras`: kamera qo'shish (ID, nom, IP/kanal yoki RTSP URL, vazifa, kassa raqami), holati, oxirgi kadr.
 - Parol UI'da ko'rsatilmaydi; standart qiymat `.env` dan.
 - `/cameras/:id/zones`: kadr ustida zona va chiziq chizish (react-konva).
 - Boshlang'ich yozuvlar: `cam-general` (192.168.0.52), `cam-k1-customer` (192.168.0.24), `cam-k1-cashier` (192.168.0.21).
 
 **Natija:** video fayl manbali kamera qo'shilib, ustida zona chiziladi va saqlanadi.
+
+Holat: API va sahifalar tayyor. Uchala 1-kassa kamerasidan panel orqali kadr olinadi (~1.5 s). Kamera uchun alohida parol `.env` da `CAM_<ID>_PASSWORD` (UI'dan parol kiritish hali yo'q). Zona muharriri brauzerda qo'lda tekshirilmagan.
 
 ## [ ] T1.11 Xona chizmasi muharriri
 - `/floorplan`: xona o'lchami, devor, ustun, eshiklar (mijoz va xodim), stollar (kassir va mijoz tomoni bilan), kameralar (joyi, balandligi, yo'nalishi, ko'rish burchagi).

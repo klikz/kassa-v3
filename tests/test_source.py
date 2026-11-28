@@ -84,3 +84,10 @@ def test_missing_file_retries_without_crash(tmp_path):
     assert src.stats.last_error
     assert src.latest() is None
     src.stop()
+
+
+def test_with_credentials():
+    from app.capture.source import with_credentials
+
+    assert with_credentials("rtsp://1.2.3.4/a", "u", "p:1") == "rtsp://u:p%3A1@1.2.3.4/a"
+    assert with_credentials("rtsp://x:y@1.2.3.4/a", "u", "p") == "rtsp://x:y@1.2.3.4/a"

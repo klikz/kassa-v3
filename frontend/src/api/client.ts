@@ -61,3 +61,59 @@ export interface User {
 }
 
 export const roleLabel: Record<Role, string> = { admin: 'Admin', kuzatuvchi: 'Kuzatuvchi' }
+
+export type CameraRole = 'general' | 'customer' | 'cashier'
+export type SourceKind = 'rtsp' | 'file' | 'webcam'
+
+export interface CameraIn {
+  name: string
+  role: CameraRole
+  till: number | null
+  source_kind: SourceKind
+  host: string | null
+  channel: number
+  port: number
+  rtsp_url: string | null
+  rtsp_path_main: string | null
+  rtsp_path_sub: string | null
+  source_path: string | null
+  enabled: boolean
+  record: boolean
+  description: string
+}
+
+export interface Camera extends CameraIn {
+  id: string
+  created_at: string
+  info: Record<string, unknown> | null
+  stream_url: string | null
+  credentials_source: string
+  status: { snapshot_ok?: boolean; snapshot_at?: number; error?: string | null } | null
+}
+
+export const cameraRoleLabel: Record<CameraRole, string> = {
+  general: 'Umumiy',
+  customer: 'Mijoz yuzi',
+  cashier: 'Kassirga qaratilgan',
+}
+
+export type ZoneKind = 'polygon' | 'line'
+export interface Zone {
+  id?: number
+  name: string
+  purpose: string
+  kind: ZoneKind
+  points: [number, number][]
+  auto?: boolean
+}
+
+export const zonePurposes: { value: string; label: string; kind: ZoneKind; color: string }[] = [
+  { value: 'door', label: 'Eshik zonasi', kind: 'polygon', color: '#8b5cf6' },
+  { value: 'entry_line', label: "Kirish/chiqish chizig'i", kind: 'line', color: '#ef4444' },
+  { value: 'desk', label: 'Stol yuzasi', kind: 'polygon', color: '#f59e0b' },
+  { value: 'cashier_side', label: 'Kassir tomoni', kind: 'polygon', color: '#0ea5e9' },
+  { value: 'customer_side', label: 'Mijoz tomoni', kind: 'polygon', color: '#10b981' },
+  { value: 'cashier_seat', label: 'Kassir joyi', kind: 'polygon', color: '#6366f1' },
+  { value: 'ignore', label: "E'tiborsiz joy", kind: 'polygon', color: '#71717a' },
+  { value: 'custom', label: 'Boshqa', kind: 'polygon', color: '#ec4899' },
+]

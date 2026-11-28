@@ -1,16 +1,19 @@
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { ApiError, type Role } from '@/api/client'
 import Layout from '@/components/Layout'
 import { ErrorState, Loading } from '@/components/ui'
 import { useMe } from '@/hooks/auth'
+import Cameras from '@/pages/Cameras'
 import Login from '@/pages/Login'
 import NotFound from '@/pages/NotFound'
 import Placeholder from '@/pages/Placeholder'
 import Profile from '@/pages/Profile'
 import UserDetail from '@/pages/UserDetail'
 import Users from '@/pages/Users'
+
+const Zones = lazy(() => import('@/pages/Zones'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -59,8 +62,8 @@ export default function App() {
               <Route path="staff/:id" element={<Placeholder title="Xodim" task="T2.6" />} />
               <Route path="floorplan" element={<Placeholder title="Xona chizmasi" task="T1.11" />} />
               <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
-              <Route path="cameras" element={admin(<Placeholder title="Kameralar" task="T1.10" />)} />
-              <Route path="cameras/:id/zones" element={admin(<Placeholder title="Zonalar" task="T1.10" />)} />
+              <Route path="cameras" element={admin(<Cameras />)} />
+              <Route path="cameras/:id/zones" element={admin(<Suspense fallback={<Loading />}><Zones /></Suspense>)} />
               <Route path="schedule" element={admin(<Placeholder title="Ish jadvali" task="T2.9" />)} />
               <Route path="settings" element={admin(<Placeholder title="Sozlamalar" task="T2.12" />)} />
               <Route path="users" element={admin(<Users />)} />
