@@ -2,13 +2,23 @@
 
 Maqsad: odamlarni kuzatish, tanish, sessiyalar, ishdan tashqari nazorat va Telegram. Yozib olingan video bilan ishlab chiqiladi.
 
-## [ ] T2.1 `vision` jarayoni va kuzatuv
+## [~] T2.1 `vision` jarayoni va kuzatuv
 - Odam detektori (boshlang'ich RTMDet) + tana nuqtalari (RTMPose) + ByteTrack, ONNX Runtime TensorRT FP16.
 - Bir nechta kamera kadrlari bitta paketda; kassa kameralari 25 kadr/s.
 - Natijalar Redis orqali `web` ga, doimiy ma'lumot PostgreSQL'ga.
 - Modellar almashtiriladigan interfeys ortida.
 
 **Natija:** 3 ta video fayl bir vaqtda 25 kadr/s da tahlil qilinadi, treklar barqaror.
+
+Holat:
+- [x] Modellar `app/vision/models.py` da `Detector` / `PoseModel` interfeyslari ortida; `tools/prepare_models.py` yuklaydi va tayyorlaydi.
+- [x] Detektor: YOLOX-X human-art (Apache-2.0). RTMDet ning katta o'lchamlari tayyor ONNX holatida yo'q (faqat nano), shuning uchun boshlang'ich model shu; RTMDet/D-FINE/RT-DETR bilan solishtirish 3-bosqichda. mmdeploy eksportidagi TopK TensorRT'da qurilmaydi, graf NMS dan oldin kesildi, NMS Python'da.
+- [x] Poza: RTMPose-x 384x288, barcha kameralarning odamlari bitta paketda (TensorRT dinamik profil 1..32).
+- [x] ByteTrack (`app/vision/tracker.py`, o'z amalga oshirish): ikki bosqichli bog'lash, Kalman, yo'qolgan trek 2 s saqlanadi; vaqt soniyada.
+- [x] `app/vision/main.py`: Redis (`kassa:vision:<kamera>`, `kassa:vision` kanali, `kassa:vision_status:<kamera>`), `tracks` jadvali.
+- [x] RTX 4090, TensorRT FP16: detektor 4.4 ms/kadr, poza ~4 ms (3 kamera birga). 3 ta video fayl va 3 ta jonli kamera bir vaqtda kamera tezligida (20/25 kadr/s) tahlil qilindi, kechikish < 15 ms.
+- [ ] Treklar barqarorligi odamlar bor kunduzgi yozuvda tekshiriladi (tungi sinov yozuvida xona bo'sh edi; yolg'on detektsiya bo'lmadi).
+- [ ] Kameralar 25 kadr/s ga o'tkazilishi kerak (hozir umumiy va kassir kameralari 20 kadr/s; T3).
 
 ## [ ] T2.2 Pol xaritasida umumiy trek
 - Har kameradagi odam (oyoq nuqtasi) homografiya orqali chizmaga.

@@ -1,0 +1,105 @@
+"""Model vaznlarini yuklab olish va tayyorlash: `uv run python -m tools.prepare_models`.
+
+Hammasi ruxsat beruvchi litsenziyali (Apache-2.0). Yuklangan fayllar sha256 bilan tekshiriladi.
+YOLOX eksporti NMS bilan keladi; TensorRT undagi TopK ni qura olmaydi (K > 3840), shuning uchun
+graf NMS dan oldin kesiladi: chiqish `boxes` (1, 8400, 4) va `scores` (1, 8400) - odam sinfi.
+NMS `app/vision/models.py` da bajariladi.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODELS = ROOT / "models"
+MM = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk"
+ZOO = "https://github.com/opencv/opencv_zoo/raw/main/models"
+
+# nom: (manba, sha256 (yuklangan fayl), zip ichidagi fayl yoki None)
+SOURCES = {
+    "det_yolox_x_humanart_e2e.onnx": (
+        f"{MM}/yolox_x_8xb8-300e_humanart-a39d44ed.zip",
+        "1c6fccc5cd450eb5",
+        "end2end.onnx",
+    ),
+    "pose_rtmpose_x_body7_384x288.onnx": (
+        f"{MM}/rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip",
+        "1174dd5ccf780501",
+        "end2end.onnx",
+    ),
+    "face_yunet_2023mar.onnx": (
+        f"{ZOO}/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+        "8f2383e4dd3cfbb4",
+        None,
+    ),
+    "face_sface_2021dec.onnx": (
+        f"{ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
+        "0ba9fbfa01b5270c",
+        None,
+    ),
+}
+
+
+def fetch(name: str) -> None:
+    url, sha_prefix, member = SOURCES[name]
+    print(f"yuklanmoqda: {url}")
+    data = urllib.request.urlopen(url, timeout=120).read()  # noqa: S310 - doimiy manzillar
+    digest = hashlib.sha256(data).hexdigest()
+    if not digest.startswith(sha_prefix):
+        sys.exit(f"{name}: sha256 mos emas ({digest[:16]} != {sha_prefix})")
+    if member:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            (path,) = [n for n in z.namelist() if n.endswith("/" + member)]
+            data = z.read(path)
+    (MODELS / name).write_bytes(data)
+
+
+def cut_yolox(src: Path, dst: Path) -> None:
+    import numpy as np
+    import onnx
+    from onnx import helper, numpy_helper, shape_inference
+    from onnx.utils import Extractor
+
+    model = shape_inference.infer_shapes(onnx.load(str(src)))
+    g = model.graph
+    prod = {o: n for n in g.node for o in n.output}
+    nms = next(n for n in g.node if n.op_type == "NonMaxSuppression")
+    boxes = prod[nms.input[0]].input[0]  # Gather(boxes, topk_idx) -> (1, 8400, 4)
+    topk = next(n for n in g.node if n.op_type == "TopK")
+    scores = prod[prod[topk.input[0]].input[0]].input[0]  # Squeeze(ReduceMax(cls*obj))
+    sub = Extractor(model).extract_model(["input"], [boxes, scores])
+    sg = sub.graph
+    # Faqat 0-sinf (odam): scores[:, :, 0]
+    sg.initializer.append(numpy_helper.from_array(np.array(0), "cls0"))
+    sg.node.append(helper.make_node("Gather", [scores, "cls0"], ["scores"], axis=2))
+    sg.node.append(helper.make_node("Identity", [boxes], ["boxes"]))
+    del sg.output[:]
+    sg.output.extend(
+        [
+            helper.make_tensor_value_info("boxes", onnx.TensorProto.FLOAT, [1, None, 4]),
+            helper.make_tensor_value_info("scores", onnx.TensorProto.FLOAT, [1, None]),
+        ]
+    )
+    onnx.checker.check_model(sub)
+    onnx.save(sub, str(dst))
+    print(f"tayyor: {dst.name}")
+
+
+def main() -> None:
+    MODELS.mkdir(exist_ok=True)
+    for name in SOURCES:
+        if not (MODELS / name).is_file():
+            fetch(name)
+    det = MODELS / "det_yolox_x_humanart.onnx"
+    if not det.is_file():
+        cut_yolox(MODELS / "det_yolox_x_humanart_e2e.onnx", det)
+    print("modellar tayyor:", ", ".join(sorted(p.name for p in MODELS.glob("*.onnx"))))
+
+
+if __name__ == "__main__":
+    main()

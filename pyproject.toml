@@ -19,6 +19,7 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "python-multipart>=0.0.34",
     "redis>=8.2.0",
+    "scipy>=1.18.1",
     "sqlalchemy>=2",
     "tensorrt-cu13>=10,<11",
     "uvicorn[standard]>=0.54.0",

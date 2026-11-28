@@ -38,3 +38,25 @@ to'qnashmaslik uchun alohida raqamli baza tanlash mumkin (`/1`, `/2`, ...).
 ```bash
 uv run python -m tools.check_env --onnx-test
 ```
+
+## 5. Modellar
+```bash
+uv run python -m tools.prepare_models
+```
+Yuklaydi (sha256 tekshiriladi) va `models/` ga joylaydi. Hammasi Apache-2.0:
+
+| Fayl | Vazifa | Manba |
+|---|---|---|
+| `det_yolox_x_humanart.onnx` | Odam detektori (YOLOX-X, NMS dan oldin kesilgan) | OpenMMLab (mmpose rtmposev1 onnx_sdk) |
+| `pose_rtmpose_x_body7_384x288.onnx` | 17 tana nuqtasi (RTMPose-x) | OpenMMLab |
+| `face_yunet_2023mar.onnx` | Yuz aniqlash (YuNet) | OpenCV Zoo |
+| `face_sface_2021dec.onnx` | Yuz vektori (SFace) | OpenCV Zoo |
+
+TensorRT engine birinchi ishga tushishda quriladi (~2 daqiqa) va `models/trt_cache/` da saqlanadi.
+
+## 6. Tahlil jarayoni
+```bash
+uv run python -m app.vision.main            # bazadagi yoqilgan kameralar
+uv run python -m app.vision.main --files cam-general=video.mkv --duration 60 --no-db --report
+```
+

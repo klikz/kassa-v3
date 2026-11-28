@@ -1,0 +1,329 @@
+"""`vision` jarayoni: kameralar -> odam detektori -> tana nuqtalari -> ByteTrack.
+
+Har siklda barcha kameralarning eng yangi kadrlari olinadi (tahlil sekinlashsa eski kadrlar
+to'planmaydi, tashlab ketilgani hisoblanadi), poza barcha kameralarning odamlari uchun bitta
+paketda. Natijalar:
+- Redis `kassa:vision:<kamera>` (oxirgi holat, 5 s) va `kassa:vision` kanali (jonli sahifa);
+- Redis `kassa:vision_status:<kamera>`: kadr tezligi, kechikish, tashlangan kadrlar;
+- PostgreSQL `tracks`: trek boshlanishi va tugashi (qisqa xulosa bilan).
+
+Ishga tushirish:
+    uv run python -m app.vision.main                       # bazadagi yoqilgan kameralar
+    uv run python -m app.vision.main --files cam-general=data/test_videos/cam-general.mkv \
+        --files cam-k1-customer=... --duration 60 --no-db  # yozib olingan video bilan
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import signal
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import numpy as np
+from loguru import logger
+
+from app.capture.source import Frame, SourceConfig, SourceKind, VideoSource
+from app.vision.models import Detector, PoseModel
+from app.vision.tracker import ByteTracker, Track
+
+PREFIX = "kassa:"
+CHANNEL = PREFIX + "vision"
+STATUS_TTL = 10
+
+
+@dataclass
+class CameraStats:
+    processed: int = 0
+    dropped: int = 0
+    window: list[float] = field(default_factory=list)
+    lag_ms: float = 0.0
+    persons: int = 0
+    ids: set[int] = field(default_factory=set)
+
+    def tick(self, now: float) -> None:
+        self.processed += 1
+        self.window.append(now)
+        cut = now - 2.0
+        while self.window and self.window[0] < cut:
+            self.window.pop(0)
+
+    @property
+    def fps(self) -> float:
+        if len(self.window) < 2:
+            return 0.0
+        return (len(self.window) - 1) / max(self.window[-1] - self.window[0], 1e-6)
+
+
+@dataclass
+class CameraWorker:
+    camera_id: str
+    source: VideoSource
+    tracker: ByteTracker = field(default_factory=ByteTracker)
+    last_index: int = -1
+    stats: CameraStats = field(default_factory=CameraStats)
+    db_ids: dict[int, int] = field(default_factory=dict)  # trek raqami -> tracks.id
+
+
+def track_payload(t: Track, kps: np.ndarray | None) -> dict[str, Any]:
+    d: dict[str, Any] = {
+        "id": t.id,
+        "box": [round(float(v), 1) for v in t.box],
+        "score": round(t.score, 3),
+        "seen": t.det_index >= 0,
+    }
+    if kps is not None:
+        d["kps"] = [[round(float(x), 1), round(float(y), 1), round(float(s), 2)] for x, y, s in kps]
+    return d
+
+
+class TrackStore:
+    """Treklarni PostgreSQL'ga yozadi (sekundiga bir marta, bitta tranzaksiyada)."""
+
+    def __init__(self) -> None:
+        from app.storage.db import SessionLocal
+
+        self.Session = SessionLocal
+        self.pending_start: list[tuple[CameraWorker, Track]] = []
+        self.pending_end: list[tuple[CameraWorker, Track]] = []
+        self.last_flush = 0.0
+
+    def started(self, w: CameraWorker, t: Track) -> None:
+        self.pending_start.append((w, t))
+
+    def ended(self, w: CameraWorker, t: Track) -> None:
+        self.pending_end.append((w, t))
+
+    def flush(self, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self.last_flush < 1.0:
+            return
+        self.last_flush = now
+        if not self.pending_start and not self.pending_end:
+            return
+        from app.storage.models import Track as TrackRow
+
+        with self.Session() as db:
+            rows = []
+            for w, t in self.pending_start:
+                row = TrackRow(
+                    camera_id=w.camera_id,
+                    local_id=t.id,
+                    started_at=datetime.fromtimestamp(t.first_ts, UTC),
+                )
+                db.add(row)
+                rows.append((w, t, row))
+            db.flush()
+            for w, t, row in rows:
+                w.db_ids[t.id] = row.id
+            for w, t in self.pending_end:
+                row_id = w.db_ids.pop(t.id, None)
+                row = db.get(TrackRow, row_id) if row_id else None
+                if row is None:
+                    continue
+                row.ended_at = datetime.fromtimestamp(t.last_ts, UTC)
+                row.summary = {
+                    "hits": t.hits,
+                    "duration_s": round(t.last_ts - t.first_ts, 2),
+                    "last_box": [round(float(v), 1) for v in t.box],
+                }
+            db.commit()
+        self.pending_start.clear()
+        self.pending_end.clear()
+
+
+class Pipeline:
+    def __init__(
+        self,
+        detector: Detector,
+        pose: PoseModel | None,
+        workers: list[CameraWorker],
+        redis: Any | None = None,
+        store: TrackStore | None = None,
+    ) -> None:
+        self.detector = detector
+        self.pose = pose
+        self.workers = workers
+        self.redis = redis
+        self.store = store
+        self.timing = {"det": 0.0, "pose": 0.0, "cycles": 0}
+
+    def collect(self) -> list[tuple[CameraWorker, Frame]]:
+        batch = []
+        for w in self.workers:
+            f = w.source.latest()
+            if f is None or f.index == w.last_index:
+                continue
+            if w.last_index >= 0 and f.index > w.last_index + 1:
+                w.stats.dropped += f.index - w.last_index - 1
+            w.last_index = f.index
+            batch.append((w, f))
+        return batch
+
+    def step(self, batch: list[tuple[CameraWorker, Frame]]) -> None:
+        images = [f.image for _, f in batch]
+        t0 = time.perf_counter()
+        dets = self.detector(images)
+        t1 = time.perf_counter()
+        kps = self.pose(images, dets) if self.pose else [None] * len(images)
+        t2 = time.perf_counter()
+        self.timing["det"] += t1 - t0
+        self.timing["pose"] += t2 - t1
+        self.timing["cycles"] += 1
+        now = time.time()
+        pipe = self.redis.pipeline(transaction=False) if self.redis else None
+        for (w, f), d, k in zip(batch, dets, kps, strict=True):
+            tracks = w.tracker.update(d, f.ts)
+            w.stats.tick(now)
+            w.stats.lag_ms = (now - f.ts) * 1000
+            w.stats.persons = len(tracks)
+            w.stats.ids.update(t.id for t in tracks)
+            if self.store:
+                for t in w.tracker.started:
+                    self.store.started(w, t)
+                for t in w.tracker.ended:
+                    self.store.ended(w, t)
+            if pipe is not None:
+                h, wd = f.image.shape[:2]
+                payload = {
+                    "camera_id": w.camera_id,
+                    "ts": f.ts,
+                    "frame": f.index,
+                    "size": [wd, h],
+                    "tracks": [
+                        track_payload(t, k[t.det_index] if k is not None and t.det_index >= 0
+                                      else None)
+                        for t in tracks
+                    ],
+                }  # fmt: skip
+                js = json.dumps(payload, separators=(",", ":"))
+                pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
+                pipe.publish(CHANNEL, js)
+        if pipe is not None:
+            for w, _ in batch:
+                pipe.set(f"{PREFIX}vision_status:{w.camera_id}", json.dumps(self.status(w)),
+                         ex=STATUS_TTL)  # fmt: skip
+            pipe.execute()
+        if self.store:
+            self.store.flush()
+
+    @staticmethod
+    def status(w: CameraWorker) -> dict[str, Any]:
+        st = w.source.stats
+        return {
+            "fps": round(w.stats.fps, 1),
+            "source_fps": round(st.fps, 1),
+            "lag_ms": round(w.stats.lag_ms),
+            "persons": w.stats.persons,
+            "processed": w.stats.processed,
+            "dropped": w.stats.dropped,
+            "connected": st.connected,
+            "updated": time.time(),
+        }
+
+    def run(self, stop: threading.Event, duration: float | None = None) -> None:
+        start = time.monotonic()
+        last_log = start
+        while not stop.is_set():
+            if duration and time.monotonic() - start > duration:
+                break
+            batch = self.collect()
+            if not batch:
+                time.sleep(0.002)
+                continue
+            self.step(batch)
+            if time.monotonic() - last_log > 10:
+                last_log = time.monotonic()
+                logger.info(
+                    "vision: {}",
+                    ", ".join(f"{w.camera_id} {w.stats.fps:.1f} kadr/s" for w in self.workers),
+                )
+        if self.store:
+            for w in self.workers:
+                for t in w.tracker.flush():
+                    self.store.ended(w, t)
+            self.store.flush(force=True)
+
+    def report(self) -> dict[str, Any]:
+        c = max(self.timing["cycles"], 1)
+        return {
+            "det_ms": round(self.timing["det"] / c * 1000, 1),
+            "pose_ms": round(self.timing["pose"] / c * 1000, 1),
+            "cameras": {
+                w.camera_id: {**self.status(w), "track_ids": len(w.stats.ids)} for w in self.workers
+            },
+        }
+
+
+def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
+    from sqlalchemy import select
+
+    from app.capture.cameras import source_config
+    from app.config import get_settings
+    from app.storage.db import SessionLocal
+    from app.storage.models import Camera
+
+    settings = get_settings()
+    with SessionLocal() as db:
+        cams = db.scalars(select(Camera).where(Camera.enabled.is_(True)).order_by(Camera.id))
+        return [(c.id, source_config(c, settings, width=width)) for c in cams]
+
+
+def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
+    from app.log import setup_logging
+
+    ap = argparse.ArgumentParser(description="Kassa vision jarayoni")
+    ap.add_argument("--files", action="append", default=[], help="kamera_id=video_fayl")
+    ap.add_argument("--width", type=int, default=1920, help="tahlil kadri kengligi")
+    ap.add_argument("--duration", type=float, default=None, help="soniya (sinov uchun)")
+    ap.add_argument("--no-db", action="store_true", help="treklarni bazaga yozmaslik")
+    ap.add_argument("--no-pose", action="store_true")
+    ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
+    ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
+    args = ap.parse_args()
+    setup_logging("vision")
+
+    if args.files:
+        sources = []
+        for item in args.files:
+            cam_id, path = item.split("=", 1)
+            cfg = SourceConfig(kind=SourceKind.file, uri=path, width=args.width, name=cam_id)
+            sources.append((cam_id, cfg))
+    else:
+        sources = _db_sources(args.width)
+    if not sources:
+        raise SystemExit("Yoqilgan kamera yo'q")
+
+    from app.vision.models import RTMPose, YoloxDetector
+    from app.web.security import get_redis
+
+    logger.info("Modellar yuklanmoqda (TensorRT birinchi marta bir necha daqiqa quriladi)...")
+    detector = YoloxDetector(use_trt=not args.no_trt)
+    pose = None if args.no_pose else RTMPose(use_trt=not args.no_trt)
+    workers = [CameraWorker(cid, VideoSource(cfg).start()) for cid, cfg in sources]
+    redis = get_redis()
+    store = None if args.no_db else TrackStore()
+    pipe = Pipeline(detector, pose, workers, redis, store)
+
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    # birinchi kadrlarni kutish
+    for w in workers:
+        w.source.wait(timeout=20)
+    logger.info("vision ishga tushdi: {}", ", ".join(w.camera_id for w in workers))
+    try:
+        pipe.run(stop, args.duration)
+        if args.report:
+            print(json.dumps(pipe.report(), ensure_ascii=False, indent=2))
+    finally:
+        for w in workers:
+            w.source.stop()
+
+
+if __name__ == "__main__":
+    main()

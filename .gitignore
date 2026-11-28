@@ -29,3 +29,4 @@ models/*.engine
 # Tizim
 .DS_Store
 Thumbs.db
+models/trt_cache/

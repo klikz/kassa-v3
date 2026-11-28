@@ -24,14 +24,33 @@ def init_gpu() -> list[str]:
     return ort.get_available_providers()
 
 
-def providers(fp16: bool = True, cache_dir: str | None = None) -> list:
-    """Ustuvorlik: TensorRT (FP16) -> CUDA -> CPU."""
+def providers(
+    fp16: bool = True,
+    cache_dir: str | None = None,
+    profile: dict[str, tuple[str, str, str]] | None = None,
+    use_trt: bool = True,
+) -> list:
+    """Ustuvorlik: TensorRT (FP16) -> CUDA -> CPU.
+
+    `profile`: dinamik o'lchamli kirishlar uchun {"input": ("1x3x384x288", opt, max)} - aks holda
+    TensorRT har yangi paket o'lchamida engine'ni qayta quradi.
+    """
     avail = init_gpu()
     out: list = []
-    if "TensorrtExecutionProvider" in avail:
+    if use_trt and "TensorrtExecutionProvider" in avail:
         opts: dict[str, object] = {"trt_fp16_enable": fp16}
         if cache_dir:
-            opts |= {"trt_engine_cache_enable": True, "trt_engine_cache_path": cache_dir}
+            opts |= {
+                "trt_engine_cache_enable": True,
+                "trt_engine_cache_path": cache_dir,
+                "trt_timing_cache_enable": True,
+                "trt_timing_cache_path": cache_dir,
+            }
+        if profile:
+            for key, idx in (("min", 0), ("opt", 1), ("max", 2)):
+                opts[f"trt_profile_{key}_shapes"] = ",".join(
+                    f"{name}:{shapes[idx]}" for name, shapes in profile.items()
+                )
         out.append(("TensorrtExecutionProvider", opts))
     if "CUDAExecutionProvider" in avail:
         out.append("CUDAExecutionProvider")
