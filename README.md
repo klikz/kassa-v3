@@ -8,6 +8,6 @@ Aniqlanadigan hodisalar:
 - qo'ldan qo'lga pul berish yoki qo'l berib so'rashish;
 - ishdan tashqari vaqtda begona odam.
 
-Holati: **reja bosqichi**, kod hali yozilmagan. To'liq reja: [docs/REJA.md](docs/REJA.md). Bosqichlar va tasklar: [docs/tasks/](docs/tasks/README.md).
+Holati: **1-bosqich (Asos) yozilmoqda**. To'liq reja: [docs/REJA.md](docs/REJA.md). Bosqichlar va tasklar: [docs/tasks/](docs/tasks/README.md).
 
 Asosiy texnologiyalar: Python (FastAPI), PostgreSQL, Redis, React + TypeScript, ONNX Runtime / TensorRT, Ubuntu 26 (Docker'siz, systemd).
