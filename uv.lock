@@ -304,7 +304,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.34" },
     { name = "redis", specifier = ">=8.2.0" },
     { name = "sqlalchemy", specifier = ">=2" },
-    { name = "tensorrt-cu13", specifier = ">=11.5.0.63" },
+    { name = "tensorrt-cu13", specifier = ">=10,<11" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
 
@@ -845,30 +845,29 @@ wheels = [
 
 [[package]]
 name = "tensorrt-cu13"
-version = "11.5.0.63"
+version = "10.16.1.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "tensorrt-cu13-bindings" },
     { name = "tensorrt-cu13-libs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/22/c8/373256fa3e8722c34785895a7d3bfa750a1922adf4f47107d264281f9831/tensorrt_cu13-11.5.0.63.tar.gz", hash = "sha256:4c76804934c95650235d4d982d82a7778d5eac2b94455ab742c8bada9cfa252d", size = 17978, upload-time = "2026-11-17T20:34:40.794Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7c/9a/dfe6c293faa625457563c293d165f8948532d71b29a490e4f59773edf2aa/tensorrt_cu13-10.16.1.11.tar.gz", hash = "sha256:5d34203a92f38851b150c4eddd32b9b55c01fd40fc4d19bff83e8dfef1d8f69e", size = 17916, upload-time = "2026-04-07T19:37:15.536Z" }
 
 [[package]]
 name = "tensorrt-cu13-bindings"
-version = "11.5.0.63"
+version = "10.16.1.11"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/33/f3/9fa6861701114a7d4cdbbeb40515966928a8203063cdf7f3cc131292363d/tensorrt_cu13_bindings-11.5.0.63-cp312-none-manylinux_2_28_x86_64.whl", hash = "sha256:fb210dd6fd291c57c449f18a4ae5fffd1ccd6598bd2ccc420e51d253fbb9d16a", size = 1259559, upload-time = "2026-11-17T19:45:19.181Z" },
-    { url = "https://files.pythonhosted.org/packages/68/38/66536cdaeca518c5ac1dc151a9f0593ab365f0ec9acd1239df0d672cbfb0/tensorrt_cu13_bindings-11.5.0.63-cp312-none-manylinux_2_35_aarch64.whl", hash = "sha256:a92154698ad0665896cad29974ef8d0b9f4fac8528bc9420e57a64b773eff3db", size = 1231852, upload-time = "2026-11-17T19:45:57.246Z" },
-    { url = "https://files.pythonhosted.org/packages/53/2f/5d72dfd0a59a1f8f44fe5707c7b241c79cafad1df6935ab28bbabbd0c783/tensorrt_cu13_bindings-11.5.0.63-cp312-none-win_amd64.whl", hash = "sha256:f33ec48e513dc3c68a075b109f50893c06968d42a615b6b05047345fda39ca0f", size = 900515, upload-time = "2026-11-17T19:46:23.353Z" },
-    { url = "https://files.pythonhosted.org/packages/0f/cd/f8d18cb8709c1801c267fbee40e6d7ac6af7e2570a73e3e8e63b6af73d20/tensorrt_cu13_bindings-11.5.0.63-cp312-none-win_arm64.whl", hash = "sha256:47e2e72339fb5360388edde49d572fcb55695816e6f788f6f58c919a36fd0cc2", size = 837009, upload-time = "2026-11-17T19:46:48.274Z" },
+    { url = "https://files.pythonhosted.org/packages/76/6d/d46fd241895091d11d0e55a389abc5711c71892e8e63b03e272e61ca880a/tensorrt_cu13_bindings-10.16.1.11-cp312-none-manylinux_2_28_x86_64.whl", hash = "sha256:2fb87ac24a5e5f42e43f283c16d1b661dc72ef18568fd847ce2080b7db9ca232", size = 1341248, upload-time = "2026-04-07T19:42:10.807Z" },
+    { url = "https://files.pythonhosted.org/packages/ee/bb/3513236bc1b69fc6b88722f0f1f62ae4afd74b9f417ad3abf9a2bf971f22/tensorrt_cu13_bindings-10.16.1.11-cp312-none-manylinux_2_35_aarch64.whl", hash = "sha256:80d0cea41cb695e73a442ab5a0c1fb023730c488caa93ee3ca9c49d57314821d", size = 1329585, upload-time = "2026-04-07T19:42:35.412Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/a8/dfda48ab992050f40d0b2da7a795f16db403f48ee89e6a526cbd00133445/tensorrt_cu13_bindings-10.16.1.11-cp312-none-win_amd64.whl", hash = "sha256:70ca2d73301ff427104d7986c26d5fa56f6a91578242d20e82b37c139be14ec0", size = 964883, upload-time = "2026-04-07T19:44:07.702Z" },
 ]
 
 [[package]]
 name = "tensorrt-cu13-libs"
-version = "11.5.0.63"
+version = "10.16.1.11"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/71/14/2e4d8a4b12eba823609b6fcfb5d2f7d4783798aa0b6a39029bb6fa5f22b3/tensorrt_cu13_libs-11.5.0.63.tar.gz", hash = "sha256:6d385462778b233d5a3fdbddd20fba37a0500d1a9aaa6ef06a17e7a40f715dfe", size = 15502, upload-time = "2026-11-17T19:44:07.791Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/67/25/085bcc297237bfea56fac62cca0439f2298f875b6a26de5ae0413671687d/tensorrt_cu13_libs-10.16.1.11.tar.gz", hash = "sha256:0e86cd02321b7258c2521495a7d8f0591852e6966ed7e43cfe33640c737495a3", size = 15737, upload-time = "2026-04-07T19:38:09.175Z" }
 
 [[package]]
 name = "typing-extensions"

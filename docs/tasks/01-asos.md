@@ -11,11 +11,13 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** `uv run pytest` va `npm run build` bo'sh loyihada o'tadi, ruff va ESLint toza.
 
-## [~] T1.2 Muhit va GPU tekshiruvi
+## [x] T1.2 Muhit va GPU tekshiruvi
 - `tools/check_env.py`: NVIDIA drayver, CUDA, ONNX Runtime (TensorRT va CUDA bajaruvchilari), FFmpeg (NVDEC), PostgreSQL va Redis ulanishi.
 - Ubuntu 26 bilan GPU kutubxonalari versiyalari mosligini aniqlash va qotirish.
 
 **Natija:** skript har bandni OK/XATO bilan chiqaradi; RTX 4090 da namunaviy ONNX model TensorRT'da ishlaydi.
+
+Holat: `uv run python -m tools.check_env --onnx-test`. Qotirilgan versiyalar: NVIDIA drayver 595.99 (CUDA 13.2), onnxruntime-gpu 1.32.0 (pip orqali CUDA 13 + cuDNN 9), TensorRT 10.16 (`tensorrt-cu13<11`, chunki onnxruntime 1.32 TensorRT 10 bilan yig'ilgan, 11 mos emas), FFmpeg 9.0 (h264/hevc_cuvid). Namunaviy model: CUDA 3.0 ms, TensorRT FP16 2.6 ms/kadr. GPU kutubxonalarini yuklash: `app/vision/runtime.py`.
 
 ## [x] T1.3 Ma'lumotlar bazasi sxemasi
 - SQLAlchemy 2 modellari va Alembic migratsiyasi: `users`, `persons`, `face_embeddings`, `appearance_samples`, `sessions`, `session_links` (usul va ishonch bilan), `tracks`, `events`, `event_reviews`, `cameras`, `zones`, `floorplans` (versiyali), `calibrations`, `schedules`, `holidays`, `settings`, `audit_log`, `telegram_queue`.

@@ -35,7 +35,7 @@ Task bajarilganda shu yerda va bosqich faylida belgisi yangilanadi.
 ## Umumiy holat
 | Bosqich | Tasklar | Bajarildi |
 |---|---|---|
-| 1. Asos | 12 | 11 |
+| 1. Asos | 12 | 12 |
 | 2. Sessiya va nazorat | 12 | 1 |
 | 3. O'rnatish | 7 | 0 |
 | 4. Stol hodisalari | 5 | 0 |
