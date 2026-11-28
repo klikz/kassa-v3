@@ -57,11 +57,13 @@ Maqsad: odamlarni kuzatish, tanish, sessiyalar, ishdan tashqari nazorat va Teleg
 
 **Natija:** filtrlar URL'da, havola ulashganda shu ko'rinish ochiladi.
 
-## [ ] T2.9 Ish jadvali va ishdan tashqari nazorat
+## [x] T2.9 Ish jadvali va ishdan tashqari nazorat
 - `/schedule`: hafta kunlari, soatlar, bayramlar.
 - Jadvaldan tashqarida odam: darhol yozuv; bir necha soniya uzluksiz yoki ikki kamerada ko'rinsa va xodim deb tanilmasa ogohlantirish; takroriy xabarlarni cheklash.
 
 **Natija:** jadval va soxta signal filtri testlari.
+
+Holat: `app/logic/schedule.py` (jadval, bayram, ko'chirilgan ish kuni, tungi oraliq; `AfterHoursGuard`: 3 s uzluksiz yoki 2 kamera, 5 s ichida xodim deb tanilmasa ogohlantirish, 10 daqiqa cheklov), API va `/schedule` sahifasi. `vision` jarayoniga ulanishi T2.1/T2.5 da, xabar yuborish T2.10 da.
 
 ## [ ] T2.10 Telegram (`notifier`)
 - Navbat PostgreSQL'da, internet uzilsa keyin yuboradi.

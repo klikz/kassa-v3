@@ -10,6 +10,7 @@ import Login from '@/pages/Login'
 import NotFound from '@/pages/NotFound'
 import Placeholder from '@/pages/Placeholder'
 import Profile from '@/pages/Profile'
+import Schedule from '@/pages/Schedule'
 import UserDetail from '@/pages/UserDetail'
 import Users from '@/pages/Users'
 
@@ -65,7 +66,7 @@ export default function App() {
               <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
               <Route path="cameras" element={admin(<Cameras />)} />
               <Route path="cameras/:id/zones" element={admin(<Suspense fallback={<Loading />}><Zones /></Suspense>)} />
-              <Route path="schedule" element={admin(<Placeholder title="Ish jadvali" task="T2.9" />)} />
+              <Route path="schedule" element={admin(<Schedule />)} />
               <Route path="settings" element={admin(<Placeholder title="Sozlamalar" task="T2.12" />)} />
               <Route path="users" element={admin(<Users />)} />
               <Route path="users/:id" element={admin(<UserDetail />)} />
