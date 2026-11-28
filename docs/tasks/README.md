@@ -20,7 +20,7 @@ To'liq reja: [../REJA.md](../REJA.md). Bu papkada reja bosqichlarga va bajarilad
 |---|---|---|
 | `cam-general` | Umumiy | 192.168.0.52 |
 | `cam-k1-customer` | Mijoz yuzi | 192.168.0.24 |
-| `cam-k1-cashier` | Kassirga qaratilgan (mijoz turgan joy asosan shu yerdan ko'rinadi) | 192.168.0.24 — aniqlanishi kerak |
+| `cam-k1-cashier` | Kassirga qaratilgan (mijoz turgan joy asosan shu yerdan ko'rinadi) | 192.168.0.21 |
 
 Login va parol faqat serverdagi `.env` da saqlanadi, repoga kiritilmaydi.
 

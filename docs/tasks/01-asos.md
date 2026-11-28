@@ -70,7 +70,7 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 - `/cameras`: kamera qo'shish (ID, nom, IP/kanal yoki RTSP URL, vazifa, kassa raqami), holati, oxirgi kadr.
 - Parol UI'da ko'rsatilmaydi; standart qiymat `.env` dan.
 - `/cameras/:id/zones`: kadr ustida zona va chiziq chizish (react-konva).
-- Boshlang'ich yozuvlar: `cam-general` (192.168.0.52), `cam-k1-customer` (192.168.0.24), `cam-k1-cashier` (192.168.0.24, kanal aniqlanadi).
+- Boshlang'ich yozuvlar: `cam-general` (192.168.0.52), `cam-k1-customer` (192.168.0.24), `cam-k1-cashier` (192.168.0.21).
 
 **Natija:** video fayl manbali kamera qo'shilib, ustida zona chiziladi va saqlanadi.
 

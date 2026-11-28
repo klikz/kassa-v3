@@ -7,9 +7,8 @@ Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig
 |---|---|---|
 | `cam-general` | 192.168.0.52 | Umumiy |
 | `cam-k1-customer` | 192.168.0.24 | Mijoz yuzi |
-| `cam-k1-cashier` | 192.168.0.24 (aniqlanadi) | Kassirga qaratilgan, mijoz turgan joy asosan shu yerdan |
+| `cam-k1-cashier` | 192.168.0.21 | Kassirga qaratilgan, mijoz turgan joy asosan shu yerdan |
 
-- Mijoz va kassir kameralari IP'si bir xil berilgan: ikki alohida kamera bo'lsa biriga yangi qat'iy IP beriladi, bitta qurilma bo'lsa kanal raqamlari aniqlanadi.
 - `tools/probe_cameras.py`: ONVIF orqali ishlab chiqaruvchi, model, RTSP yo'llari (asosiy va qo'shimcha oqim), o'lcham, kadr tezligi, kodek.
 - Login/parol `.env` dan (`CAMERA_USER`, `CAMERA_PASSWORD`), repoga kiritilmaydi.
 
