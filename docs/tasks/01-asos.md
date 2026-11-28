@@ -38,7 +38,7 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** video fayldan "kamera" sifatida yoziladi, klip kesiladi, eski segmentlar o'chadi.
 
-## [ ] T1.6 Auth
+## [x] T1.6 Auth
 - Login/parol, argon2 xesh, sessiya Redis'da, HttpOnly + SameSite cookie, CSRF.
 - Noto'g'ri urinishlarni cheklash.
 - Birinchi ishga tushishda `admin` / `admin123` yaratiladi, parol o'zgarmaguncha ogohlantirish.
@@ -46,17 +46,19 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** auth testlari: kirmagan foydalanuvchi 401, sessiya bekor qilinsa darhol ishlamaydi.
 
-## [ ] T1.7 Rollar
+## [x] T1.7 Rollar
 - `admin` va `kuzatuvchi`. Kuzatuvchining har qanday o'zgartiruvchi so'rovi (login/chiqishdan tashqari) 403.
 - Umumiy dependency, har yangi endpoint avtomatik himoyalanadi.
 
 **Natija:** testda barcha o'zgartiruvchi endpointlar kuzatuvchi uchun 403 qaytarishi avtomatik tekshiriladi.
 
-## [ ] T1.8 Foydalanuvchilar
+## [~] T1.8 Foydalanuvchilar
 - API va `/users`, `/users/:id`, `/profile` sahifalari: yaratish, tahrirlash, parolni tiklash, o'chirib qo'yish.
 - Roli o'zgargan yoki o'chirilgan foydalanuvchi sessiyasi darhol bekor bo'ladi; oxirgi faol admin o'chmaydi.
 
 **Natija:** UI orqali kuzatuvchi yaratib, u bilan kirib, o'zgartira olmasligi tekshiriladi.
+
+Holat: API tayyor (`/api/users`, testlar bilan), sahifalar T1.9 karkasidan keyin.
 
 ## [ ] T1.9 Web panel karkasi
 - Yon menyu, yorug'/qorong'i mavzu, React Router bilan rejadagi barcha URL'lar, filtrlar URL'da.
