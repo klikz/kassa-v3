@@ -1,0 +1,31 @@
+# Maxfiy qiymatlar
+.env
+.env.*
+!.env.example
+
+# Claude Code lokal sozlamalari
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Ma'lumotlar, video va modellar
+data/
+recordings/
+clips/
+models/*.onnx
+models/*.engine
+*.mp4
+*.mkv
+
+# Tizim
+.DS_Store
+Thumbs.db
