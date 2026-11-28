@@ -23,7 +23,7 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** `alembic upgrade head` toza bazada ishlaydi, `downgrade` ham.
 
-## [ ] T1.4 Video manbalari
+## [x] T1.4 Video manbalari
 - Umumiy interfeys: RTSP, video fayl, veb-kamera.
 - RTSP manzil: IP + kanal yoki to'liq URL (bir IP'da bir nechta kanal bo'lishi mumkin).
 - Uzilganda avtomatik qayta ulanish, kadr vaqti (RTSP vaqt belgisi, bo'lmasa tizim vaqti).

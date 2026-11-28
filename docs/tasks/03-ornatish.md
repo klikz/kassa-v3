@@ -14,6 +14,16 @@ Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig
 
 **Natija:** uchala kameradan kadr olinadi, ma'lumotlari `/cameras` da.
 
+**Dastlabki tekshiruv (2026-11-28, T1.4 davomida):** uchala kamera Ubuntu serverdan ko'rinadi, Hikvision (portlar 80/554/8000), RTSP yo'li `/Streaming/Channels/101` (asosiy) va `102` (qo'shimcha), NVDEC orqali kadr olinadi.
+
+| ID | Asosiy oqim | Qo'shimcha oqim | Rejaga nisbatan |
+|---|---|---|---|
+| `cam-general` | H.264, 3840x2160, 20 fps | H.264, 640x360 | H.265 va 25 fps ga o'tkazish kerak |
+| `cam-k1-customer` | H.265, 2688x1520, ~20–25 fps | H.265, 640x360 | 25 fps ga qotirish kerak |
+| `cam-k1-cashier` | H.265, 3840x2160, 20 fps | H.264, 640x360 | 25 fps kerak |
+
+- Mijoz kamerasining soati boshqalardan **~14 daqiqa orqada** edi: NTP yoqilishi shart (T3.2, T3.4).
+
 ## [ ] T3.2 Kamera sozlamalari
 - H.265, 25 fps, bitrate, WDR, ish vaqtida IR o'chiq (umumiy kamera rangli qolsin), NTP, qat'iy IP.
 - Burchaklar rejaga moslanadi: kassir kamerasida mijoz turgan joy, stol va ikkala odamning qo'llari; mijoz kamerasida mijoz yuzi; umumiy kamerada eshik va butun tana.
