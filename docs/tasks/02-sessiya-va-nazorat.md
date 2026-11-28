@@ -65,12 +65,14 @@ Maqsad: odamlarni kuzatish, tanish, sessiyalar, ishdan tashqari nazorat va Teleg
 
 Holat: `app/logic/schedule.py` (jadval, bayram, ko'chirilgan ish kuni, tungi oraliq; `AfterHoursGuard`: 3 s uzluksiz yoki 2 kamera, 5 s ichida xodim deb tanilmasa ogohlantirish, 10 daqiqa cheklov), API va `/schedule` sahifasi. `vision` jarayoniga ulanishi T2.1/T2.5 da, xabar yuborish T2.10 da.
 
-## [ ] T2.10 Telegram (`notifier`)
+## [~] T2.10 Telegram (`notifier`)
 - Navbat PostgreSQL'da, internet uzilsa keyin yuboradi.
 - Xabarda hodisa, shaxs, usul, ishonch, rasm (rasm yuborish o'chirilishi mumkin).
 - `/settings` da token, chat va hodisa turlari.
 
 **Natija:** sinov xabari keladi; internet uzilib qaytganda navbatdagilar yuboriladi.
+
+Holat: navbat, qayta urinish (15 s → 10 daqiqa), doimiy xatoda `failed`, ovozsiz rejim, hodisa turlari filtri, `/settings` (token faqat yoziladi, ko'rsatilmaydi), sinov tugmasi tayyor; uzilish testlari soxta tarmoq bilan o'tdi. **Qolgan:** haqiqiy bot token bilan sinov xabari va hodisa xabari matni (shaxs, usul, ishonch) hodisalar tayyor bo'lgach.
 
 ## [ ] T2.11 Kamera salomatligi
 - Uzilish, to'silish, kadr qotishi, surilish (kalibrovka nuqtalari joyidan ketsa) hodisalari.
