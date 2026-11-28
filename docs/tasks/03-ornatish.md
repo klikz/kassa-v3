@@ -23,6 +23,7 @@ Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig
 | `cam-k1-cashier` | H.265, 3840x2160, 20 fps | H.264, 640x360 | 25 fps kerak |
 
 - Mijoz kamerasining soati boshqalardan **~14 daqiqa orqada** edi: NTP yoqilishi shart (T3.2, T3.4).
+- Kassir kamerasining 4K H.265 oqimi ~1.5 Mbit/s (T1.5 sinovi): mayda buyum va pul uchun past bo'lishi mumkin, bitrate'ni oshirish (masalan 6–8 Mbit/s, smart codec o'chiq) T3.2 da ko'riladi.
 
 ## [ ] T3.2 Kamera sozlamalari
 - H.265, 25 fps, bitrate, WDR, ish vaqtida IR o'chiq (umumiy kamera rangli qolsin), NTP, qat'iy IP.

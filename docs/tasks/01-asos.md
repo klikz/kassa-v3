@@ -31,12 +31,14 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** fayl va veb-kameradan kadrlar barqaror o'qiladi; manba uzilsa qayta ulanadi.
 
-## [ ] T1.5 `recorder` jarayoni
+## [x] T1.5 `recorder` jarayoni
 - Har kamera uchun qayta kodlamasdan segmentlab yozish.
 - Berilgan vaqt oralig'idan klip kesish.
 - Saqlash muddati bo'yicha tozalash (uzluksiz video 7 kun, kliplar 90 kun, sozlanadi).
 
 **Natija:** video fayldan "kamera" sifatida yoziladi, klip kesiladi, eski segmentlar o'chadi.
+
+Holat: `uv run python -m app.capture.recorder`. 60 s li `.mkv` segmentlar (`recordings/<kamera>/YYYYMMDD-HHMMSS.mkv`, soat bo'yicha tekislangan), klip mp4 (`hvc1`/`avc1`), muddati o'tganlar va disk to'lganda eng eskilari o'chadi. Kamera ro'yxati bazadan har 30 s da yangilanadi, holat Redis'ga yoziladi. Fayl va haqiqiy kassir kamerasida tekshirildi. Saqlash muddatini `/settings` dan o'qish T2.12 da.
 
 ## [x] T1.6 Auth
 - Login/parol, argon2 xesh, sessiya Redis'da, HttpOnly + SameSite cookie, CSRF.
