@@ -1,6 +1,6 @@
 """`web` jarayoni: FastAPI API va yig'ilgan React panelini berish.
 
-Ishga tushirish:  uv run uvicorn app.web.main:app --host 0.0.0.0 --port 8000
+Ishga tushirish:  uv run uvicorn app.web.main:app --host 0.0.0.0 --port 8800
 """
 
 from __future__ import annotations

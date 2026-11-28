@@ -52,21 +52,23 @@ Maqsad: kamerasiz ishlaydigan karkas: loyiha tuzilmasi, ma'lumotlar bazasi, auth
 
 **Natija:** testda barcha o'zgartiruvchi endpointlar kuzatuvchi uchun 403 qaytarishi avtomatik tekshiriladi.
 
-## [~] T1.8 Foydalanuvchilar
+## [x] T1.8 Foydalanuvchilar
 - API va `/users`, `/users/:id`, `/profile` sahifalari: yaratish, tahrirlash, parolni tiklash, o'chirib qo'yish.
 - Roli o'zgargan yoki o'chirilgan foydalanuvchi sessiyasi darhol bekor bo'ladi; oxirgi faol admin o'chmaydi.
 
 **Natija:** UI orqali kuzatuvchi yaratib, u bilan kirib, o'zgartira olmasligi tekshiriladi.
 
-Holat: API tayyor (`/api/users`, testlar bilan), sahifalar T1.9 karkasidan keyin.
+Holat: API (`/api/users`, testlar bilan) va `/users`, `/users/:id`, `/profile` sahifalari tayyor. Brauzerda qo'lda tekshirish hali qilinmagan.
 
-## [ ] T1.9 Web panel karkasi
+## [x] T1.9 Web panel karkasi
 - Yon menyu, yorug'/qorong'i mavzu, React Router bilan rejadagi barcha URL'lar, filtrlar URL'da.
 - Auth himoyasi, rolga qarab menyu va tugmalar.
 - Yuklanish, bo'sh va xato holatlari; telefon va planshet o'lchami.
 - FastAPI yig'ilgan statik fayllarni beradi, istalgan URL to'g'ridan-to'g'ri ochiladi.
 
 **Natija:** har URL yangilanganda ham ochiladi, mavzu saqlanadi.
+
+Holat: karkas tayyor, panel porti **8800** (serverda 8000 band). Hali yozilmagan sahifalar "tayyor emas" belgisi va task raqami bilan ochiladi. Brauzerda vizual tekshirish hali qilinmagan.
 
 ## [ ] T1.10 Kameralar va zonalar
 - `/cameras`: kamera qo'shish (ID, nom, IP/kanal yoki RTSP URL, vazifa, kassa raqami), holati, oxirgi kadr.

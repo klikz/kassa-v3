@@ -1,3 +1,77 @@
+import type { ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { ApiError, type Role } from '@/api/client'
+import Layout from '@/components/Layout'
+import { ErrorState, Loading } from '@/components/ui'
+import { useMe } from '@/hooks/auth'
+import Login from '@/pages/Login'
+import NotFound from '@/pages/NotFound'
+import Placeholder from '@/pages/Placeholder'
+import Profile from '@/pages/Profile'
+import UserDetail from '@/pages/UserDetail'
+import Users from '@/pages/Users'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (n, e) => !(e instanceof ApiError && [401, 403, 404].includes(e.status)) && n < 2,
+      refetchOnWindowFocus: false,
+    },
+  },
+})
+
+function RequireAuth() {
+  const me = useMe()
+  const loc = useLocation()
+  if (me.isPending) return <Loading />
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => me.refetch()} />
+  if (!me.data) return <Navigate to="/login" replace state={{ from: loc.pathname + loc.search }} />
+  return <Outlet />
+}
+
+function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
+  const { data } = useMe()
+  if (data?.role !== role) return <ErrorState error={new Error("Bu sahifa faqat admin uchun")} />
+  return <>{children}</>
+}
+
+const admin = (el: ReactNode) => <RequireRole role="admin">{el}</RequireRole>
+
 export default function App() {
-  return <div className="p-6 text-xl font-semibold">Kassa nazorati</div>
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<Layout />}>
+              <Route index element={<Placeholder title="Boshqaruv paneli" task="T2.12" />} />
+              <Route path="live" element={<Placeholder title="Jonli kuzatuv" task="T2.7" />} />
+              <Route path="live/:cameraId" element={<Placeholder title="Jonli kuzatuv" task="T2.7" />} />
+              <Route path="sessions" element={<Placeholder title="Sessiyalar" task="T2.8" />} />
+              <Route path="sessions/:id" element={<Placeholder title="Sessiya" task="T2.8" />} />
+              <Route path="events" element={<Placeholder title="Hodisalar" task="T2.8" />} />
+              <Route path="events/:id" element={<Placeholder title="Hodisa" task="T2.8" />} />
+              <Route path="persons" element={<Placeholder title="Shaxslar bazasi" task="T2.6" />} />
+              <Route path="persons/:id" element={<Placeholder title="Shaxs" task="T2.6" />} />
+              <Route path="staff" element={<Placeholder title="Kassir va kassa xodimlari" task="T2.6" />} />
+              <Route path="staff/:id" element={<Placeholder title="Xodim" task="T2.6" />} />
+              <Route path="floorplan" element={<Placeholder title="Xona chizmasi" task="T1.11" />} />
+              <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
+              <Route path="cameras" element={admin(<Placeholder title="Kameralar" task="T1.10" />)} />
+              <Route path="cameras/:id/zones" element={admin(<Placeholder title="Zonalar" task="T1.10" />)} />
+              <Route path="schedule" element={admin(<Placeholder title="Ish jadvali" task="T2.9" />)} />
+              <Route path="settings" element={admin(<Placeholder title="Sozlamalar" task="T2.12" />)} />
+              <Route path="users" element={admin(<Users />)} />
+              <Route path="users/:id" element={admin(<UserDetail />)} />
+              <Route path="audit" element={admin(<Placeholder title="Amallar jurnali" task="T2.12" />)} />
+              <Route path="profile" element={<Profile />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
+  )
 }
