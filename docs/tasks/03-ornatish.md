@@ -1,0 +1,53 @@
+# 3-bosqich: O'rnatish
+
+Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig'ish. Ish Ubuntu serverda, kameralar tarmog'ida bajariladi (kameralar hozirgi ishlab chiqish kompyuteridan ko'rinmaydi).
+
+## [ ] T3.1 Kameralarga ulanish
+| ID | IP | Vazifa |
+|---|---|---|
+| `cam-general` | 192.168.0.52 | Umumiy |
+| `cam-k1-customer` | 192.168.0.24 | Mijoz yuzi |
+| `cam-k1-cashier` | 192.168.0.24 (aniqlanadi) | Kassirga qaratilgan, mijoz turgan joy asosan shu yerdan |
+
+- Mijoz va kassir kameralari IP'si bir xil berilgan: ikki alohida kamera bo'lsa biriga yangi qat'iy IP beriladi, bitta qurilma bo'lsa kanal raqamlari aniqlanadi.
+- `tools/probe_cameras.py`: ONVIF orqali ishlab chiqaruvchi, model, RTSP yo'llari (asosiy va qo'shimcha oqim), o'lcham, kadr tezligi, kodek.
+- Login/parol `.env` dan (`CAMERA_USER`, `CAMERA_PASSWORD`), repoga kiritilmaydi.
+
+**Natija:** uchala kameradan kadr olinadi, ma'lumotlari `/cameras` da.
+
+## [ ] T3.2 Kamera sozlamalari
+- H.265, 25 fps, bitrate, WDR, ish vaqtida IR o'chiq (umumiy kamera rangli qolsin), NTP, qat'iy IP.
+- Burchaklar rejaga moslanadi: kassir kamerasida mijoz turgan joy, stol va ikkala odamning qo'llari; mijoz kamerasida mijoz yuzi; umumiy kamerada eshik va butun tana.
+- Kamera paroli standart bo'lsa, almashtirish tavsiya qilinadi (`.env` ham yangilanadi).
+
+**Natija:** har kamera uchun namunaviy kadr va sozlamalar ro'yxati saqlanadi.
+
+## [ ] T3.3 Xona chizmasi va kalibrovka
+- Haqiqiy o'lchamlar bilan chizma, kameralar joyi.
+- Har kamera uchun pol va stol tekisligi kalibrovkasi.
+
+**Natija:** kalibrovka xatosi ≤15 sm; bo'sh joylar ro'yxati.
+
+## [ ] T3.4 Vaqt sinxronizatsiyasi
+- RTCP vaqt belgilari, kameralar orasidagi kechikishni o'lchash va to'g'rilash.
+
+**Natija:** kameralar orasidagi farq ≤40 ms (1 kadr).
+
+## [ ] T3.5 Video yig'ish
+- 1–2 hafta uzluksiz yozuv, ish va ishdan tashqari vaqt.
+- Yorug'lik (kun, kechqurun, IR) va odamlar soni bo'yicha xilma-xillik.
+
+**Natija:** saqlangan yozuvlar va qisqa tavsif jadvali.
+
+## [ ] T3.6 Sahnalashtirilgan yozuvlar
+- Ssenariy ro'yxati va yozib olish vositasi `tools/` da.
+- Har sinfga 200+ namuna: pul berish (bir dona, dasta, buklangan), qo'l berib so'rashish, hujjat/telefon berish, yaqin turish, stoldan olish, stolga qo'yish; birga kirish, o'xshash kiyim.
+
+**Natija:** har yozuv ssenariy nomi va vaqti bilan belgilangan.
+
+## [ ] T3.7 Model solishtirish
+- `tools/benchmark`: odam detektori (RTMDet, D-FINE, RT-DETRv2, RF-DETR), poza (RTMPose, RTMO), barmoq (RTMW), re-ID (OSNet, OpenVINO), yuz.
+- O'lchovlar: aniqlik, to'sib qolganda adashish, RTX 4090 dagi kadr tezligi.
+- Har model litsenziyasi tekshiriladi.
+
+**Natija:** solishtirish jadvali va tanlangan modellar ro'yxati.

@@ -23,6 +23,18 @@ Kelishilgan talablar:
 | Mijoz kamerasi (har kassaga 1) | Kassir orqasida, 2.5–3 m balandlikda, 35–45° pastga, ~20–30° yonga surilgan | Mijoz yuzi, mijoz qo'llari, stol |
 | Kassir kamerasi (har kassaga 1) | Mijoz tomonida, shu balandlik va burchakda, yonga surilgan | Kassir yuzi, kassir qo'llari, stol |
 
+**Joriy kameralar (1-kassa):**
+| ID | Kamera | IP | Vazifasi |
+|---|---|---|---|
+| `cam-general` | Umumiy | 192.168.0.52 | Eshik, kirish/chiqish, butun tana va kiyim, xona, tungi nazorat |
+| `cam-k1-customer` | Mijoz yuzi | 192.168.0.24 | Mijoz yuzi (asosiy yuz manbai), mijoz qo'llari old tomondan |
+| `cam-k1-cashier` | Kassirga qaratilgan | 192.168.0.24 (aniqlanishi kerak) | Kassir yuzi va qo'llari. Mijoz yon tomondan ko'rinadi va **mijoz turgan joy asosan shu kamerada yaxshi ko'rinadi**: mijozning stol oldidagi o'rni, mijoz qo'llari va qo'l egasini aniqlash uchun asosiy kamera |
+
+- Mijoz va kassir kameralariga bir xil IP (192.168.0.24) berilgan. Bu ikki xil kamera bo'lsa, ulardan biriga boshqa qat'iy IP kerak. Bitta qurilma (NVR yoki ikki obyektivli kamera) bo'lsa, ikkisi bitta IP'dagi alohida RTSP kanallari sifatida sozlanadi. Kod ikkala holatni ham qo'llaydi: kamera manzili IP + kanal (yoki to'liq RTSP URL) sifatida saqlanadi.
+- Login va parol hamma kamerada bir xil. Ular kodda va repoda saqlanmaydi: faqat serverdagi `.env` faylida (`CAMERA_USER`, `CAMERA_PASSWORD`), har kamera uchun alohida qiymat berish ham mumkin. UI'da parol ko'rsatilmaydi, faqat o'zgartiriladi.
+- Kamera ishlab chiqaruvchisi va RTSP yo'li (asosiy va qo'shimcha oqim) 3-bosqichda kameraga ulanib aniqlanadi (ONVIF orqali avtomatik topish ham qo'shiladi). Kameralar hozir faqat Ubuntu server tarmog'idan ko'rinadi.
+- Kassir kamerasida mijoz yon tomondan ko'rinishi sababli, mijoz qo'lining egasi va qaysi tomondan stolga kirgani asosan shu kameradan olinadi; mijoz kamerasi yuz va qo'shimcha burchak uchun.
+
 Kassa kameralari bir-biriga qarama-qarshi turadi. Har birida qarshidagi odamning yuzi, ko'kragi, qo'llari va butun stol ko'rinadi. Yonga surilgani uchun yaqin turgan odamning boshi stol o'rtasini to'smaydi. Bir kamerada to'silgan qo'l odatda ikkinchisida ko'rinadi.
 
 Joylashtirish qoidalari:

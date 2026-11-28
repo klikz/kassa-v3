@@ -1,0 +1,41 @@
+# 5-bosqich: O'qitish
+
+Maqsad: o'z videomizda modellarni o'qitib, pul va qo'l harakatlarini aniq ajratish. O'qitish RTX 4090 serverda, ma'lumot tashqariga chiqmaydi.
+
+## [ ] T5.1 Belgilash muhiti
+- Label Studio `uv` bilan alohida muhitda.
+- Belgilash yo'riqnomasi: sinflar, chegaraviy holatlar.
+- Yozuvlardan namunalarni avtomatik kesib yuklash (`tools/`).
+
+**Natija:** belgilangan to'plam train/val/test ga bo'lingan, test to'plami qotirilgan.
+
+## [ ] T5.2 Pul va buyum detektori
+- Sinflar: pul, hujjat, telefon, boshqa.
+- Stol zonasi ≈1280 px kesimida o'qitish; nomzodlar 3-bosqich solishtiruvidan.
+- Ikki kamera natijasini birlashtirish.
+
+**Natija:** test to'plamida mAP va kichik obyektlar bo'yicha natija.
+
+## [ ] T5.3 Qo'l harakati klassifikatori
+- Ikki oqim: barmoq nuqtalari ketma-ketligi (ST-GCN turidagi) + qo'l atrofi videosi (X3D yoki VideoMAE).
+- Sinflar: `pul berish`, `qo'l berib so'rashish`, `boshqa buyum`, `noaniq`.
+- Yo'nalish (kim → kim).
+- ONNX'ga eksport.
+
+**Natija:** har sinf bo'yicha precision/recall, chalkashlik matritsasi.
+
+## [ ] T5.4 Re-ID qo'shimcha o'qitish
+- Tanlangan re-ID modelini o'z kameralarimiz (umumiy ↔ kassa) juftliklarida o'qitish.
+
+**Natija:** Rank-1 va to'g'ri bog'lanish ulushi (maqsad ≥85%).
+
+## [ ] T5.5 Ishonch foizini kalibrlash
+- Har model chiqishini kalibrlash (80% ≈ 80% to'g'ri).
+
+**Natija:** kalibrovka grafigi.
+
+## [ ] T5.6 Model versiyalash va almashtirish
+- Model fayllari versiya bilan; yangi model eski modeldan yomon bo'lmasa ishga tushadi.
+- Qaysi hodisani qaysi model versiyasi aniqlagani saqlanadi.
+
+**Natija:** modelni UI'siz, xizmatni qayta ishga tushirib almashtirish va orqaga qaytarish.
