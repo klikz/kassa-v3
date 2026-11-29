@@ -44,6 +44,7 @@ class SessionStore:
         self.superseded: dict[int, int] = {}  # gid -> bekor qilingan link id
         self.floorplan_id = floorplan_id
         self.model_name = model_name
+        self.pending_notify: list[Event] = []
 
     def apply(
         self,
@@ -53,8 +54,15 @@ class SessionStore:
         samples_of: dict[int, list[AppearanceObs]] | None = None,
     ) -> None:
         """cameras_of: gid -> {kamera: mahalliy trek}; samples_of: gid -> kiyim namunalari."""
+        self.pending_notify: list[Event] = []
         for e in events:
             getattr(self, f"_{e.kind}", self._skip)(db, e, cameras_of, samples_of or {})
+        if self.pending_notify:
+            from app.notify.messages import notify_event
+
+            db.flush()
+            for ev in self.pending_notify:
+                notify_event(db, ev)  # faqat shu turni tanlagan chatlarga
 
     def _skip(self, *_a) -> None:
         return None
@@ -73,9 +81,11 @@ class SessionStore:
         db.add(row)
         db.flush()
         self.db_ids[e.sid] = row.id
-        db.add(Event(type=EventType.session_open, at=_dt(e.ts), session_id=row.id,
-                     floorplan_id=self.floorplan_id,
-                     data={"at_door": e.data.get("at_door"), "split_from": parent}))  # fmt: skip
+        ev = Event(type=EventType.session_open, at=_dt(e.ts), session_id=row.id,
+                   floorplan_id=self.floorplan_id,
+                   data={"at_door": e.data.get("at_door"), "split_from": parent})  # fmt: skip
+        db.add(ev)
+        self.pending_notify.append(ev)
 
     def _link(self, db, e: SessionEvent, cameras_of, samples_of):
         row = self._row(db, e.sid)
@@ -181,11 +191,13 @@ class SessionStore:
         row.status = SessionStatus.closed
         row.ended_at = _dt(e.ts)
         row.close_reason = SessionCloseReason(e.data.get("reason", "manual"))
-        db.add(Event(type=EventType.session_close, at=_dt(e.ts), session_id=row.id,
-                     person_id=row.person_id, floorplan_id=self.floorplan_id,
-                     data={"reason": row.close_reason.value,
-                           "duration_s": round((row.ended_at - row.started_at)
-                                               .total_seconds())}))  # fmt: skip
+        ev = Event(type=EventType.session_close, at=_dt(e.ts), session_id=row.id,
+                   person_id=row.person_id, floorplan_id=self.floorplan_id,
+                   data={"reason": row.close_reason.value,
+                         "duration_s": round((row.ended_at - row.started_at)
+                                             .total_seconds())})  # fmt: skip
+        db.add(ev)
+        self.pending_notify.append(ev)
         self.db_ids.pop(e.sid, None)
 
 

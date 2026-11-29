@@ -45,6 +45,7 @@ class TelegramOut(BaseModel):
     enabled: bool
     silent_mode: bool
     default_event_types: list[str]
+    panel_url: str
     has_token: bool
     bot_username: str
     bot_name: str
@@ -56,6 +57,7 @@ class TelegramIn(BaseModel):
     enabled: bool
     silent_mode: bool = True
     default_event_types: list[str] = []
+    panel_url: str = Field(default="", max_length=200, pattern=r"^(https?://\S+)?$")
 
 
 class TokenIn(BaseModel):
@@ -72,6 +74,7 @@ def _out(db: Db, cfg: TelegramSettings) -> TelegramOut:
         enabled=cfg.enabled,
         silent_mode=cfg.silent_mode,
         default_event_types=cfg.default_event_types,
+        panel_url=cfg.panel_url,
         has_token=bool(cfg.bot_token),
         bot_username=cfg.bot_username,
         bot_name=cfg.bot_name,

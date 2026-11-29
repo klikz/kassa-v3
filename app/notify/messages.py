@@ -1,0 +1,136 @@
+"""Telegram xabar matnlari (HTML): hodisa, shaxs, usul, ishonch, joy va vaqt.
+
+Barcha hodisalar shu yerdan matn oladi va `notify_event` orqali navbatga qo'yiladi:
+chatlar hodisa turi bo'yicha filtrlanadi, rasm chat sozlamasiga qarab qo'shiladi.
+Foydalanuvchi kiritgan matn (ism, kamera nomi) HTML uchun ekranlanadi.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from html import escape
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.storage.models import Camera, Event, EventType, Person, PersonRole, PersonSession
+
+TITLES: dict[str, tuple[str, str]] = {
+    "after_hours": ("🚨", "Ishdan tashqari vaqtda xonada odam"),
+    "desk_take": ("⚠️", "Stoldan narsa olindi"),
+    "desk_cross": ("⚠️", "Stol chegarasidan o'tildi"),
+    "hand_contact": ("✋", "Qo'l kontakti"),
+    "money_transfer": ("💵", "Pul uzatildi"),
+    "handshake": ("🤝", "Qo'l berib ko'rishish"),
+    "item_transfer": ("📦", "Narsa uzatildi"),
+    "session_open": ("➡️", "Xonaga kirdi"),
+    "session_close": ("⬅️", "Xonadan chiqdi"),
+    "camera_offline": ("📵", "Kamera uzildi"),
+    "camera_blocked": ("🚫", "Kamera to'silgan yoki yopilgan"),
+    "camera_frozen": ("🧊", "Kamera kadri qotib qoldi"),
+    "camera_moved": ("↔️", "Kamera surilgan, kalibrovka buzilgan bo'lishi mumkin"),
+}
+RECOVERED = {
+    "camera_offline": "Kamera qayta ulandi",
+    "camera_blocked": "Kamera yana ko'ryapti",
+    "camera_frozen": "Kamera kadri yana yangilanyapti",
+    "camera_moved": "Kamera joyiga qaytdi",
+}
+METHODS = {"YUZ": "yuz", "KIYIM": "kiyim", "KUZATUV": "kuzatuv", "JOY": "joy va vaqt",
+           "QO'LDA": "qo'lda", "NOANIQ": "noaniq"}  # fmt: skip
+ROLES = {PersonRole.cashier: "kassir", PersonRole.staff: "kassa xodimi", PersonRole.guest: "mehmon"}
+CLOSE = {"exit_line": "eshikdan chiqdi", "timeout": "ko'rinmay qoldi", "manual": "to'xtatildi",
+         "split": "bo'lindi", "merged": "birlashtirildi"}  # fmt: skip
+
+
+def _dur(s: float) -> str:
+    s = int(s)
+    h, m = divmod(s // 60, 60)
+    return f"{h} soat {m} daq" if h else f"{m} daq {s % 60} s" if m else f"{s} s"
+
+
+def _local(dt: datetime) -> str:
+    return dt.astimezone().strftime("%d.%m.%Y %H:%M:%S")
+
+
+def person_line(person: Person | None, session: PersonSession | None, methods, conf) -> str:
+    if person is not None:
+        who = f"<b>{escape(person.name)}</b> ({ROLES.get(person.role, person.role.value)})"
+    else:
+        who = "<b>Noma'lum</b> (yuzi tanilmagan)"
+    if session is not None:
+        who += f", sessiya S{session.id}" + (" (noaniq)" if session.ambiguous else "")
+    line = f"👤 {who}"
+    if methods:
+        m = ", ".join(METHODS.get(x, x) for x in methods)
+        line += f"\n🔎 Tanish usuli: {m}" + (f", ishonch {round(conf * 100)}%" if conf else "")
+    return line
+
+
+def event_text(
+    e: Event,
+    *,
+    person: Person | None = None,
+    session: PersonSession | None = None,
+    camera: Camera | None = None,
+    panel_url: str = "",
+    recovered: bool = False,
+) -> str:
+    t = e.type.value
+    icon, title = TITLES.get(t, ("ℹ️", t))
+    if recovered:
+        icon, title = "✅", RECOVERED.get(t, "Tiklandi")
+    data: dict[str, Any] = e.data or {}
+    lines = [f"{icon} <b>{escape(title)}</b>"]
+    when = e.ended_at if recovered and e.ended_at else e.at
+    lines.append(f"🕒 {_local(when)}")
+    place = []
+    if e.till:
+        place.append(f"{e.till}-kassa")
+    if camera is not None:
+        place.append(f"kamera: {escape(camera.name)}")
+    elif e.camera_id:
+        place.append(f"kamera: {escape(e.camera_id)}")
+    if place:
+        lines.append("📍 " + ", ".join(place))
+    if t.startswith("camera_"):
+        if recovered and e.ended_at:
+            lines.append(f"⏱ Muammo davomiyligi: {_dur((e.ended_at - e.at).total_seconds())}")
+    else:
+        methods = e.methods
+        conf = e.confidence
+        if not methods and session is not None:
+            methods = data.get("methods")
+        lines.append(person_line(person, session, methods, conf))
+    if t == "after_hours" and data.get("reason"):
+        lines.append(f"ℹ️ Tasdiq: {escape(str(data['reason']))}")
+    if t == "session_close":
+        if data.get("duration_s") is not None:
+            lines.append(f"⏱ Xonada: {_dur(data['duration_s'])}")
+        if data.get("reason"):
+            lines.append(f"ℹ️ {CLOSE.get(data['reason'], data['reason'])}")
+    elif t not in ("session_open", "after_hours") and not t.startswith("camera_") and e.confidence:
+        lines.append(f"📊 Hodisa ishonchi: {round(e.confidence * 100)}%")
+    if panel_url:
+        lines.append(f'<a href="{escape(panel_url.rstrip("/"))}/events/{e.id}">Panelda ochish</a>')
+    return "\n".join(lines)
+
+
+def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
+    """Hodisani shu turni oladigan chatlarga navbatga qo'yadi (commit chaqiruvchida).
+    Qaytaradi: navbatga qo'yilgan xabarlar soni."""
+    from app.notify.telegram import enqueue, load_settings
+
+    cfg = load_settings(db)
+    session = db.get(PersonSession, e.session_id) if e.session_id else None
+    pid = e.person_id or (session.person_id if session else None)
+    person = db.get(Person, pid) if pid else None
+    camera = db.get(Camera, e.camera_id) if e.camera_id else None
+    text = event_text(e, person=person, session=session, camera=camera,
+                      panel_url=cfg.panel_url, recovered=recovered)  # fmt: skip
+    msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id,
+                   event_type=e.type.value)  # fmt: skip
+    return len(msgs)
+
+
+__all__ = ["EventType", "event_text", "notify_event"]

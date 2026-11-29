@@ -164,7 +164,9 @@ class Pipeline:
         sessions: Any | None = None,  # SessionStage
         live: Any | None = None,  # LivePublisher
         health: Any | None = None,  # HealthStage
+        afterhours: Any | None = None,  # AfterHoursStage
     ) -> None:
+        self.afterhours = afterhours
         self.live = live
         self.health = health
         self.floor = floor
@@ -263,6 +265,11 @@ class Pipeline:
                 js = json.dumps(payload, separators=(",", ":"))
                 pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
                 pipe.publish(CHANNEL, js)
+        if self.afterhours is not None:
+            self.afterhours.process(
+                [(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
         if self.health is not None:
             for w, f in batch:
                 self.health.observe(w.camera_id, f.image)
@@ -325,6 +332,7 @@ class Pipeline:
             "app_ms": round(self.timing["app"] / c * 1000, 1),
             "floor_ms": round(self.timing["floor"] / c * 1000, 1),
             "sessions": self.sessions.stats if self.sessions is not None else None,
+            "after_hours": self.afterhours.stats if self.afterhours is not None else None,
             "appearance": self.appearance.stats if self.appearance is not None else None,
             "det_ms": round(self.timing["det"] / c * 1000, 1),
             "pose_ms": round(self.timing["pose"] / c * 1000, 1),
@@ -422,6 +430,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
 
         floor = FloorStage(SessionLocal, redis, appearance)
         sessions = SessionStage(floor, SessionLocal, appearance)
+    from app.vision.afterhours import AfterHoursStage
     from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
     from app.web.security import get_redis_bytes
@@ -432,6 +441,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     pipe = Pipeline(
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
         LivePublisher(get_redis_bytes()), health,
+        AfterHoursStage(None if args.no_db else SessionLocal),
     )  # fmt: skip
 
     stop = threading.Event()

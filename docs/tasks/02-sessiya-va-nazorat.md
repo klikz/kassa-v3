@@ -95,7 +95,7 @@ Holat:
 - [x] `vision` ga ulandi (`app/vision/sessionstage.py`): sessiyaning kiyim profili ishonchli bog'lanishlardan yig'iladi; trekda `session` = {id, usul, ishonch}; sessiya yuz bo'yicha tanilgan bo'lsa yuzi ko'rinmagan trekka ham shaxs sessiya usuli bilan beriladi.
 - [x] Testlar: ketma-ket kirish, birga kirish, ikkinchisi oldin chiqadi, qisqa chiqib qaytish, yuzsiz, joy bo'yicha qayta bog'lash, o'xshash kiyim (`NOANIQ`), farqli kiyim (`KIYIM`), yuz kiyim qarorini rad etadi, bo'linish, timeout, eshik zonasida yo'qolish, bazaga yozish.
 - [ ] Haqiqiy kalibrovka va eshik joyi bilan kunduzgi yozuvda tekshirish (T3); hozir kalibrovka yo'q, sessiyalar hisoblanmaydi.
-- [ ] Sessiya hodisalari Telegram'ga (T2.10 xabar matni bilan birga).
+- [x] Sessiya hodisalari (kirdi/chiqdi) Telegram'ga: faqat shu turni tanlagan chatlarga.
 
 ## [x] T2.6 Shaxslar va xodimlar sahifalari
 - `/persons`, `/persons/:id`, `/staff`, `/staff/:id`: ism o'zgartirish, rol berish, birlashtirish, rasm yuklash, o'chirish.
@@ -126,7 +126,7 @@ Holat: API `app/web/routes/sessions.py` (`/api/sessions`, `/api/sessions/{id}`, 
 
 **Natija:** jadval va soxta signal filtri testlari.
 
-Holat: `app/logic/schedule.py` (jadval, bayram, ko'chirilgan ish kuni, tungi oraliq; `AfterHoursGuard`: 3 s uzluksiz yoki 2 kamera, 5 s ichida xodim deb tanilmasa ogohlantirish, 10 daqiqa cheklov), API va `/schedule` sahifasi. `vision` jarayoniga ulanishi T2.1/T2.5 da, xabar yuborish T2.10 da.
+Holat: `app/logic/schedule.py` (jadval, bayram, ko'chirilgan ish kuni, tungi oraliq; `AfterHoursGuard`: 3 s uzluksiz yoki 2 kamera, 5 s ichida xodim deb tanilmasa ogohlantirish, 10 daqiqa cheklov), API va `/schedule` sahifasi. `vision` ga ulandi (`app/vision/afterhours.py`): jadval bazadan 60 s da bir, kalit umumiy trek (bir odamni ko'rgan kameralar birga) yoki kamera treki; tasdiqlangach `after_hours` hodisasi darhol ramka chizilgan kadr bilan yoziladi, xodim deb tanilmagan odam uchun Telegram ogohlantirish. Jadval kiritilmagan bo'lsa nazorat o'chiq.
 
 ## [~] T2.10 Telegram (`notifier`)
 - Navbat PostgreSQL'da, internet uzilsa keyin yuboradi.
@@ -142,7 +142,7 @@ Holat:
 - [x] Chatlar (`telegram_chats`): `getUpdates` orqali bot qo'shilgan/chiqarilgan chatlar, nomi, turi, kim qo'shgani; guruh supergroup'ga aylansa ID yangilanadi. Yangi chat `pending`, xabar faqat `approved` chatlarga.
 - [x] Har chat uchun hodisa turlari, rasm, sinov xabari; ruxsat/bloklash/o'chirish auditga yoziladi.
 - [ ] Haqiqiy bot bilan sinov (token kiritilgach).
-- [ ] Hodisa xabari matni (shaxs, usul, ishonch) hodisalar tayyor bo'lgach.
+- [x] Hodisa xabari matni (`app/notify/messages.py`, HTML): tur va belgi, vaqt, kassa va kamera, shaxs (rol, sessiya, noaniq), tanish usuli va ishonch, hodisa ishonchi, ishdan tashqari tasdiq sababi, chiqishda xonada bo'lgan vaqt, kamera tiklanganda muammo davomiyligi, "Panelda ochish" havolasi (`/settings` da panel manzili). Ism va nomlar ekranlanadi. Ishdan tashqari, kamera holati va sessiya hodisalari shu orqali; stol hodisalari 4-bosqichda shu funksiyadan foydalanadi.
 
 ## [x] T2.11 Kamera salomatligi
 - Uzilish, to'silish, kadr qotishi, surilish (kalibrovka nuqtalari joyidan ketsa) hodisalari.

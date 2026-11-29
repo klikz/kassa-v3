@@ -137,7 +137,7 @@ def test_health_stage_writes_events_and_telegram(client):
         assert e.type.value == "camera_offline" and e.camera_id == "cam-general"
         assert e.ended_at is not None and e.ended_at > e.at
         msgs = [m.text for m in db.query(TelegramMessage).order_by(TelegramMessage.id)]
-        assert len(msgs) == 2 and "uzildi" in msgs[0] and "tiklandi" in msgs[1]
+        assert len(msgs) == 2 and "Kamera uzildi" in msgs[0] and "qayta ulandi" in msgs[1]
 
 
 def test_quiet_room_with_weak_sensor_noise_is_not_frozen():

@@ -9,6 +9,7 @@ interface TelegramOut {
   enabled: boolean
   silent_mode: boolean
   default_event_types: string[]
+  panel_url: string
   has_token: boolean
   bot_username: string
   bot_name: string
@@ -149,7 +150,7 @@ function EventChecks({ value, onChange }: { value: string[]; onChange: (v: strin
 
 function Notifications({ data }: { data: TelegramOut }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, default_event_types: data.default_event_types })
+  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, default_event_types: data.default_event_types, panel_url: data.panel_url })
   const save = useMutation({
     mutationFn: () => api<TelegramOut>('/api/settings/telegram', { method: 'PUT', json: f }),
     onSuccess: (d) => qc.setQueryData(KEY, d),
@@ -166,6 +167,10 @@ function Notifications({ data }: { data: TelegramOut }) {
         <Label hint="(har chat uchun keyin alohida o'zgartiriladi)">Yangi chat uchun boshlang'ich hodisalar</Label>
         <EventChecks value={f.default_event_types} onChange={(v) => setF({ ...f, default_event_types: v })} />
       </div>
+      <label className="block">
+        <Label hint="(ixtiyoriy: xabarda &quot;Panelda ochish&quot; havolasi)">Panel manzili</Label>
+        <Input placeholder="http://192.168.0.10:8800" value={f.panel_url} onChange={(e) => setF({ ...f, panel_url: e.target.value.trim() })} />
+      </label>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
       <Button onClick={() => save.mutate()} loading={save.isPending}><Save className="size-4" /> Saqlash</Button>
     </Card>

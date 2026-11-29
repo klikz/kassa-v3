@@ -58,6 +58,9 @@ class TelegramSettings(BaseModel):
     bot_name: str = ""
     silent_mode: bool = True  # ovozsiz rejim: hodisalar yoziladi, xabar yuborilmaydi
     default_event_types: list[str] = DEFAULT_EVENT_TYPES  # yangi chat uchun boshlang'ich
+    panel_url: str = (
+        ""  # xabardagi "Panelda ochish" havolasi uchun (masalan http://192.168.0.10:8800)
+    )
 
 
 class PollState(BaseModel):

@@ -20,15 +20,6 @@ from loguru import logger
 from app.logic.camhealth import CameraHealth, HealthChange, HealthSettings
 
 KEY = "kassa:cam_health:"
-TEXT = {
-    "camera_offline": "📵 Kamera uzildi: {cam}",
-    "camera_frozen": "🧊 Kamera kadri qotib qoldi: {cam}",
-    "camera_blocked": "🚫 Kamera to'silgan yoki yopilgan: {cam}",
-    "camera_moved": "↔️ Kamera surilgan, kalibrovka buzilgan bo'lishi mumkin: {cam}",
-}
-RECOVERED = "✅ Kamera tiklandi: {cam} ({what})"
-WHAT = {"camera_offline": "ulanish", "camera_frozen": "kadr", "camera_blocked": "ko'rinish",
-        "camera_moved": "joyi"}  # fmt: skip
 
 
 class HealthStage:
@@ -106,13 +97,12 @@ class HealthStage:
             )
         if self.Session is None:
             return
-        from app.notify.telegram import enqueue
-        from app.storage.models import Camera, Event, EventType
+        from app.notify.messages import notify_event
+        from app.storage.models import Event, EventType
 
         try:
             with self.Session() as db:
                 for cam, ch in self.changes:
-                    name = db.get(Camera, cam).name if db.get(Camera, cam) else cam
                     at = datetime.fromtimestamp(ch.at, UTC)
                     if ch.started:
                         e = Event(type=EventType(ch.kind), at=at, camera_id=cam, severity=2,
@@ -120,15 +110,13 @@ class HealthStage:
                         db.add(e)
                         db.flush()
                         self.event_ids[(cam, ch.kind)] = e.id
-                        enqueue(db, TEXT[ch.kind].format(cam=name), event_id=e.id,
-                                event_type=ch.kind)  # fmt: skip
+                        notify_event(db, e)
                     else:
                         eid = self.event_ids.pop((cam, ch.kind), None)
                         e = db.get(Event, eid) if eid else None
                         if e is not None:
                             e.ended_at = at
-                        enqueue(db, RECOVERED.format(cam=name, what=WHAT[ch.kind]),
-                                event_id=eid, event_type=ch.kind)  # fmt: skip
+                            notify_event(db, e, recovered=True)
                 db.commit()
         except Exception as e:  # noqa: BLE001 - tahlil to'xtamasin
             logger.exception("kamera holati yozilmadi: {}", e)
