@@ -30,3 +30,4 @@ models/*.engine
 .DS_Store
 Thumbs.db
 models/trt_cache/
+models/registry.json

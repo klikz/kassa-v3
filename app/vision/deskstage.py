@@ -111,8 +111,10 @@ class DeskStage:
         verifier: Verifier | None = None,
         cfg: DeskSettings | None = None,
         background: bool = True,
+        models: dict[str, str] | None = None,
     ) -> None:
         self.Session = session_factory
+        self.models = models or {}
         self.roles = roles or {}
         self.verifier = verifier or ConsistencyVerifier()
         self.cfg = cfg or DeskSettings()
@@ -268,7 +270,8 @@ class DeskStage:
                 owner_unknown=owner is None or owner.get("role") is None or ambiguous,
                 methods=methods, confidence=ev.confidence, severity=SEVERITY.get(ev.kind, 1),
                 image_path=image,
-                data={"persons": ev.persons, "cameras": cams, "ambiguous": ambiguous, **ev.data},
+                data={"persons": ev.persons, "cameras": cams, "ambiguous": ambiguous, **ev.data,
+                      "models": self.models},
             )  # fmt: skip
             db.add(e)
             db.commit()

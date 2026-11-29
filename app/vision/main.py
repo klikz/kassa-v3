@@ -425,8 +425,14 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     from app.web.security import get_redis
 
     logger.info("Modellar yuklanmoqda (TensorRT birinchi marta bir necha daqiqa quriladi)...")
-    detector = YoloxDetector(use_trt=not args.no_trt)
-    pose = None if args.no_pose else RTMPose(use_trt=not args.no_trt)
+    from app.vision import registry
+
+    reg = registry.load()
+    model_versions = registry.active_versions(reg)
+    logger.info("Modellar: {}", model_versions)
+    detector = YoloxDetector(registry.active_file("detector", reg), use_trt=not args.no_trt)
+    pose = None if args.no_pose else RTMPose(registry.active_file("pose", reg),
+                                             use_trt=not args.no_trt)  # fmt: skip
     workers = [CameraWorker(cid, VideoSource(cfg).start()) for cid, cfg in sources]
     if not args.no_db:
         from app.logic.camsync import SETTINGS_KEY as SYNC_KEY
@@ -448,14 +454,18 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         from app.vision.face import FaceEngine
         from app.vision.facestage import FaceStage
 
-        faces = FaceStage(FaceEngine(), None if args.no_db else SessionLocal, redis)
+        engine = FaceEngine(registry.active_file("face_detector", reg),
+                            registry.active_file("face_recognizer", reg))  # fmt: skip
+        faces = FaceStage(engine, None if args.no_db else SessionLocal, redis)
     appearance = None
     if not args.no_reid:
         from app.vision.appearancestage import AppearanceStage
         from app.vision.reid import AppearanceExtractor, YoutuReid
 
         roles = {} if args.no_db else _db_roles()
-        extractor = AppearanceExtractor(YoutuReid(use_trt=not args.no_trt))
+        extractor = AppearanceExtractor(
+            YoutuReid(registry.active_file("reid", reg), use_trt=not args.no_trt)
+        )
         from app.storage.db import SessionLocal as _SL
 
         appearance = AppearanceStage(
@@ -482,8 +492,8 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     pipe = Pipeline(
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
         LivePublisher(get_redis_bytes()), health,
-        AfterHoursStage(None if args.no_db else SessionLocal),
-        None if args.no_db or args.no_pose else DeskStage(SessionLocal),
+        AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions),
+        None if args.no_db or args.no_pose else DeskStage(SessionLocal, models=model_versions),
     )  # fmt: skip
 
     stop = threading.Event()

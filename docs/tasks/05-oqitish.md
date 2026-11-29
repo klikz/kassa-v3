@@ -34,8 +34,10 @@ Maqsad: o'z videomizda modellarni o'qitib, pul va qo'l harakatlarini aniq ajrati
 
 **Natija:** kalibrovka grafigi.
 
-## [ ] T5.6 Model versiyalash va almashtirish
+## [x] T5.6 Model versiyalash va almashtirish
 - Model fayllari versiya bilan; yangi model eski modeldan yomon bo'lmasa ishga tushadi.
 - Qaysi hodisani qaysi model versiyasi aniqlagani saqlanadi.
 
 **Natija:** modelni UI'siz, xizmatni qayta ishga tushirib almashtirish va orqaga qaytarish.
+
+Holat: `app/vision/registry.py` va `tools/models.py` (`list`, `add` sha256 va sinov ko'rsatkichlari bilan, `activate` asosiy ko'rsatkich joriy modeldan yomon bo'lsa rad etadi, `--force`, `rollback`). Reyestr `models/registry.json` (lokal holat, repoga kirmaydi); bo'lmasa standart fayllar. `vision` faol versiyalarni ishga tushganda oladi (`fayl@sha12`) va stol hamda ishdan tashqari hodisalariga `data.models` sifatida yozadi. Testda tekshirilgan.

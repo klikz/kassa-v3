@@ -40,8 +40,10 @@ class AfterHoursStage:
         session_factory: Callable[[], Any] | None,
         cfg: AfterHoursConfig | None = None,
         clock: Callable[[], datetime] | None = None,
+        models: dict[str, str] | None = None,
     ) -> None:
         self.Session = session_factory
+        self.models = models or {}
         self.guard = AfterHoursGuard(cfg)
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.weekly: list = []
@@ -115,7 +117,8 @@ class AfterHoursStage:
                     person_id=p.get("person_id"), session_id=s.get("id") if s.get("id") else None,
                     methods=[p["method"]] if p.get("method") else None,
                     confidence=float(p.get("conf") or 0.0), severity=3,
-                    image_path=self._snapshot(frame, t), data={"reason": reason, "track": key},
+                    image_path=self._snapshot(frame, t),
+                    data={"reason": reason, "track": key, "models": self.models},
                 )  # fmt: skip
                 db.add(e)
                 db.commit()
