@@ -154,3 +154,54 @@ def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypat
     with SessionLocal() as db:
         assert db.query(Person).count() == 2
         assert db.query(FaceEmbedding).filter_by(person_id=guest["person_id"]).count() >= 3
+
+
+def test_merge_moves_faces_sessions_events_and_delete(client: Client, monkeypatch, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from app.storage import faces as repo
+    from app.storage.models import Event, EventType, PersonSession, SessionLink
+
+    monkeypatch.setattr(repo, "faces_dir", lambda: tmp_path)
+    client.login("admin", "admin123")
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        a = repo.create_guest(db, now - timedelta(hours=2))
+        b = repo.create_guest(db, now)
+        img = np.full((112, 112, 3), 100, np.uint8)
+        repo.add_face(db, a.id, rand_vec(), quality=0.8, pose="old", image=img)
+        fb = repo.add_face(db, b.id, rand_vec(), quality=0.7, pose="chap", image=img)
+        s = PersonSession(person_id=b.id, started_at=now)
+        db.add(s)
+        db.flush()
+        db.add(
+            SessionLink(session_id=s.id, person_id=b.id, methods=["YUZ"], confidence=0.9, at=now)
+        )
+        db.add(Event(type=EventType.session_open, at=now, session_id=s.id, person_id=b.id))
+        db.commit()
+        a_id, b_id, s_id, fb_path = a.id, b.id, s.id, fb.image_path
+    assert client.post(f"/api/persons/{a_id}/merge", json={"source_ids": [a_id]}).status_code == 422
+    r = client.post(f"/api/persons/{a_id}/merge", json={"source_ids": [b_id]})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["face_count"] == 2 and d["session_count"] == 1 and d["event_count"] == 1
+    assert d["sessions"][0]["id"] == s_id
+    with SessionLocal() as db:
+        assert db.get(Person, b_id).merged_into_id == a_id
+        assert db.query(SessionLink).one().person_id == a_id
+        assert repo.load_gallery(db).names.keys() == {a_id}
+    ids = [p["id"] for p in client.get("/api/persons").json()]
+    assert a_id in ids and b_id not in ids
+    assert client.get(f"/api/persons/{b_id}").json()["merged_into_id"] == a_id
+    assert client.post(f"/api/persons/{a_id}/merge", json={"source_ids": [b_id]}).status_code == 409
+    with SessionLocal() as db:
+        from app.storage.models import AuditLog
+
+        assert db.query(AuditLog).filter_by(action="person_merge").count() == 1
+    # o'chirish: yuz vektorlari va rasmlari yo'qoladi, sessiya qoladi
+    assert client.delete(f"/api/persons/{a_id}").status_code == 204
+    with SessionLocal() as db:
+        assert db.query(FaceEmbedding).count() == 0
+        assert db.get(PersonSession, s_id).person_id == a_id
+    assert not __import__("pathlib").Path(fb_path).exists()
+    assert client.get(f"/api/persons/{a_id}").status_code == 404

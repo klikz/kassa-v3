@@ -18,6 +18,7 @@ import Users from '@/pages/Users'
 const Zones = lazy(() => import('@/pages/Zones'))
 const Staff = lazy(() => import('@/pages/Staff'))
 const StaffDetail = lazy(() => import('@/pages/StaffDetail'))
+const Persons = lazy(() => import('@/pages/Persons'))
 const Floorplan = lazy(() => import('@/pages/Floorplan'))
 
 const queryClient = new QueryClient({
@@ -61,8 +62,8 @@ export default function App() {
               <Route path="sessions/:id" element={<Placeholder title="Sessiya" task="T2.8" />} />
               <Route path="events" element={<Placeholder title="Hodisalar" task="T2.8" />} />
               <Route path="events/:id" element={<Placeholder title="Hodisa" task="T2.8" />} />
-              <Route path="persons" element={<Placeholder title="Shaxslar bazasi" task="T2.6" />} />
-              <Route path="persons/:id" element={<Placeholder title="Shaxs" task="T2.6" />} />
+              <Route path="persons" element={<Suspense fallback={<Loading />}><Persons /></Suspense>} />
+              <Route path="persons/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="staff" element={<Suspense fallback={<Loading />}><Staff /></Suspense>} />
               <Route path="staff/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="floorplan" element={<Suspense fallback={<Loading />}><Floorplan /></Suspense>} />

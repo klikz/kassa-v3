@@ -157,6 +157,7 @@ export interface Person {
   note: string
   face_threshold: number | null
   face_count: number
+  merged_into_id: number | null
   enrollment_complete: boolean | null
   first_seen_at: string | null
   last_seen_at: string | null
@@ -164,7 +165,11 @@ export interface Person {
 }
 export interface Face { id: number; quality: number; pose: string; camera_id: string | null; source: string; has_image: boolean; created_at: string | null }
 export interface Enrollment { count: number; poses: Record<string, number>; required_poses: string[]; missing_poses: string[]; min_faces: number; complete: boolean }
-export interface PersonDetail extends Person { faces: Face[]; enrollment: Enrollment }
+export const personPath = (p: { id: number; role: PersonRole }) => (p.role === 'mehmon' ? `/persons/${p.id}` : `/staff/${p.id}`)
+export interface SessionBrief { id: number; started_at: string; ended_at: string | null; status: 'open' | 'closed'; ambiguous: boolean }
+export interface PersonDetail extends Person {
+  faces: Face[]; enrollment: Enrollment; sessions: SessionBrief[]; session_count: number; event_count: number
+}
 export interface FaceAddResult { filename: string; ok: boolean; error: string | null; face: Face | null }
 export const poseLabel: Record<string, string> = {
   old: 'Old', chap: 'Chap', "o'ng": "O'ng", yuqori: 'Yuqoridan', past: 'Pastdan', "ko'zoynak": "Ko'zoynak",

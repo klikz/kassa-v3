@@ -97,10 +97,12 @@ Holat:
 - [ ] Haqiqiy kalibrovka va eshik joyi bilan kunduzgi yozuvda tekshirish (T3); hozir kalibrovka yo'q, sessiyalar hisoblanmaydi.
 - [ ] Sessiya hodisalari Telegram'ga (T2.10 xabar matni bilan birga).
 
-## [ ] T2.6 Shaxslar va xodimlar sahifalari
+## [x] T2.6 Shaxslar va xodimlar sahifalari
 - `/persons`, `/persons/:id`, `/staff`, `/staff/:id`: ism o'zgartirish, rol berish, birlashtirish, rasm yuklash, o'chirish.
 
 **Natija:** dublikat shaxslar birlashtirilganda sessiya va hodisalari ham ko'chadi.
+
+Holat: `/persons` (rol filtri va qidiruv URL'da, belgilab birlashtirish), shaxs sahifasi (ism, rol, izoh, shaxsga xos chegara, yuzlar, rasm yuklash yoki kameradan olish, sessiyalar ro'yxati, dublikatni qidirib birlashtirish, o'chirish). Birlashtirish (`POST /api/persons/{id}/merge`): yuzlar, sessiyalar, bog'lanishlar va hodisalar ko'chadi, manba `merged_into_id` bilan qoladi (tarix), auditga yoziladi, galereya darhol yangilanadi. O'chirish: yuz vektorlari va rasmlari butunlay o'chadi, sessiya va hodisalar qoladi. Testda tekshirilgan.
 
 ## [ ] T2.7 Jonli kuzatuv sahifasi
 - `/live`, `/live/:cameraId`: MJPEG tasvir, ramka, ism, sessiya raqami, `KIYIM 87%` kabi usul belgisi.

@@ -1,7 +1,5 @@
-"""Shaxslar va yuz vektorlari: xodimni ro'yxatga olish (rasm yuklash yoki kameradan olish).
-
-To'liq shaxslar sahifasi (birlashtirish va h.k.) T2.6 da; bu yerda T2.3 uchun kerakli qism.
-"""
+"""Shaxslar va yuz vektorlari: ro'yxat, xodimni ro'yxatga olish (rasm yuklash yoki kameradan
+olish), ism va rol, dublikatlarni birlashtirish (sessiya va hodisalari bilan), o'chirish."""
 
 from __future__ import annotations
 
@@ -15,13 +13,21 @@ import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 
 from app.capture.cameras import grab_snapshot, source_config
 from app.config import get_settings
 from app.storage import faces as repo
 from app.storage.audit import audit
-from app.storage.models import Camera, FaceEmbedding, Person, PersonRole
+from app.storage.models import (
+    Camera,
+    Event,
+    FaceEmbedding,
+    Person,
+    PersonRole,
+    PersonSession,
+    SessionLink,
+)
 from app.web.deps import AdminUser, CurrentUser, Db
 from app.web.security import get_redis
 
@@ -39,6 +45,7 @@ class PersonOut(BaseModel):
     note: str
     face_threshold: float | None
     face_count: int
+    merged_into_id: int | None = None
     enrollment_complete: bool | None = None
     first_seen_at: datetime | None
     last_seen_at: datetime | None
@@ -69,9 +76,20 @@ class FaceOut(BaseModel):
     created_at: datetime | None
 
 
+class SessionBrief(BaseModel):
+    id: int
+    started_at: datetime
+    ended_at: datetime | None
+    status: str
+    ambiguous: bool
+
+
 class PersonDetail(PersonOut):
     faces: list[FaceOut]
     enrollment: dict
+    sessions: list[SessionBrief] = []
+    session_count: int = 0
+    event_count: int = 0
 
 
 def _get(db: Db, pid: int) -> Person:
@@ -89,7 +107,8 @@ def _out(db: Db, p: Person, count: int | None = None) -> PersonOut:
         complete = repo.enrollment(db, p.id)["complete"]
     return PersonOut(
         id=p.id, name=p.name, role=p.role, note=p.note, face_threshold=p.face_threshold,
-        face_count=count, enrollment_complete=complete, first_seen_at=p.first_seen_at,
+        face_count=count, merged_into_id=p.merged_into_id, enrollment_complete=complete,
+        first_seen_at=p.first_seen_at,
         last_seen_at=p.last_seen_at, created_at=p.created_at,
     )  # fmt: skip
 
@@ -106,9 +125,17 @@ def _detail(db: Db, p: Person) -> PersonDetail:
         select(FaceEmbedding).where(FaceEmbedding.person_id == p.id).order_by(FaceEmbedding.id)
     ).all()
     base = _out(db, p, len(faces))
+    sessions = db.scalars(
+        select(PersonSession).where(PersonSession.person_id == p.id)
+        .order_by(PersonSession.started_at.desc()).limit(20)
+    ).all()  # fmt: skip
     return PersonDetail(
         **base.model_dump(), faces=[_face_out(f) for f in faces],
         enrollment=repo.enrollment(db, p.id),
+        sessions=[SessionBrief(id=x.id, started_at=x.started_at, ended_at=x.ended_at,
+                               status=x.status.value, ambiguous=x.ambiguous) for x in sessions],
+        session_count=db.scalar(select(func.count()).where(PersonSession.person_id == p.id)) or 0,
+        event_count=db.scalar(select(func.count()).where(Event.person_id == p.id)) or 0,
     )  # fmt: skip
 
 
@@ -171,6 +198,64 @@ def update_person(pid: int, body: PersonPatch, p: AdminUser, db: Db) -> PersonDe
     db.commit()
     repo.bump_version(get_redis())
     return _detail(db, person)
+
+
+class MergeIn(BaseModel):
+    source_ids: list[int] = Field(min_length=1, max_length=50)
+
+
+@router.post("/{pid}/merge", response_model=PersonDetail)
+def merge_persons(pid: int, body: MergeIn, p: AdminUser, db: Db) -> PersonDetail:
+    """Dublikatlarni shu shaxsga birlashtiradi: yuzlar, sessiyalar, bog'lanishlar va hodisalar
+    ko'chadi; manba shaxs `merged_into_id` bilan belgilanadi (tarix uchun o'chirilmaydi)."""
+    target = _get(db, pid)
+    if target.merged_into_id:
+        raise HTTPException(409, "Bu shaxs boshqasiga birlashtirilgan")
+    sources = []
+    for sid in dict.fromkeys(body.source_ids):
+        if sid == pid:
+            raise HTTPException(422, "Shaxsni o'zi bilan birlashtirib bo'lmaydi")
+        src = _get(db, sid)
+        if src.merged_into_id:
+            raise HTTPException(409, f"{src.name} allaqachon birlashtirilgan")
+        sources.append(src)
+    ids = [s.id for s in sources]
+    moved = {}
+    for model, col in ((FaceEmbedding, FaceEmbedding.person_id),
+                       (PersonSession, PersonSession.person_id),
+                       (SessionLink, SessionLink.person_id), (Event, Event.person_id)):  # fmt: skip
+        r = db.execute(update(model).where(col.in_(ids)).values(person_id=target.id))
+        moved[model.__tablename__] = r.rowcount
+    db.execute(update(Person).where(Person.merged_into_id.in_(ids))
+               .values(merged_into_id=target.id))  # fmt: skip
+    for s in sources:
+        s.merged_into_id = target.id
+        if s.first_seen_at and (not target.first_seen_at or s.first_seen_at < target.first_seen_at):
+            target.first_seen_at = s.first_seen_at
+        if s.last_seen_at and (not target.last_seen_at or s.last_seen_at > target.last_seen_at):
+            target.last_seen_at = s.last_seen_at
+        if target.role is PersonRole.guest and s.role is not PersonRole.guest:
+            target.role = s.role
+    audit(db, p.user, "person_merge", "person", pid,
+          {"sources": [{"id": s.id, "name": s.name} for s in sources], "moved": moved})  # fmt: skip
+    db.commit()
+    repo.bump_version(get_redis())
+    return _detail(db, target)
+
+
+@router.delete("/{pid}", status_code=204)
+def delete_person(pid: int, p: AdminUser, db: Db) -> None:
+    """Shaxsni o'chiradi: yuz vektorlari va rasmlari butunlay o'chiriladi (endi tanilmaydi),
+    sessiya va hodisalar tarix uchun qoladi, shaxs `is_deleted` bilan belgilanadi."""
+    person = _get(db, pid)
+    faces = db.scalars(select(FaceEmbedding).where(FaceEmbedding.person_id == pid)).all()
+    for f in faces:
+        repo.delete_face_file(f)
+        db.delete(f)
+    person.is_deleted = True
+    audit(db, p.user, "person_delete", "person", pid, {"name": person.name, "faces": len(faces)})
+    db.commit()
+    repo.bump_version(get_redis())
 
 
 # --- Yuzlar -------------------------------------------------------------------

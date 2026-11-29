@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Camera as CameraIcon, CheckCircle2, Circle, Save, Trash2, Upload } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ArrowLeft, Camera as CameraIcon, CheckCircle2, Circle, Merge, Save, Trash2, Upload } from 'lucide-react'
 import {
-  api, cameraRoleLabel, personRoleLabel, poseLabel,
-  type Camera, type FaceAddResult, type PersonDetail, type PersonRole,
+  api, cameraRoleLabel, personPath, personRoleLabel, poseLabel,
+  type Camera, type FaceAddResult, type Person, type PersonDetail, type PersonRole,
 } from '@/api/client'
 import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
-import { Alert, Badge, Button, Card, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
+import { MergeModal } from '@/pages/Persons'
+import { Alert, Badge, Button, Card, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
 
 const POSES = ['old', 'chap', "o'ng", 'yuqori', 'past', "ko'zoynak"]
 
@@ -28,17 +29,32 @@ function Detail({ p }: { p: PersonDetail }) {
     else qc.invalidateQueries({ queryKey: ['person', String(p.id)] })
     qc.invalidateQueries({ queryKey: ['persons'] })
   }
+  const staff = p.role !== 'mehmon'
   return (
     <>
-      <Link to="/staff" className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Xodimlar</Link>
-      <PageHeader title={p.name} description={`${personRoleLabel[p.role]} · ${p.face_count} ta yuz${p.last_seen_at ? ` · oxirgi marta ${fmtDate(p.last_seen_at)}` : ''}`} />
+      <Link to={staff ? '/staff' : '/persons'} className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline">
+        <ArrowLeft className="size-4" /> {staff ? 'Xodimlar' : 'Shaxslar bazasi'}
+      </Link>
+      <PageHeader
+        title={p.name}
+        description={`${personRoleLabel[p.role]} · ${p.face_count} ta yuz · ${p.session_count} ta sessiya · ${p.event_count} ta hodisa${p.last_seen_at ? ` · oxirgi marta ${fmtDate(p.last_seen_at)}` : ''}`}
+      />
+      {p.merged_into_id && (
+        <Alert>Bu yozuv boshqa shaxsga birlashtirilgan: <Link className="underline" to={`/persons/${p.merged_into_id}`}>asosiy yozuvni ochish</Link>.</Alert>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          <Enrollment p={p} />
+          {staff && <Enrollment p={p} />}
           {isAdmin && <AddFaces p={p} onDone={() => refresh()} />}
           <Faces p={p} canEdit={isAdmin} onDone={() => refresh()} />
+          <Sessions p={p} />
         </div>
-        {isAdmin && <Info p={p} onSaved={refresh} />}
+        {isAdmin && (
+          <div className="space-y-4">
+            <Info p={p} onSaved={refresh} />
+            {!p.merged_into_id && <Manage p={p} />}
+          </div>
+        )}
       </div>
     </>
   )
@@ -204,6 +220,89 @@ function Info({ p, onSaved }: { p: PersonDetail; onSaved: (d: PersonDetail) => v
       </label>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
       <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!name.trim()}><Save className="size-4" /> Saqlash</Button>
+    </Card>
+  )
+}
+
+function Sessions({ p }: { p: PersonDetail }) {
+  return (
+    <Card className="p-5">
+      <h2 className="mb-3 font-semibold">Sessiyalar ({p.session_count})</h2>
+      {p.sessions.length === 0 ? (
+        <p className="text-sm text-zinc-500">Hali sessiya yo'q.</p>
+      ) : (
+        <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+          {p.sessions.map((s) => (
+            <li key={s.id} className="flex items-center justify-between py-1.5">
+              <Link className="hover:underline" to={`/sessions/${s.id}`}>#{s.id} · {fmtDate(s.started_at)}{s.ended_at ? ` — ${fmtDate(s.ended_at)}` : ''}</Link>
+              <span className="flex gap-1">
+                {s.ambiguous && <Badge tone="amber">Noaniq</Badge>}
+                {s.status === 'open' ? <Badge tone="green">Ochiq</Badge> : <Badge>Yopilgan</Badge>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+function Manage({ p }: { p: PersonDetail }) {
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const [q, setQ] = useState('')
+  const [picked, setPicked] = useState<Person[]>([])
+  const [merging, setMerging] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const found = useQuery({
+    queryKey: ['persons', 'search', q],
+    queryFn: () => api<Person[]>(`/api/persons?q=${encodeURIComponent(q)}&limit=10`),
+    enabled: q.trim().length > 0,
+  })
+  const del = useMutation({
+    mutationFn: () => api(`/api/persons/${p.id}`, { method: 'DELETE' }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['persons'] }); nav(p.role === 'mehmon' ? '/persons' : '/staff') },
+  })
+  return (
+    <Card className="h-fit space-y-3 p-5">
+      <h2 className="font-semibold">Birlashtirish va o'chirish</h2>
+      <label className="block">
+        <Label hint="(shu odamning dublikati)">Boshqa yozuvni qidirish</Label>
+        <Input value={q} placeholder="Masalan: Mehmon #12" onChange={(e) => setQ(e.target.value)} />
+      </label>
+      {found.data && (
+        <ul className="space-y-1 text-sm">
+          {found.data.filter((x) => x.id !== p.id && !picked.some((y) => y.id === x.id)).map((x) => (
+            <li key={x.id}>
+              <button className="text-sky-600 hover:underline" onClick={() => setPicked([...picked, x])}>+ {x.name} ({x.face_count} ta yuz)</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {picked.length > 0 && (
+        <div className="text-sm">
+          Tanlangan: {picked.map((x) => x.name).join(', ')}{' '}
+          <button className="text-zinc-500 hover:underline" onClick={() => setPicked([])}>tozalash</button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={!picked.length} onClick={() => setMerging(true)}><Merge className="size-4" /> Shu shaxsga birlashtirish</Button>
+        <Button variant="secondary" onClick={() => setDeleting(true)}><Trash2 className="size-4" /> O'chirish</Button>
+      </div>
+      {merging && (
+        <MergeModal persons={[p, ...picked]} onClose={() => setMerging(false)}
+          onDone={(d) => { setMerging(false); setPicked([]); nav(personPath(d)) }} />
+      )}
+      <Modal open={deleting} onClose={() => setDeleting(false)} title="Shaxsni o'chirish">
+        <div className="space-y-3 text-sm">
+          <p><b>{p.name}</b> o'chiriladi: {p.face_count} ta yuz vektori va rasmi butunlay o'chadi, bu odam endi tanilmaydi. Sessiya va hodisalar tarix uchun qoladi.</p>
+          {del.isError && <Alert tone="red">{del.error.message}</Alert>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleting(false)}>Bekor</Button>
+            <Button onClick={() => del.mutate()} loading={del.isPending}>O'chirish</Button>
+          </div>
+        </div>
+      </Modal>
     </Card>
   )
 }
