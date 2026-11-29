@@ -54,11 +54,17 @@ Holat:
 
 **Natija:** kameralar orasidagi farq ≤40 ms (1 kadr).
 
-## [ ] T3.5 Video yig'ish
+## [~] T3.5 Video yig'ish
 - 1–2 hafta uzluksiz yozuv, ish va ishdan tashqari vaqt.
 - Yorug'lik (kun, kechqurun, IR) va odamlar soni bo'yicha xilma-xillik.
 
 **Natija:** saqlangan yozuvlar va qisqa tavsif jadvali.
+
+Holat:
+- [x] Uzluksiz yozuv 2026-11-29 18:01 dan boshlandi (`app.capture.recorder`, 1 daqiqalik segmentlar, `data/recordings/<kamera>/`). Hozircha qo'lda ishga tushirilgan (systemd T7.2 da).
+- [x] Hajm: xona bo'sh paytda jami ~6 Mbit/s (umumiy 3.6, kassir 1.3, mijoz 1.2), kuniga ~65 GB; odamlar bilan ko'proq. Disk tizim diski bilan umumiy (550 GB bo'sh), shuning uchun yozuv hajmi chegarasi qo'shildi: `max_recordings_gb` (standart 300 GB) va minimal bo'sh joy 10%; chegaraga yetganda eng eski segmentlar o'chiriladi. 300 GB ~4-5 kunlik yozuv: 1-2 hafta uchun alohida disk yoki muhim kunlarni ko'chirib olish kerak.
+- [x] `tools/recordings_report.py`: kamera va kun bo'yicha soatlar, yozilgan vaqt, uzilishlar, hajm, yorug'lik (kunduz / kechqurun / IR), odamlar soni (`--people`), `--md` bilan markdown.
+- [ ] 1-2 hafta yig'ish va jadval (`docs/recordings/jadval.md`).
 
 ## [ ] T3.6 Sahnalashtirilgan yozuvlar
 - Ssenariy ro'yxati va yozib olish vositasi `tools/` da.

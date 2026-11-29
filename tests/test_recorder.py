@@ -71,3 +71,22 @@ def test_cleanup_respects_retention(tmp_path):
     assert removed["segments"] == 1 and removed["clips"] == 1
     assert not old.exists() and new.exists()
     assert not old_clip.exists() and new_clip.exists()
+
+
+def test_cleanup_quota_removes_oldest_but_keeps_recent(tmp_path):
+    rec = tmp_path / "recordings" / "cam"
+    rec.mkdir(parents=True)
+    now = datetime(2026, 11, 28, 12, 0, 0)
+    files = []
+    for i in range(20):  # 20 ta segment, har biri 1000 bayt, eng eskisi birinchi
+        p = rec / (now - timedelta(minutes=20 - i)).strftime("%Y%m%d-%H%M%S.mkv")
+        p.write_bytes(b"x" * 1000)
+        files.append(p)
+    removed = cleanup(tmp_path / "recordings", tmp_path / "clips", now=now, min_free_ratio=0,
+                      max_bytes=12_500)  # fmt: skip
+    assert removed["quota"] == 8
+    assert [p.exists() for p in files] == [False] * 8 + [True] * 12
+    # oxirgi 10 ta segmentga hech qachon tegilmaydi
+    removed = cleanup(tmp_path / "recordings", tmp_path / "clips", now=now, min_free_ratio=0,
+                      max_bytes=0)  # fmt: skip
+    assert sum(p.exists() for p in files) == 10

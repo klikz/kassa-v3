@@ -118,12 +118,13 @@ def cleanup(
     keep_segments_days: float = 7,
     keep_clips_days: float = 90,
     min_free_ratio: float = 0.05,
+    max_bytes: int | None = None,
     now: datetime | None = None,
 ) -> dict[str, int]:
     """Muddati o'tgan segment va kliplarni o'chiradi. Disk to'lib qolsa (bo'sh joy
     `min_free_ratio` dan kam) eng eski segmentlardan boshlab qo'shimcha o'chiradi."""
     now = now or datetime.now()
-    removed = {"segments": 0, "clips": 0, "disk": 0}
+    removed = {"segments": 0, "clips": 0, "disk": 0, "quota": 0}
     seg_limit = now - timedelta(days=keep_segments_days)
     for p in recordings.glob(f"*/*{SEGMENT_EXT}"):
         s = segment_start(p)
@@ -142,6 +143,14 @@ def cleanup(
         )
         # yozilayotgan oxirgi segmentlarga tegilmaydi
         oldest = oldest[: max(0, len(oldest) - 10)]
+        if max_bytes is not None:
+            # hajm chegarasi: umumiy diskni to'ldirmaslik uchun (boshqa fayllar ham bor)
+            total = sum(p.stat().st_size for p in recordings.glob(f"*/*{SEGMENT_EXT}"))
+            while oldest and total > max_bytes:
+                _, p = oldest.pop(0)
+                total -= p.stat().st_size
+                p.unlink(missing_ok=True)
+                removed["quota"] += 1
         while oldest and _free_ratio(recordings) < min_free_ratio:
             _, p = oldest.pop(0)
             p.unlink(missing_ok=True)
@@ -314,7 +323,8 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                     rc = get_setting(db, SETTINGS_KEY, RetentionSettings)
                     removed = cleanup(rec_root, clip_root, keep_segments_days=rc.segments_days,
                                       keep_clips_days=rc.clips_days,
-                                      min_free_ratio=rc.min_free_ratio)  # fmt: skip
+                                      min_free_ratio=rc.min_free_ratio,
+                                      max_bytes=int(rc.max_recordings_gb * 1e9))  # fmt: skip
                     removed |= purge_db(db, rc)
                 if any(removed.values()):
                     logger.info("Tozalash: {}", removed)

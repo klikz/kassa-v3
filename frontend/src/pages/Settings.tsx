@@ -290,7 +290,7 @@ const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
 ]
 
 interface SessionsSettings { return_s: number; timeout_s: number; app_threshold: number; app_margin: number; split_m: number; [k: string]: number }
-interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number }
+interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number; max_recordings_gb: number }
 
 const SESSION_FIELDS: Field<SessionsSettings>[] = [
   ['return_s', 'Qaytish muddati (s)', "Chiqib shu vaqt ichida qaytsa o'sha sessiya davom etadi", 10],
@@ -305,7 +305,8 @@ const RETENTION_FIELDS: Field<RetentionSettings>[] = [
   ['samples_days', 'Kiyim namunalari (kun)', 'Sessiya rasmlari', 1],
   ['tracks_days', 'Treklar (kun)', '', 1],
   ['guest_faces_days', 'Mehmon yuzlari (kun)', "Shuncha vaqt ko'rinmagan mehmonning yuz ma'lumoti o'chiriladi (sessiyalar qoladi)", 1],
-  ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.05 = 5%', 0.01],
+  ['max_recordings_gb', 'Uzluksiz yozuv hajmi (GB)', "Shundan oshsa eng eski segmentlar o'chiriladi", 10],
+  ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.10 = 10%', 0.01],
 ]
 
 function SessionsCard() {

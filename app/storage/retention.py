@@ -23,7 +23,8 @@ class RetentionSettings(BaseModel):
     samples_days: float = Field(default=30, ge=1, le=3650)  # kiyim namunalari (rasm)
     tracks_days: float = Field(default=30, ge=1, le=3650)
     guest_faces_days: float = Field(default=180, ge=7, le=3650)  # ko'rinmagan mehmon yuzlari
-    min_free_ratio: float = Field(default=0.05, ge=0.01, le=0.5)
+    min_free_ratio: float = Field(default=0.10, ge=0.01, le=0.5)
+    max_recordings_gb: float = Field(default=300, ge=10, le=100000)  # uzluksiz yozuv hajmi
 
 
 def _unlink(path: str | None) -> None:
