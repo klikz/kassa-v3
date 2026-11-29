@@ -1,0 +1,112 @@
+"""Jonli ko'rinish uchun kadrlar: ramka, ism, sessiya va usul belgisi chizilgan JPEG.
+
+Kadr faqat kimdir shu kamerani ko'rayotgan bo'lsa tayyorlanadi: `web` MJPEG oqimi
+`kassa:live_watch:<kamera>` kalitini yangilab turadi. Kadr `kassa:live_frame:<kamera>` da
+(eni 960, sekundiga 10 tagacha). Belgilar shu yerda chiziladi, shuning uchun ramka va tasvir
+doim bir kadrga tegishli (brauzerda alohida chizilsa kechikish farqi bo'ladi).
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import cv2
+import numpy as np
+
+WATCH = "kassa:live_watch:"
+FRAME = "kassa:live_frame:"
+
+# usul -> rang (BGR)
+COLORS = {
+    "YUZ": (80, 180, 40),
+    "KIYIM": (230, 140, 30),
+    "KUZATUV": (200, 200, 200),
+    "JOY": (200, 120, 220),
+    "QO'LDA": (60, 200, 230),
+    "NOANIQ": (0, 170, 255),
+}
+DEFAULT = (160, 160, 160)
+
+
+def track_label(t) -> tuple[str, str]:
+    """(matn, usul): `Ali · S12 · KIYIM 87%`."""
+    p = t.data.get("person") or {}
+    s = t.data.get("session") or {}
+    parts = [p.get("name") or f"#{t.id}"]
+    if s.get("id"):
+        parts.append(f"S{s['id']}" + ("?" if s.get("ambiguous") else ""))
+    method = p.get("method") or s.get("method") or ""
+    conf = p.get("conf") if p.get("method") else s.get("conf")
+    if method:
+        parts.append(f"{method} {round((conf or 0) * 100)}%")
+    return " · ".join(parts), method
+
+
+def _ascii(text: str) -> str:
+    # OpenCV shrifti faqat ASCII: o'zbekcha belgilar (o', g') allaqachon ASCII
+    return (
+        text.replace("·", "|")
+        .replace("ʻ", "'")
+        .replace("ʼ", "'")
+        .encode("ascii", "replace")
+        .decode()
+    )
+
+
+def render(frame: np.ndarray, tracks: list, width: int = 960) -> np.ndarray:
+    k = width / frame.shape[1]
+    img = cv2.resize(frame, (width, round(frame.shape[0] * k)), interpolation=cv2.INTER_AREA)
+    for t in tracks:
+        x1, y1, x2, y2 = (int(v * k) for v in t.box[:4])
+        text, method = track_label(t)
+        color = COLORS.get(method, DEFAULT)
+        thick = 2 if t.det_index >= 0 else 1
+        cv2.rectangle(img, (x1, y1), (x2, y2), color, thick)
+        label = _ascii(text)
+        (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+        ty = max(y1, th + base + 4)
+        cv2.rectangle(img, (x1, ty - th - base - 4), (x1 + tw + 6, ty), color, -1)
+        cv2.putText(img, label, (x1 + 3, ty - base - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                    (20, 20, 20), 1, cv2.LINE_AA)  # fmt: skip
+    return img
+
+
+class LivePublisher:
+    def __init__(self, redis: Any, fps: float = 10.0, width: int = 960) -> None:
+        self.redis = redis
+        self.min_dt = 1.0 / fps
+        self.width = width
+        self.watched: dict[str, bool] = {}
+        self.known: set[str] = set()
+        self.checked = 0.0
+        self.last: dict[str, float] = {}
+
+    def _refresh(self, now: float, cams: list[str]) -> None:
+        self.known.update(cams)
+        if now - self.checked < 1.0:
+            return
+        self.checked = now
+        names = sorted(self.known)
+        try:
+            vals = self.redis.mget([WATCH + c for c in names])
+        except Exception:  # noqa: BLE001
+            vals = [None] * len(names)
+        # sikldagi paketda hamma kamera bo'lmasligi mumkin: barcha ma'lum kameralar tekshiriladi
+        self.watched = {c: v is not None for c, v in zip(names, vals, strict=True)}
+
+    def publish(self, items: list[tuple[str, np.ndarray, list]]) -> None:
+        now = time.monotonic()
+        self._refresh(now, [c for c, _f, _t in items])
+        pipe = None
+        for cam, frame, tracks in items:
+            if not self.watched.get(cam) or now - self.last.get(cam, 0.0) < self.min_dt:
+                continue
+            self.last[cam] = now
+            ok, jpg = cv2.imencode(".jpg", render(frame, tracks, self.width),
+                                   [cv2.IMWRITE_JPEG_QUALITY, 75])  # fmt: skip
+            if ok:
+                pipe = pipe or self.redis.pipeline(transaction=False)
+                pipe.set(FRAME + cam, jpg.tobytes(), ex=3)
+        if pipe is not None:
+            pipe.execute()

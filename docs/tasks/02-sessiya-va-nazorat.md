@@ -104,11 +104,13 @@ Holat:
 
 Holat: `/persons` (rol filtri va qidiruv URL'da, belgilab birlashtirish), shaxs sahifasi (ism, rol, izoh, shaxsga xos chegara, yuzlar, rasm yuklash yoki kameradan olish, sessiyalar ro'yxati, dublikatni qidirib birlashtirish, o'chirish). Birlashtirish (`POST /api/persons/{id}/merge`): yuzlar, sessiyalar, bog'lanishlar va hodisalar ko'chadi, manba `merged_into_id` bilan qoladi (tarix), auditga yoziladi, galereya darhol yangilanadi. O'chirish: yuz vektorlari va rasmlari butunlay o'chadi, sessiya va hodisalar qoladi. Testda tekshirilgan.
 
-## [ ] T2.7 Jonli kuzatuv sahifasi
+## [x] T2.7 Jonli kuzatuv sahifasi
 - `/live`, `/live/:cameraId`: MJPEG tasvir, ramka, ism, sessiya raqami, `KIYIM 87%` kabi usul belgisi.
 - Chizma ustida odamlar real vaqtda.
 
 **Natija:** kechikish ≤1 s, belgilar kuzatuvchi rolida ham ko'rinadi.
+
+Holat: belgilar `vision` da kadrga chiziladi (`app/vision/live.py`), shuning uchun ramka va tasvir doim bir kadrga tegishli. Kadr faqat kamera ko'rilayotganda tayyorlanadi (MJPEG oqimi `kassa:live_watch:<kamera>` ni yangilaydi), eni 960, 10 kadr/s gacha. Ramka rangi usulga qarab (YUZ yashil, KIYIM ko'k, KUZATUV kulrang, NOANIQ sariq), yozuv `Ali · S12 · KIYIM 87%`. `/live`: barcha kameralar, xona chizmasida umumiy treklar (sessiya raqami, usul rangi), hozir ko'rinayotganlar ro'yxati (kiyim ranglari bilan); `/live/:cameraId`: bitta kamera katta. API (`/api/live/cameras`, `/api/live/state`, `/api/live/{id}/mjpeg`) kuzatuvchi roliga ham ochiq, kamera manzili va logini qaytarilmaydi. O'lchov (jonli kameralar): MJPEG ~7 kadr/s, `vision` kechikishi 6 ms.
 
 ## [ ] T2.8 Sessiyalar va hodisalar sahifalari
 - `/sessions/:id`: vaqt chizig'i, qaysi kamerada qaysi usulda tanilgani, solishtirilgan rasmlar.

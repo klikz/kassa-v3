@@ -162,7 +162,9 @@ class Pipeline:
         appearance: Any | None = None,  # AppearanceStage
         floor: Any | None = None,  # FloorStage
         sessions: Any | None = None,  # SessionStage
+        live: Any | None = None,  # LivePublisher
     ) -> None:
+        self.live = live
         self.floor = floor
         self.sessions = sessions
         self.faces = faces
@@ -259,6 +261,8 @@ class Pipeline:
                 js = json.dumps(payload, separators=(",", ":"))
                 pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
                 pipe.publish(CHANNEL, js)
+        if self.live is not None:
+            self.live.publish([(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results])
         if pipe is not None:
             for w, _ in batch:
                 pipe.set(f"{PREFIX}vision_status:{w.camera_id}", json.dumps(self.status(w)),
@@ -410,7 +414,13 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
 
         floor = FloorStage(SessionLocal, redis, appearance)
         sessions = SessionStage(floor, SessionLocal, appearance)
-    pipe = Pipeline(detector, pose, workers, redis, store, faces, appearance, floor, sessions)
+    from app.vision.live import LivePublisher
+    from app.web.security import get_redis_bytes
+
+    pipe = Pipeline(
+        detector, pose, workers, redis, store, faces, appearance, floor, sessions,
+        LivePublisher(get_redis_bytes()),
+    )  # fmt: skip
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

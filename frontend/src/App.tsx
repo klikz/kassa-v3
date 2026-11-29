@@ -19,6 +19,7 @@ const Zones = lazy(() => import('@/pages/Zones'))
 const Staff = lazy(() => import('@/pages/Staff'))
 const StaffDetail = lazy(() => import('@/pages/StaffDetail'))
 const Persons = lazy(() => import('@/pages/Persons'))
+const Live = lazy(() => import('@/pages/Live'))
 const Floorplan = lazy(() => import('@/pages/Floorplan'))
 
 const queryClient = new QueryClient({
@@ -56,8 +57,8 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route element={<Layout />}>
               <Route index element={<Placeholder title="Boshqaruv paneli" task="T2.12" />} />
-              <Route path="live" element={<Placeholder title="Jonli kuzatuv" task="T2.7" />} />
-              <Route path="live/:cameraId" element={<Placeholder title="Jonli kuzatuv" task="T2.7" />} />
+              <Route path="live" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
+              <Route path="live/:cameraId" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
               <Route path="sessions" element={<Placeholder title="Sessiyalar" task="T2.8" />} />
               <Route path="sessions/:id" element={<Placeholder title="Sessiya" task="T2.8" />} />
               <Route path="events" element={<Placeholder title="Hodisalar" task="T2.8" />} />

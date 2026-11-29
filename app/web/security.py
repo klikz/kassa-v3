@@ -49,6 +49,12 @@ def get_redis() -> redis.Redis:
     return redis.Redis.from_url(get_settings().redis_url, decode_responses=True)
 
 
+@lru_cache
+def get_redis_bytes() -> redis.Redis:
+    """Ikkilik qiymatlar (JPEG kadrlar) uchun: javob matnga o'girilmaydi."""
+    return redis.Redis.from_url(get_settings().redis_url, decode_responses=False)
+
+
 @dataclass
 class LoginSession:
     token: str
