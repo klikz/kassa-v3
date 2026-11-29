@@ -163,8 +163,10 @@ class Pipeline:
         floor: Any | None = None,  # FloorStage
         sessions: Any | None = None,  # SessionStage
         live: Any | None = None,  # LivePublisher
+        health: Any | None = None,  # HealthStage
     ) -> None:
         self.live = live
+        self.health = health
         self.floor = floor
         self.sessions = sessions
         self.faces = faces
@@ -261,6 +263,9 @@ class Pipeline:
                 js = json.dumps(payload, separators=(",", ":"))
                 pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
                 pipe.publish(CHANNEL, js)
+        if self.health is not None:
+            for w, f in batch:
+                self.health.observe(w.camera_id, f.image)
         if self.live is not None:
             self.live.publish([(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results])
         if pipe is not None:
@@ -291,6 +296,8 @@ class Pipeline:
         while not stop.is_set():
             if duration and time.monotonic() - start > duration:
                 break
+            if self.health is not None:
+                self.health.tick({w.camera_id: w.source.stats.connected for w in self.workers})
             batch = self.collect()
             if not batch:
                 time.sleep(0.002)
@@ -406,20 +413,25 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         appearance = AppearanceStage(
             extractor, roles, redis=redis, session_factory=None if args.no_db else _SL
         )
+    from app.storage.db import SessionLocal
+
     floor = sessions = None
     if not args.no_db:
-        from app.storage.db import SessionLocal
         from app.vision.floor import FloorStage
         from app.vision.sessionstage import SessionStage
 
         floor = FloorStage(SessionLocal, redis, appearance)
         sessions = SessionStage(floor, SessionLocal, appearance)
+    from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
     from app.web.security import get_redis_bytes
 
+    health = HealthStage(
+        [w.camera_id for w in workers], None if args.no_db else SessionLocal, redis
+    )
     pipe = Pipeline(
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
-        LivePublisher(get_redis_bytes()),
+        LivePublisher(get_redis_bytes()), health,
     )  # fmt: skip
 
     stop = threading.Event()

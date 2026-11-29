@@ -49,15 +49,19 @@ def live_state(_: CurrentUser, db: Db) -> dict[str, Any]:
     r = get_redis()
     cams = [c.id for c in db.scalars(select(Camera).where(Camera.enabled.is_(True))
                                      .order_by(Camera.id))]  # fmt: skip
-    vals = r.mget([f"kassa:vision:{c}" for c in cams] + [f"kassa:vision_status:{c}" for c in cams]
-                  + ["kassa:floor"]) if cams else [None]  # fmt: skip
+    keys = ([f"kassa:vision:{c}" for c in cams] + [f"kassa:vision_status:{c}" for c in cams]
+            + [f"kassa:cam_health:{c}" for c in cams] + ["kassa:floor"])  # fmt: skip
+    vals = r.mget(keys)
     out = {}
     for i, c in enumerate(cams):
         v = _json(vals[i]) or {}
         tracks = [{k: t.get(k) for k in ("id", "box", "person", "session", "floor", "app", "seen")}
                   for t in v.get("tracks", [])]  # fmt: skip
-        out[c] = {"status": _json(vals[len(cams) + i]), "size": v.get("size"),
-                  "ts": v.get("ts"), "tracks": tracks}  # fmt: skip
+        health = _json(vals[2 * len(cams) + i]) or {}
+        out[c] = {
+            "status": _json(vals[len(cams) + i]), "size": v.get("size"), "ts": v.get("ts"),
+            "tracks": tracks, "problems": health.get("active", []),
+        }  # fmt: skip
     return {"now": time.time(), "cameras": out, "floor": _json(vals[-1])}
 
 

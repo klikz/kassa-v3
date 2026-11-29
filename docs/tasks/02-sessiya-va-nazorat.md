@@ -144,10 +144,12 @@ Holat:
 - [ ] Haqiqiy bot bilan sinov (token kiritilgach).
 - [ ] Hodisa xabari matni (shaxs, usul, ishonch) hodisalar tayyor bo'lgach.
 
-## [ ] T2.11 Kamera salomatligi
+## [x] T2.11 Kamera salomatligi
 - Uzilish, to'silish, kadr qotishi, surilish (kalibrovka nuqtalari joyidan ketsa) hodisalari.
 
 **Natija:** videoni to'xtatish yoki qoplash sinovda hodisa beradi.
+
+Holat: `app/logic/camhealth.py` (har muammo `trigger_s` uzluksiz bo'lsa boshlanadi, `clear_s` yo'qolsa tugaydi): uzilish (ulanmagan yoki 2 s dan beri kadr yo'q, 10 s), qotish (kadrlar aynan bir xil, 15 s; tungi IR yozuvda bo'sh xona farqi 0.04-0.09, chegara 0.01), to'silish (bir tekis tasvir yoki qirralar zichligi odatdagidan 5 baravar kam, 5 s), surilish (tayanch kadr bilan ORB + RANSAC, siljish kadr enining 2% idan ko'p, 30 s; tayanch kalibrovka kadri yoki birinchi kadr). `app/vision/healthstage.py`: kadr kelmasa ham tekshiriladi, `events` ga yoziladi (tiklanganda `ended_at`), shu turni oladigan Telegram chatlariga xabar (uzildi / tiklandi), holat Redis'da va jonli sahifada qizil belgi. Testlar: shovqinli normal kadrlar, qotish va tiklanish, lens yopilishi, kadrning 92% i to'silishi, 5% surilish va kichik tebranish (hodisa yo'q), uzilish; bazaga yozish va Telegram. Haqiqiy 3 ta tungi yozuv va 45 s jonli kameralarda soxta signal yo'q.
 
 ## [ ] T2.12 Boshqaruv paneli, sozlamalar va audit
 - `/`: bugungi sessiyalar, hodisalar, kameralar holati, grafiklar.

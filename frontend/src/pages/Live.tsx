@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Maximize2 } from 'lucide-react'
-import { api, cameraRoleLabel, type CameraRole, type Floorplan } from '@/api/client'
+import { api, cameraRoleLabel, eventTypeLabel, type CameraRole, type EventType, type Floorplan } from '@/api/client'
 
 interface Camera { id: string; name: string; role: CameraRole; till: number | null }
 import { isDark, useWidth } from '@/hooks/ui'
@@ -25,6 +25,7 @@ interface LiveCamera {
   size: [number, number] | null
   ts: number | null
   tracks: LiveTrack[]
+  problems: EventType[]
 }
 interface LiveState {
   now: number
@@ -99,7 +100,8 @@ function CamStatus({ c, now }: { c: LiveCamera | undefined; now: number }) {
   if (!online(c, now)) return <Badge tone="red">Tahlil yo'q</Badge>
   const st = c!.status!
   return (
-    <span className="flex items-center gap-1">
+    <span className="flex flex-wrap items-center gap-1">
+      {c!.problems?.map((p) => <Badge key={p} tone="red">{eventTypeLabel[p] ?? p}</Badge>)}
       <Badge tone={st.connected ? 'green' : 'red'}>{st.fps.toFixed(0)} kadr/s</Badge>
       <Badge>{st.persons} odam</Badge>
     </span>
