@@ -76,7 +76,7 @@ Holat:
 - [ ] Kunduzgi yozuvda bir nechta odam (o'xshash kiyim) bilan sinov, chegarani sozlash (T3).
 - [ ] Sessiyaga bog'lash va namunalarni `appearance_samples` ga yozish T2.5 da (jadval sessiyaga bog'langan).
 
-## [ ] T2.5 Sessiya menejeri
+## [~] T2.5 Sessiya menejeri
 - Kirish/chiqish umumiy kamerada eshik zonasidan o'tish yo'nalishi bo'yicha.
 - Parallel sessiyalar; yuzsiz sessiya kassada mijoz kamerasidagi yuz bilan bog'lanadi.
 - Birga kirib keyin ajralganda sessiya bo'linishi; NOANIQ belgisi.
@@ -84,6 +84,18 @@ Holat:
 - Har bog'lanishda usul (YUZ, KIYIM, KUZATUV, JOY, QO'LDA, NOANIQ) va ishonch; qayta bog'lash tarixi.
 
 **Natija:** testlar: ketma-ket kirish, birga kirish, ikkinchisi oldin chiqadi, yuzsiz, o'xshash kiyim, yuz kiyim qarorini rad etadi.
+
+Holat:
+- [x] `app/logic/sessions.py` (bazaga bog'liq emas): kirish = umumiy trek eshik zonasida paydo bo'ladi yoki eshik chizig'ini ichkariga kesadi; chiqish = tashqariga kesadi yoki eshik zonasida yo'qoladi. Parallel sessiyalar, har biri o'z treklari bilan.
+- [x] Qisqa chiqib qaytish: chiqqan sessiya `return_s` (120 s) ichida qaytib kirsa va yuz yoki kiyim mos kelsa davom etadi, aks holda chiqish vaqti bilan yopiladi. Zaxira: `timeout_s` (10 daqiqa) ko'rinmasa oxirgi ko'ringan vaqt bilan yopiladi.
+- [x] Xona o'rtasida yo'qolgan trek: sessiya egasiz qoladi, yangi trek egasiz sessiyalarga Hungarian bilan biriktiriladi (yuz, kiyim, joy va vaqt). Nomzodlar farqi kichik bo'lsa `NOANIQ`, nomzodlar ro'yxati saqlanadi.
+- [x] Birga kirib keyin ajralganda: faol trek yonida yangi trek paydo bo'lsa sessiya bo'linadi (`split_from`), ikkalasi `NOANIQ`. Kirishi ko'rilmagan odam (masalan tizim ishga tushganda xonada) ham `NOANIQ`.
+- [x] Yuzsiz sessiya: mijoz kamerasidagi yuz umumiy trekka qo'shilganda sessiyaga shaxs beriladi. Yuz har doim ustun: trek yuzi sessiya shaxsidan boshqa bo'lsa, kiyim/joy bo'yicha qilingan bog'lanish bekor qilinadi va trek qayta biriktiriladi; tarix (`superseded_by_id`) saqlanadi.
+- [x] Bazaga yozish (`app/storage/sessions.py`): `sessions`, `session_links` (usul, ishonch, nomzodlar, dalil: umumiy trek va kamera treklari), `tracks.session_id`, `appearance_samples` (rasm bilan, sessiyaga 12 tagacha), `events` (`session_open`, `session_close`). `vision` qayta ishga tushganda ochiq qolgan sessiyalar yopiladi.
+- [x] `vision` ga ulandi (`app/vision/sessionstage.py`): sessiyaning kiyim profili ishonchli bog'lanishlardan yig'iladi; trekda `session` = {id, usul, ishonch}; sessiya yuz bo'yicha tanilgan bo'lsa yuzi ko'rinmagan trekka ham shaxs sessiya usuli bilan beriladi.
+- [x] Testlar: ketma-ket kirish, birga kirish, ikkinchisi oldin chiqadi, qisqa chiqib qaytish, yuzsiz, joy bo'yicha qayta bog'lash, o'xshash kiyim (`NOANIQ`), farqli kiyim (`KIYIM`), yuz kiyim qarorini rad etadi, bo'linish, timeout, eshik zonasida yo'qolish, bazaga yozish.
+- [ ] Haqiqiy kalibrovka va eshik joyi bilan kunduzgi yozuvda tekshirish (T3); hozir kalibrovka yo'q, sessiyalar hisoblanmaydi.
+- [ ] Sessiya hodisalari Telegram'ga (T2.10 xabar matni bilan birga).
 
 ## [ ] T2.6 Shaxslar va xodimlar sahifalari
 - `/persons`, `/persons/:id`, `/staff`, `/staff/:id`: ism o'zgartirish, rol berish, birlashtirish, rasm yuklash, o'chirish.
