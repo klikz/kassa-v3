@@ -8,7 +8,6 @@ import { useMe } from '@/hooks/auth'
 import Cameras from '@/pages/Cameras'
 import Login from '@/pages/Login'
 import NotFound from '@/pages/NotFound'
-import Placeholder from '@/pages/Placeholder'
 import Profile from '@/pages/Profile'
 import Schedule from '@/pages/Schedule'
 import Settings from '@/pages/Settings'
@@ -24,6 +23,7 @@ const Sessions = lazy(() => import('@/pages/Sessions'))
 const Dashboard = lazy(() => import('@/pages/Dashboard'))
 const Audit = lazy(() => import('@/pages/Audit'))
 const Staged = lazy(() => import('@/pages/Staged'))
+const Accuracy = lazy(() => import('@/pages/Accuracy'))
 const SessionDetail = lazy(() => import('@/pages/SessionDetail'))
 const Events = lazy(() => import('@/pages/Events'))
 const EventDetail = lazy(() => import('@/pages/EventDetail'))
@@ -75,7 +75,7 @@ export default function App() {
               <Route path="staff" element={<Suspense fallback={<Loading />}><Staff /></Suspense>} />
               <Route path="staff/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="floorplan" element={<Suspense fallback={<Loading />}><Floorplan /></Suspense>} />
-              <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
+              <Route path="accuracy" element={<Suspense fallback={<Loading />}><Accuracy /></Suspense>} />
               <Route path="cameras" element={admin(<Cameras />)} />
               <Route path="cameras/:id/zones" element={admin(<Suspense fallback={<Loading />}><Zones /></Suspense>)} />
               <Route path="schedule" element={admin(<Schedule />)} />

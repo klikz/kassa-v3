@@ -139,6 +139,8 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
     from app.notify.telegram import enqueue, load_settings
 
     cfg = load_settings(db)
+    if not cfg.enabled or cfg.silent_mode:
+        e.silent = True  # ovozsiz rejim (T6.1): yoziladi, xabar ketmaydi
     session = db.get(PersonSession, e.session_id) if e.session_id else None
     pid = e.person_id or (session.person_id if session else None)
     person = db.get(Person, pid) if pid else None

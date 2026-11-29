@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import signal
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -336,9 +337,17 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    last_check = 0.0
     with httpx.Client(timeout=40) as client:
         while not stop.is_set():
             try:
+                if time.time() - last_check > 3600:  # aniqlik pasayishi (T6.4), soatda bir
+                    from app.logic.accuracy import check_drops
+
+                    last_check = time.time()
+                    with SessionLocal() as db:
+                        if check_drops(db):
+                            db.commit()
                 with SessionLocal() as db:
                     st = process_queue(db, client)
                 if any(st.values()):

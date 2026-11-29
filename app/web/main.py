@@ -19,6 +19,7 @@ from app.storage.bootstrap import ensure_default_admin, seed_cameras
 from app.storage.db import SessionLocal
 from app.web.deps import api_guard
 from app.web.routes import (
+    accuracy,
     auth,
     cameras,
     dashboard,
@@ -60,6 +61,7 @@ def protected_router() -> APIRouter:
     r.include_router(sessions.router)
     r.include_router(dashboard.router)
     r.include_router(staged.router)
+    r.include_router(accuracy.router)
     return r
 
 

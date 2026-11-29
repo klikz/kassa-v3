@@ -117,6 +117,9 @@ class DeskStage:
         self.verifier = verifier or ConsistencyVerifier()
         self.cfg = cfg or DeskSettings()
         self.trackers: dict[str, DeskTracker] = {}
+        from app.logic.accuracy import EventThresholds
+
+        self.thresholds = EventThresholds()
         self.buffers: dict[str, FrameBuffer] = {}
         self.pending: dict[str, list[DeskEvent]] = {}
         self.loaded = -1e9
@@ -136,6 +139,7 @@ class DeskStage:
         self.loaded = now
         from sqlalchemy import select
 
+        from app.logic.accuracy import THRESHOLDS_KEY, EventThresholds
         from app.logic.desk import SETTINGS_KEY
         from app.storage.models import Camera, Zone
         from app.storage.settings import get_setting
@@ -143,6 +147,7 @@ class DeskStage:
         try:
             with self.Session() as db:
                 self.cfg = get_setting(db, SETTINGS_KEY, DeskSettings)
+                self.thresholds = get_setting(db, THRESHOLDS_KEY, EventThresholds)
                 cams = {c.id: c for c in db.scalars(select(Camera))}
                 zones: dict[str, list[dict]] = {}
                 for z in db.scalars(select(Zone)):
@@ -285,6 +290,9 @@ class DeskStage:
     def _stage2(self, job: Job) -> None:
         res = self.verifier.verify(job.ev, job.history, self.cfg)
         res = {"verifier": self.verifier.name, "stage1_confidence": job.ev.confidence, **res}
+        thr = self.thresholds.get(job.ev.kind, job.cams[0])
+        if res["verdict"] != "rejected" and job.ev.confidence < thr:
+            res["verdict"], res["reason"] = "rejected", f"chegara {thr:.2f} dan past"
         self.stats[res["verdict"]] = self.stats.get(res["verdict"], 0) + 1
         self.clip_jobs.append(job)
         if self.Session is None or not job.event_id:

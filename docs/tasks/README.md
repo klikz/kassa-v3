@@ -40,5 +40,5 @@ Task bajarilganda shu yerda va bosqich faylida belgisi yangilanadi.
 | 3. O'rnatish | 7 | 1 |
 | 4. Stol hodisalari | 5 | 0 |
 | 5. O'qitish | 6 | 0 |
-| 6. Ovozsiz rejim | 4 | 0 |
+| 6. Ovozsiz rejim | 4 | 2 |
 | 7. Ishga tushirish | 7 | 0 |
