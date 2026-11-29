@@ -118,7 +118,11 @@ def fit(p: Pose, image_pts: np.ndarray, plan_pts: np.ndarray, z: float = 0.0,
     from scipy.optimize import least_squares
 
     image_pts = np.asarray(image_pts, np.float64)
-    world = np.column_stack([np.asarray(plan_pts, np.float64), np.full(len(plan_pts), z)])
+    plan_pts = np.asarray(plan_pts, np.float64)
+    if plan_pts.shape[1] == 3:  # har nuqtaning o'z balandligi (masalan stol yuzasi)
+        world = plan_pts
+    else:
+        world = np.column_stack([plan_pts, np.full(len(plan_pts), z)])
     free = tuple(f for f in free if f in Pose.model_fields)
     if 2 * len(image_pts) < len(free):
         raise ValueError(
@@ -141,8 +145,14 @@ def fit(p: Pose, image_pts: np.ndarray, plan_pts: np.ndarray, z: float = 0.0,
     x0 = [min(max(v, a), b) for v, a, b in zip(x0, *bounds, strict=True)]
     res = least_squares(resid, x0, bounds=bounds, loss="soft_l1", f_scale=0.02)
     best = make(res.x)
-    plan_back = image_to_plane(best, image_pts, z)
-    err_m = np.linalg.norm(plan_back - np.asarray(plan_pts), axis=1)
+    err_m = np.array(
+        [
+            np.linalg.norm(
+                image_to_plane(best, image_pts[i : i + 1], world[i, 2])[0] - world[i, :2]
+            )
+            for i in range(len(world))
+        ]
+    )
     px = np.abs(resid(res.x)).reshape(-1, 2)
     return best, {
         "error_m": round(float(np.mean(err_m)), 4),
