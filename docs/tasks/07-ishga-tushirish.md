@@ -51,7 +51,9 @@ Holat: loguru fayllari 50 MB dan aylanadi, 10 tagacha (gz). GPU (harorat, yuklam
 
 Holat: `tools/loadtest.py`, natija [docs/qabul/yuklama.md](../qabul/yuklama.md): 3 oqim ~24.2 kadr/s, kechikish ≤72 ms; 7 oqim ~16 kadr/s (sikl bosqichlarga bo'linishi kerak). Detektor paketi dinamik qilindi. Qolgani: 7 oqim uchun sikl, 24 soatlik sinov, qabul mezonlari (haqiqiy ma'lumotda).
 
-## [ ] T7.7 Qo'llanma
+## [x] T7.7 Qo'llanma
 - Admin va kuzatuvchi uchun qo'llanma (o'zbek tilida), o'rnatish va yangi kassa qo'shish tartibi.
 
 **Natija:** `docs/` da qo'llanma.
+
+Holat: [docs/QOLLANMA.md](../QOLLANMA.md): rollar, kuzatuvchi va admin uchun barcha sahifalar, kalibrovka, xodimlarni ro'yxatga olish, Telegram, belgilash va aniqlik, o'rnatish, zaxira va tiklash, yangi kassa qo'shish, muammolar jadvali.
