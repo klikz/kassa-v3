@@ -16,6 +16,8 @@ import UserDetail from '@/pages/UserDetail'
 import Users from '@/pages/Users'
 
 const Zones = lazy(() => import('@/pages/Zones'))
+const Staff = lazy(() => import('@/pages/Staff'))
+const StaffDetail = lazy(() => import('@/pages/StaffDetail'))
 const Floorplan = lazy(() => import('@/pages/Floorplan'))
 
 const queryClient = new QueryClient({
@@ -61,8 +63,8 @@ export default function App() {
               <Route path="events/:id" element={<Placeholder title="Hodisa" task="T2.8" />} />
               <Route path="persons" element={<Placeholder title="Shaxslar bazasi" task="T2.6" />} />
               <Route path="persons/:id" element={<Placeholder title="Shaxs" task="T2.6" />} />
-              <Route path="staff" element={<Placeholder title="Kassir va kassa xodimlari" task="T2.6" />} />
-              <Route path="staff/:id" element={<Placeholder title="Xodim" task="T2.6" />} />
+              <Route path="staff" element={<Suspense fallback={<Loading />}><Staff /></Suspense>} />
+              <Route path="staff/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="floorplan" element={<Suspense fallback={<Loading />}><Floorplan /></Suspense>} />
               <Route path="accuracy" element={<Placeholder title="Aniqlik hisoboti" task="T6.4" />} />
               <Route path="cameras" element={admin(<Cameras />)} />

@@ -27,12 +27,24 @@ Holat:
 
 **Natija:** sun'iy treklar testida ikki odam kesishganda almashib ketmaydi.
 
-## [ ] T2.3 Yuz
+## [~] T2.3 Yuz
 - YuNet aniqlash, sifat filtri (o'lcham, burilish, xiralik), SFace vektori.
 - Bir shaxsga bir nechta vektor; chegara sozlanadi.
 - Xodimni kamida 5 rakursda ro'yxatga olish.
 
 **Natija:** yozuvda xodimlar tanilishi va mehmonlarga yangi shaxs ochilishi.
+
+Holat:
+- [x] `app/vision/face.py`: YuNet bosh atrofidagi kesmada (320 px ga kattalashtirilib), SFace 128 o'lchamli vektor. Sifat: YuNet ishonchi, yuz o'lchami (min 36 px), xiralik (Laplacian), burilish (yuz nuqtalaridan), nuqtalar geometriyasi. Rakurs avtomatik: old / chap / o'ng / yuqori / past.
+- [x] YuNet orqadan ko'ringan boshni ham yuz deb oladi (mijoz kamerasida kassir ensasi 0.76); geometriya tekshiruvi buni rad etadi. RTMPose ko'z nuqtalari orqadan ham yuqori ishonch beradi, shuning uchun ularga tayanilmaydi.
+- [x] `app/logic/faces.py`: galereya (har shaxsga bir nechta vektor, shaxs bo'yicha eng yuqori kosinus), umumiy va shaxsga xos chegara, ikkinchi shaxsdan farq (`margin`). Trekda kamida 3 sifatli yuz to'planib, o'rtachasi solishtiriladi; aniq notanish bo'lsa "Mehmon #N", oraliq zonada kutiladi. Ishonchli tanishda yangi rakurs avtomatik qo'shiladi (eng ko'pi 40 ta).
+- [x] `vision` ga ulandi (`app/vision/facestage.py`): trekka `person` (ism, `YUZ`, ishonch) Redis'da va `tracks.summary` da. Panelda xodim qo'shilsa galereya darhol qayta yuklanadi (`kassa:faces_version`).
+- [x] Sozlamalar: `/settings` da chegaralar, xodim sahifasida shaxsga xos chegara.
+- [x] `/staff`, `/staff/:id`: xodim yaratish, rasm yuklash yoki kameradan olish, rakurslar ro'yxati (kamida 5 ta yuz va old, chap, o'ng, yuqoridan), yuzni o'chirish.
+- [x] Sinov: kunduzgi suratdan ro'yxatga olingan kassir kassir kamerasida tanildi (0.67, keyin 0.98); notanish yuz uchun yangi mehmon ochilishi va boshqa kamerada o'sha mehmon qayta tanilishi testda.
+- [ ] Haqiqiy xodimlarni ro'yxatga olib, kunduzgi yozuvda tanish va mehmon ochilishini tekshirish.
+- [ ] Tahlil kadri o'lchami: 1920 kenglikda umumiy kamerada yuz ~30 px (chegaradan past). Umumiy kamera uchun 2560–3840 kenglik yoki yuzni asl o'lchamdagi kadrdan olish 3-bosqichda o'lchanadi.
+- [ ] Chegara (hozir 0.40) o'z videomizda sozlanadi (T3).
 
 ## [ ] T2.4 Kiyim bo'yicha tanish
 - Re-ID vektori (OSNet va OpenVINO re-ID solishtirishga tayyor interfeys), ustki va pastki kiyim rangi, namuna rasmlar.

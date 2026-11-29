@@ -146,3 +146,30 @@ export interface Calibration {
   image_points: [number, number][]; plan_points: [number, number][]; homography: number[][]
   error_m: number; max_error_m: number | null; per_point_m: number[] | null; method: string | null; ok: boolean
 }
+
+// --- Shaxslar va yuzlar ---
+export type PersonRole = 'kassir' | 'kassa_xodimi' | 'mehmon'
+export const personRoleLabel: Record<PersonRole, string> = { kassir: 'Kassir', kassa_xodimi: 'Kassa xodimi', mehmon: 'Mehmon' }
+export interface Person {
+  id: number
+  name: string
+  role: PersonRole
+  note: string
+  face_threshold: number | null
+  face_count: number
+  enrollment_complete: boolean | null
+  first_seen_at: string | null
+  last_seen_at: string | null
+  created_at: string | null
+}
+export interface Face { id: number; quality: number; pose: string; camera_id: string | null; source: string; has_image: boolean; created_at: string | null }
+export interface Enrollment { count: number; poses: Record<string, number>; required_poses: string[]; missing_poses: string[]; min_faces: number; complete: boolean }
+export interface PersonDetail extends Person { faces: Face[]; enrollment: Enrollment }
+export interface FaceAddResult { filename: string; ok: boolean; error: string | null; face: Face | null }
+export const poseLabel: Record<string, string> = {
+  old: 'Old', chap: 'Chap', "o'ng": "O'ng", yuqori: 'Yuqoridan', past: 'Pastdan', "ko'zoynak": "Ko'zoynak",
+}
+export interface FaceSettings {
+  threshold: number; margin: number; unknown_gap: number; min_quality: number; new_person_quality: number
+  samples_to_decide: number; auto_add_quality: number; auto_add_margin: number; auto_add_max_similar: number; max_auto_vectors: number
+}

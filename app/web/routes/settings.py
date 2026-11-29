@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.logic.faces import SETTINGS_KEY as FACE_KEY
+from app.logic.faces import FaceSettings
 from app.notify.telegram import (
     POLL_KEY,
     SETTINGS_KEY,
@@ -22,9 +24,11 @@ from app.notify.telegram import (
     process_queue,
 )
 from app.storage.audit import audit
+from app.storage.faces import bump_version, load_face_settings
 from app.storage.models import EventType, TelegramChat, TelegramChatStatus, TelegramMessage
 from app.storage.settings import get_setting, put_setting
 from app.web.deps import AdminUser, Db
+from app.web.security import get_redis
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -241,3 +245,20 @@ def test_chat(chat_pk: int, p: AdminUser, db: Db) -> TestResult:
     m = db.get(TelegramMessage, msg.id)
     db.refresh(m)
     return TestResult(status=m.status.value, error=m.last_error)
+
+
+# --- Yuz bo'yicha tanish ------------------------------------------------------
+
+
+@router.get("/face", response_model=FaceSettings)
+def get_face(_: AdminUser, db: Db) -> FaceSettings:
+    return load_face_settings(db)
+
+
+@router.put("/face", response_model=FaceSettings)
+def put_face(body: FaceSettings, p: AdminUser, db: Db) -> FaceSettings:
+    put_setting(db, FACE_KEY, body)
+    audit(db, p.user, "settings_face", "settings", FACE_KEY, body.model_dump())
+    db.commit()
+    bump_version(get_redis())
+    return body

@@ -1,0 +1,140 @@
+import cv2
+import numpy as np
+
+from app.storage.db import SessionLocal
+from app.storage.models import FaceEmbedding, Person, PersonRole
+from app.web.security import get_redis
+from tests.conftest import requires_db
+from tests.test_faces import fake_obs, near, rand_vec
+from tests.webutil import Client
+
+pytestmark = requires_db
+
+
+class FakeEngine:
+    def __init__(self):
+        self.queue = []
+
+    def from_image(self, img, max_side=1280):
+        return self.queue.pop(0) if self.queue else None
+
+
+def _jpg():
+    return cv2.imencode(".jpg", np.full((64, 64, 3), 128, np.uint8))[1].tobytes()
+
+
+def test_staff_enrollment_flow(client: Client, monkeypatch, tmp_path):
+    import app.storage.faces as repo
+    import app.web.routes.persons as routes
+
+    eng = FakeEngine()
+    monkeypatch.setattr(routes, "_engine", lambda: eng)
+    monkeypatch.setattr(repo, "faces_dir", lambda: tmp_path / "faces")
+    client.login("admin", "admin123")
+    r = client.post("/api/persons", json={"name": "Dilshod", "role": "kassir"})
+    assert r.status_code == 201
+    pid = r.json()["id"]
+    assert r.json()["enrollment"]["complete"] is False
+
+    v = rand_vec()
+    ver0 = int(get_redis().get("kassa:faces_version") or 0)
+    eng.queue = [fake_obs(near(v, 0.9), pose=p) for p in ("old", "chap", "o'ng")]
+    eng.queue.append(None)  # yuz topilmagan rasm
+    files = [("files", (f"{i}.jpg", _jpg(), "image/jpeg")) for i in range(4)]
+    r = client.post(f"/api/persons/{pid}/faces", files=files)
+    assert [x["ok"] for x in r.json()] == [True, True, True, False]
+    assert r.json()[3]["error"] == "Yuz topilmadi"
+    assert int(get_redis().get("kassa:faces_version")) > ver0
+
+    # rakursni qo'lda belgilash va sifatsizni rad etish
+    eng.queue = [fake_obs(near(v, 0.9)), fake_obs(near(v, 0.9)), fake_obs(v, q=0.05)]
+    files = [("files", (f"{i}.jpg", _jpg(), "image/jpeg")) for i in range(3)]
+    r = client.post(f"/api/persons/{pid}/faces", files=files, data={"pose": "yuqori"})
+    assert [x["ok"] for x in r.json()] == [True, True, False]
+    assert "sifati past" in r.json()[2]["error"]
+
+    d = client.get(f"/api/persons/{pid}").json()
+    assert d["enrollment"]["complete"] is True and d["face_count"] == 5
+    assert d["enrollment"]["poses"]["yuqori"] == 2
+    fid = d["faces"][0]["id"]
+    img = client.get(f"/api/persons/{pid}/faces/{fid}/image")
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+
+    assert (
+        client.post(f"/api/persons/{pid}/faces", files=files[:1], data={"pose": "yoq"}).status_code
+        == 422
+    )
+    assert client.delete(f"/api/persons/{pid}/faces/{fid}").status_code == 204
+    assert client.get(f"/api/persons/{pid}").json()["enrollment"]["complete"] is False
+
+    staff = client.get("/api/persons", params={"role": ["kassir", "kassa_xodimi"]}).json()
+    assert [s["name"] for s in staff] == ["Dilshod"]
+    r = client.patch(f"/api/persons/{pid}", json={"face_threshold": 0.5, "name": "Dilshod A."})
+    assert r.json()["face_threshold"] == 0.5 and r.json()["name"] == "Dilshod A."
+
+
+def test_face_settings_api(client: Client):
+    client.login("admin", "admin123")
+    s = client.get("/api/settings/face").json()
+    assert s["threshold"] == 0.4
+    r = client.put("/api/settings/face", json={**s, "threshold": 0.45})
+    assert r.json()["threshold"] == 0.45
+    assert client.put("/api/settings/face", json={**s, "threshold": 2}).status_code == 422
+
+
+def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypatch, tmp_path):
+    import app.storage.faces as repo
+    from app.vision.facestage import FaceStage
+    from app.vision.tracker import Track
+
+    monkeypatch.setattr(repo, "faces_dir", lambda: tmp_path / "faces")
+    staff_v, guest_v = rand_vec(), rand_vec()
+    with SessionLocal() as db:
+        p = Person(name="Kassir Ali", role=PersonRole.cashier)
+        db.add(p)
+        db.flush()
+        for _ in range(3):
+            repo.add_face(db, p.id, near(staff_v, 0.85), quality=0.9, pose="old", source="upload")
+        db.commit()
+        staff_id = p.id
+
+    class Eng:
+        vec = None
+
+        def from_track(self, frame, box, kps):
+            return fake_obs(near(self.vec, 0.8), q=0.8)
+
+    eng = Eng()
+    stage = FaceStage(eng, SessionLocal, get_redis())
+    stage.cfg.interval_unknown_s = 0
+    stage.cfg.interval_known_s = 0
+    frame = np.zeros((100, 100, 3), np.uint8)
+
+    def track(tid):
+        t = Track.__new__(Track)
+        t.id, t.det_index, t.data = tid, 0, {}
+        t.kf = type("K", (), {"box": np.array([0, 0, 50, 90], np.float32)})()
+        return t
+
+    eng.vec = staff_v
+    t1 = track(1)
+    for i in range(4):
+        stage.process("cam-k1-cashier", frame, [t1], None, 1000 + i)
+    assert t1.data["person"]["person_id"] == staff_id
+    assert t1.data["person"]["method"] == "YUZ"
+
+    eng.vec = guest_v
+    t2 = track(2)
+    for i in range(4):
+        stage.process("cam-k1-customer", frame, [t2], None, 1000 + i)
+    guest = t2.data["person"]
+    assert guest["role"] == "mehmon" and guest["name"].startswith("Mehmon #")
+
+    # o'sha mehmon boshqa kamerada qayta ko'rinadi -> yangi shaxs ochilmaydi
+    t3 = track(3)
+    for i in range(4):
+        stage.process("cam-general", frame, [t3], None, 2000 + i)
+    assert t3.data["person"]["person_id"] == guest["person_id"]
+    with SessionLocal() as db:
+        assert db.query(Person).count() == 2
+        assert db.query(FaceEmbedding).filter_by(person_id=guest["person_id"]).count() >= 3

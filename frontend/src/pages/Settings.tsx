@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
-import { api } from '@/api/client'
+import { api, type FaceSettings } from '@/api/client'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader } from '@/components/ui'
 import { fmtDate } from '@/lib/utils'
 
@@ -72,6 +72,7 @@ export default function Settings() {
           {q.data.has_token && <Chats bot={q.data.bot_username} />}
         </div>
       )}
+      <FaceCard />
       <Card className="mt-4 max-w-3xl p-4 text-sm text-zinc-500">Saqlash muddati va aniqlash chegaralari: T2.12 da qo'shiladi.</Card>
     </>
   )
@@ -258,5 +259,44 @@ function ChatRow({ chat }: { chat: Chat }) {
         </div>
       )}
     </div>
+  )
+}
+
+const FACE_FIELDS: [keyof FaceSettings, string, string, number][] = [
+  ['threshold', 'Umumiy chegara', "Shundan yuqori o'xshashlik = shu shaxs (SFace kosinus)", 0.01],
+  ['margin', 'Farq', "Ikkinchi eng o'xshash shaxsdan kamida shuncha yuqori bo'lsin", 0.01],
+  ['unknown_gap', "Notanish oralig'i", "Chegaradan shuncha past bo'lsa yangi mehmon ochiladi; oraliqda kutiladi", 0.01],
+  ['min_quality', 'Minimal sifat', 'Undan past sifatli yuz solishtirilmaydi', 0.05],
+  ['new_person_quality', 'Yangi shaxs uchun sifat', 'Yangi mehmon faqat shunday sifatli yuzlardan ochiladi', 0.05],
+  ['samples_to_decide', 'Qaror uchun yuzlar', 'Bir trekda nechta sifatli yuz to\'plangach qaror qilinadi', 1],
+]
+
+function FaceCard() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['settings', 'face'], queryFn: () => api<FaceSettings>('/api/settings/face') })
+  const [f, setF] = useState<FaceSettings | null>(null)
+  const cur = f ?? q.data
+  const save = useMutation({
+    mutationFn: () => api<FaceSettings>('/api/settings/face', { method: 'PUT', json: cur }),
+    onSuccess: (d) => { qc.setQueryData(['settings', 'face'], d); setF(null) },
+  })
+  if (q.isPending) return <Card className="mt-4 max-w-3xl p-5"><Loading /></Card>
+  if (q.isError || !cur) return <Card className="mt-4 max-w-3xl p-5"><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
+  return (
+    <Card className="mt-4 max-w-3xl space-y-4 p-5">
+      <h2 className="font-semibold">Yuz bo'yicha tanish</h2>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {FACE_FIELDS.map(([k, label, hint, step]) => (
+          <label key={k} className="block">
+            <Label>{label}</Label>
+            <Input type="number" step={step} value={cur[k]} onChange={(e) => setF({ ...cur, [k]: Number(e.target.value) })} />
+            <span className="text-xs text-zinc-500">{hint}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-zinc-500">Chegaralar o'z videomizda sozlanadi (3-bosqich). Shaxsga xos chegara xodim sahifasida.</p>
+      {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+      <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!f}><Save className="size-4" /> Saqlash</Button>
+    </Card>
   )
 }
