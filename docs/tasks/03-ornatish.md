@@ -1,6 +1,6 @@
 # 3-bosqich: O'rnatish
 
-Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig'ish. Ish Ubuntu serverda, kameralar tarmog'ida bajariladi (kameralar hozirgi ishlab chiqish kompyuteridan ko'rinmaydi).
+Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig'ish. Ish Ubuntu serverda (192.168.0.27), kameralar shu serverdan ko'rinadi.
 
 ## [x] T3.1 Kameralarga ulanish
 | ID | IP | Vazifa |
@@ -9,7 +9,7 @@ Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig
 | `cam-k1-customer` | 192.168.0.24 | Mijoz yuzi |
 | `cam-k1-cashier` | 192.168.0.21 | Kassirga qaratilgan, mijoz turgan joy asosan shu yerdan |
 
-- `tools/probe_cameras.py`: ONVIF orqali ishlab chiqaruvchi, model, RTSP yo'llari (asosiy va qo'shimcha oqim), o'lcham, kadr tezligi, kodek.
+- `tools/probe_cameras.py`: Hikvision ISAPI orqali (ONVIF o'rniga) ishlab chiqaruvchi, model, RTSP yo'llari (asosiy va qo'shimcha oqim), o'lcham, kadr tezligi, kodek.
 - Login/parol `.env` dan (`CAMERA_USER`, `CAMERA_PASSWORD`), repoga kiritilmaydi.
 
 **Natija:** uchala kameradan kadr olinadi, ma'lumotlari `/cameras` da.
