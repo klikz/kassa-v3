@@ -74,7 +74,8 @@ export default function Settings() {
       )}
       <FaceCard />
       <AppearanceCard />
-      <Card className="mt-4 max-w-3xl p-4 text-sm text-zinc-500">Saqlash muddati va aniqlash chegaralari: T2.12 da qo'shiladi.</Card>
+      <SessionsCard />
+      <RetentionCard />
     </>
   )
 }
@@ -282,6 +283,33 @@ const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
   ['min_quality', 'Minimal sifat', "To'silgan, kichik yoki chetdagi odam namunasi olinmaydi", 0.05],
   ['samples_to_decide', 'Qaror uchun namunalar', 'Trekda nechta namuna to\'plangach solishtiriladi', 1],
 ]
+
+interface SessionsSettings { return_s: number; timeout_s: number; app_threshold: number; app_margin: number; split_m: number; [k: string]: number }
+interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number }
+
+const SESSION_FIELDS: Field<SessionsSettings>[] = [
+  ['return_s', 'Qaytish muddati (s)', "Chiqib shu vaqt ichida qaytsa o'sha sessiya davom etadi", 10],
+  ['timeout_s', "Ko'rinmaslik muddati (s)", "Shuncha ko'rinmasa sessiya zaxira usulda yopiladi", 30],
+  ['app_threshold', 'Kiyim chegarasi', 'Egasiz sessiyaga kiyim bo\'yicha bog\'lash uchun', 0.01],
+  ['app_margin', 'Kiyim farqi', "Nomzodlar farqi shundan kam bo'lsa NOANIQ", 0.01],
+  ['split_m', "Bo'linish masofasi (m)", "Faol odam yonida shu masofada yangi odam paydo bo'lsa sessiya bo'linadi", 0.1],
+]
+const RETENTION_FIELDS: Field<RetentionSettings>[] = [
+  ['segments_days', 'Uzluksiz yozuv (kun)', "Disk to'lsa eng eskisidan oldinroq o'chiriladi", 1],
+  ['clips_days', 'Hodisa kliplari (kun)', '', 1],
+  ['samples_days', 'Kiyim namunalari (kun)', 'Sessiya rasmlari', 1],
+  ['tracks_days', 'Treklar (kun)', '', 1],
+  ['guest_faces_days', 'Mehmon yuzlari (kun)', "Shuncha vaqt ko'rinmagan mehmonning yuz ma'lumoti o'chiriladi (sessiyalar qoladi)", 1],
+  ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.05 = 5%', 0.01],
+]
+
+function SessionsCard() {
+  return <ThresholdCard<SessionsSettings> title="Sessiyalar" path="sessions" fields={SESSION_FIELDS} note="Tahlil jarayoni o'zgarishni 1 daqiqa ichida oladi." />
+}
+
+function RetentionCard() {
+  return <ThresholdCard<RetentionSettings> title="Saqlash muddati" path="retention" fields={RETENTION_FIELDS} note="Tozalash recorder jarayonida 10 daqiqada bir bajariladi." />
+}
 
 function FaceCard() {
   return (

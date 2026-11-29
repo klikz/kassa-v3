@@ -13,6 +13,8 @@ from app.logic.appearance import SETTINGS_KEY as APPEARANCE_KEY
 from app.logic.appearance import AppearanceSettings
 from app.logic.faces import SETTINGS_KEY as FACE_KEY
 from app.logic.faces import FaceSettings
+from app.logic.sessions import SETTINGS_KEY as SESSIONS_KEY
+from app.logic.sessions import SessionSettings
 from app.notify.telegram import (
     POLL_KEY,
     SETTINGS_KEY,
@@ -28,6 +30,8 @@ from app.notify.telegram import (
 from app.storage.audit import audit
 from app.storage.faces import bump_version, load_face_settings
 from app.storage.models import EventType, TelegramChat, TelegramChatStatus, TelegramMessage
+from app.storage.retention import SETTINGS_KEY as RETENTION_KEY
+from app.storage.retention import RetentionSettings
 from app.storage.settings import get_setting, put_setting
 from app.web.deps import AdminUser, Db
 from app.web.security import get_redis
@@ -278,5 +282,37 @@ def get_appearance(_: AdminUser, db: Db) -> AppearanceSettings:
 def put_appearance(body: AppearanceSettings, p: AdminUser, db: Db) -> AppearanceSettings:
     put_setting(db, APPEARANCE_KEY, body)
     audit(db, p.user, "settings_appearance", "settings", APPEARANCE_KEY, body.model_dump())
+    db.commit()
+    return body
+
+
+# --- Saqlash muddati ----------------------------------------------------------
+
+
+@router.get("/retention", response_model=RetentionSettings)
+def get_retention(_: AdminUser, db: Db) -> RetentionSettings:
+    return get_setting(db, RETENTION_KEY, RetentionSettings)
+
+
+@router.put("/retention", response_model=RetentionSettings)
+def put_retention(body: RetentionSettings, p: AdminUser, db: Db) -> RetentionSettings:
+    put_setting(db, RETENTION_KEY, body)
+    audit(db, p.user, "settings_retention", "settings", RETENTION_KEY, body.model_dump())
+    db.commit()
+    return body
+
+
+# --- Sessiyalar va kamera salomatligi -------------------------------------------
+
+
+@router.get("/sessions", response_model=SessionSettings)
+def get_sessions_cfg(_: AdminUser, db: Db) -> SessionSettings:
+    return get_setting(db, SESSIONS_KEY, SessionSettings)
+
+
+@router.put("/sessions", response_model=SessionSettings)
+def put_sessions_cfg(body: SessionSettings, p: AdminUser, db: Db) -> SessionSettings:
+    put_setting(db, SESSIONS_KEY, body)
+    audit(db, p.user, "settings_sessions", "settings", SESSIONS_KEY, body.model_dump())
     db.commit()
     return body

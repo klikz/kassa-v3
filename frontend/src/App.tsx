@@ -21,6 +21,8 @@ const StaffDetail = lazy(() => import('@/pages/StaffDetail'))
 const Persons = lazy(() => import('@/pages/Persons'))
 const Live = lazy(() => import('@/pages/Live'))
 const Sessions = lazy(() => import('@/pages/Sessions'))
+const Dashboard = lazy(() => import('@/pages/Dashboard'))
+const Audit = lazy(() => import('@/pages/Audit'))
 const SessionDetail = lazy(() => import('@/pages/SessionDetail'))
 const Events = lazy(() => import('@/pages/Events'))
 const EventDetail = lazy(() => import('@/pages/EventDetail'))
@@ -60,7 +62,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route element={<RequireAuth />}>
             <Route element={<Layout />}>
-              <Route index element={<Placeholder title="Boshqaruv paneli" task="T2.12" />} />
+              <Route index element={<Suspense fallback={<Loading />}><Dashboard /></Suspense>} />
               <Route path="live" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
               <Route path="live/:cameraId" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
               <Route path="sessions" element={<Suspense fallback={<Loading />}><Sessions /></Suspense>} />
@@ -79,7 +81,7 @@ export default function App() {
               <Route path="settings" element={admin(<Settings />)} />
               <Route path="users" element={admin(<Users />)} />
               <Route path="users/:id" element={admin(<UserDetail />)} />
-              <Route path="audit" element={admin(<Placeholder title="Amallar jurnali" task="T2.12" />)} />
+              <Route path="audit" element={admin(<Suspense fallback={<Loading />}><Audit /></Suspense>)} />
               <Route path="profile" element={<Profile />} />
               <Route path="*" element={<NotFound />} />
             </Route>

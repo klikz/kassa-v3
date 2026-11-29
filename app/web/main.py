@@ -21,6 +21,7 @@ from app.web.deps import api_guard
 from app.web.routes import (
     auth,
     cameras,
+    dashboard,
     floorplan,
     live,
     persons,
@@ -56,6 +57,7 @@ def protected_router() -> APIRouter:
     r.include_router(persons.router)
     r.include_router(live.router)
     r.include_router(sessions.router)
+    r.include_router(dashboard.router)
     return r
 
 

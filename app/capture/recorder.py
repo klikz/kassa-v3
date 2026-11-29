@@ -306,9 +306,20 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
         except Exception as e:  # noqa: BLE001 - baza/Redis uzilsa ham yozish davom etadi
             logger.error("recorder sikli xatosi: {}", e)
         if time.time() - last_cleanup > 600:
-            removed = cleanup(rec_root, clip_root)
-            if any(removed.values()):
-                logger.info("Tozalash: {}", removed)
+            from app.storage.retention import SETTINGS_KEY, RetentionSettings, purge_db
+            from app.storage.settings import get_setting
+
+            try:
+                with SessionLocal() as db:
+                    rc = get_setting(db, SETTINGS_KEY, RetentionSettings)
+                    removed = cleanup(rec_root, clip_root, keep_segments_days=rc.segments_days,
+                                      keep_clips_days=rc.clips_days,
+                                      min_free_ratio=rc.min_free_ratio)  # fmt: skip
+                    removed |= purge_db(db, rc)
+                if any(removed.values()):
+                    logger.info("Tozalash: {}", removed)
+            except Exception as e:  # noqa: BLE001
+                logger.error("tozalash xatosi: {}", e)
             last_cleanup = time.time()
         stop.wait(30)
 
