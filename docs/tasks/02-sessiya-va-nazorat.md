@@ -112,11 +112,13 @@ Holat: `/persons` (rol filtri va qidiruv URL'da, belgilab birlashtirish), shaxs 
 
 Holat: belgilar `vision` da kadrga chiziladi (`app/vision/live.py`), shuning uchun ramka va tasvir doim bir kadrga tegishli. Kadr faqat kamera ko'rilayotganda tayyorlanadi (MJPEG oqimi `kassa:live_watch:<kamera>` ni yangilaydi), eni 960, 10 kadr/s gacha. Ramka rangi usulga qarab (YUZ yashil, KIYIM ko'k, KUZATUV kulrang, NOANIQ sariq), yozuv `Ali · S12 · KIYIM 87%`. `/live`: barcha kameralar, xona chizmasida umumiy treklar (sessiya raqami, usul rangi), hozir ko'rinayotganlar ro'yxati (kiyim ranglari bilan); `/live/:cameraId`: bitta kamera katta. API (`/api/live/cameras`, `/api/live/state`, `/api/live/{id}/mjpeg`) kuzatuvchi roliga ham ochiq, kamera manzili va logini qaytarilmaydi. O'lchov (jonli kameralar): MJPEG ~7 kadr/s, `vision` kechikishi 6 ms.
 
-## [ ] T2.8 Sessiyalar va hodisalar sahifalari
+## [x] T2.8 Sessiyalar va hodisalar sahifalari
 - `/sessions/:id`: vaqt chizig'i, qaysi kamerada qaysi usulda tanilgani, solishtirilgan rasmlar.
 - `/events`, `/events/:id`: rasm, klip, ishonch, "to'g'ri / noto'g'ri" belgisi, hodisani boshqa sessiyaga ko'chirish (admin).
 
 **Natija:** filtrlar URL'da, havola ulashganda shu ko'rinish ochiladi.
+
+Holat: API `app/web/routes/sessions.py` (`/api/sessions`, `/api/sessions/{id}`, `/api/events`, `/api/events/{id}`, rasm va klip faqat ma'lumotlar papkasidan, `review`, `move`). `/sessions`: holat, noaniq, yuzsiz, sana oralig'i, shaxs filtrlari URL'da, sahifalash. `/sessions/:id`: vaqt chizig'i (bog'lanishlar usul va ishonch bilan, bekor qilinganlari sababi bilan, nomzodlar va ularning kiyim/joy bali, kamera treklari, hodisalar, yopilish sababi), shaxs, bo'linish aloqalari, kiyim namunalari rasmlari. `/events`: tur, holat, belgilangan/belgilanmagan, sana, sessiya, kamera filtrlari URL'da. `/events/:id`: klip, rasm, ishonch, usullar, nomzod sessiyalar, to'g'ri/noto'g'ri (izoh bilan), boshqa sessiyaga ko'chirish, belgilar tarixi; o'zgarishlar auditga yoziladi, kuzatuvchi faqat ko'radi. Testda tekshirilgan.
 
 ## [x] T2.9 Ish jadvali va ishdan tashqari nazorat
 - `/schedule`: hafta kunlari, soatlar, bayramlar.

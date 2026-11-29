@@ -18,7 +18,17 @@ from app.config import get_settings
 from app.storage.bootstrap import ensure_default_admin, seed_cameras
 from app.storage.db import SessionLocal
 from app.web.deps import api_guard
-from app.web.routes import auth, cameras, floorplan, live, persons, schedule, settings, users
+from app.web.routes import (
+    auth,
+    cameras,
+    floorplan,
+    live,
+    persons,
+    schedule,
+    sessions,
+    settings,
+    users,
+)
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -45,6 +55,7 @@ def protected_router() -> APIRouter:
     r.include_router(settings.router)
     r.include_router(persons.router)
     r.include_router(live.router)
+    r.include_router(sessions.router)
     return r
 
 

@@ -20,6 +20,10 @@ const Staff = lazy(() => import('@/pages/Staff'))
 const StaffDetail = lazy(() => import('@/pages/StaffDetail'))
 const Persons = lazy(() => import('@/pages/Persons'))
 const Live = lazy(() => import('@/pages/Live'))
+const Sessions = lazy(() => import('@/pages/Sessions'))
+const SessionDetail = lazy(() => import('@/pages/SessionDetail'))
+const Events = lazy(() => import('@/pages/Events'))
+const EventDetail = lazy(() => import('@/pages/EventDetail'))
 const Floorplan = lazy(() => import('@/pages/Floorplan'))
 
 const queryClient = new QueryClient({
@@ -59,10 +63,10 @@ export default function App() {
               <Route index element={<Placeholder title="Boshqaruv paneli" task="T2.12" />} />
               <Route path="live" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
               <Route path="live/:cameraId" element={<Suspense fallback={<Loading />}><Live /></Suspense>} />
-              <Route path="sessions" element={<Placeholder title="Sessiyalar" task="T2.8" />} />
-              <Route path="sessions/:id" element={<Placeholder title="Sessiya" task="T2.8" />} />
-              <Route path="events" element={<Placeholder title="Hodisalar" task="T2.8" />} />
-              <Route path="events/:id" element={<Placeholder title="Hodisa" task="T2.8" />} />
+              <Route path="sessions" element={<Suspense fallback={<Loading />}><Sessions /></Suspense>} />
+              <Route path="sessions/:id" element={<Suspense fallback={<Loading />}><SessionDetail /></Suspense>} />
+              <Route path="events" element={<Suspense fallback={<Loading />}><Events /></Suspense>} />
+              <Route path="events/:id" element={<Suspense fallback={<Loading />}><EventDetail /></Suspense>} />
               <Route path="persons" element={<Suspense fallback={<Loading />}><Persons /></Suspense>} />
               <Route path="persons/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="staff" element={<Suspense fallback={<Loading />}><Staff /></Suspense>} />

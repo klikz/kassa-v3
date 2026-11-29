@@ -1,0 +1,107 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
+import {
+  api, closeReasonLabel, eventTypeLabel, fmtDuration, methodLabel, personPath, personRoleLabel,
+  type SessionDetailT,
+} from '@/api/client'
+import { fmtDate } from '@/lib/utils'
+import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
+
+interface Item { at: string; kind: 'link' | 'event' | 'track'; node: React.ReactNode }
+
+export default function SessionDetail() {
+  const { id } = useParams()
+  const q = useQuery({ queryKey: ['session', id], queryFn: () => api<SessionDetailT>(`/api/sessions/${id}`), refetchInterval: 10000 })
+  if (q.isPending) return <Loading />
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
+  const s = q.data
+  const items: Item[] = [
+    ...s.links.map((lk) => ({
+      at: lk.at, kind: 'link' as const,
+      node: (
+        <div className={lk.superseded ? 'opacity-60' : ''}>
+          <span className="flex flex-wrap items-center gap-1">
+            {lk.methods.map((m) => <Badge key={m} tone={m === 'YUZ' ? 'green' : m === 'KIYIM' ? 'blue' : m === 'NOANIQ' ? 'amber' : 'zinc'}>{methodLabel[m] ?? m}</Badge>)}
+            <span>{Math.round(lk.confidence * 100)}% ishonch bilan bog'landi</span>
+            {lk.camera_id && <span className="text-zinc-500">({Object.keys(lk.evidence?.cameras ?? { [lk.camera_id]: 0 }).join(', ')})</span>}
+            {lk.by_user && <span className="text-zinc-500">· {lk.by_user}</span>}
+          </span>
+          {lk.superseded && <div className="text-xs text-red-600">Bekor qilingan{lk.unlinked_reason ? `: ${lk.unlinked_reason}` : ''}</div>}
+          {lk.candidates && lk.candidates.length > 1 && (
+            <div className="text-xs text-zinc-500">
+              Nomzodlar: {lk.candidates.map((c, i) => {
+                const sid = c.session_id as number | null
+                const parts = [c.app != null ? `kiyim ${Math.round(Number(c.app) * 100)}%` : '', c.loc != null ? `joy ${Math.round(Number(c.loc) * 100)}%` : ''].filter(Boolean).join(', ')
+                return <span key={i}>{i > 0 && '; '}{sid ? <Link className="hover:underline" to={`/sessions/${sid}`}>S{sid}</Link> : '?'} {parts}</span>
+              })}
+            </div>
+          )}
+        </div>
+      ),
+    })),
+    ...s.events.map((e) => ({
+      at: e.at, kind: 'event' as const,
+      node: <Link className="font-medium hover:underline" to={`/events/${e.id}`}>{eventTypeLabel[e.type]}{e.camera_id ? ` · ${e.camera_id}` : ''}</Link>,
+    })),
+    ...s.tracks.map((t) => ({
+      at: t.started_at, kind: 'track' as const,
+      node: <span className="text-zinc-500">{t.camera_id} kamerasida ko'rindi (trek {t.local_id}){t.ended_at ? `, ${fmtDate(t.ended_at)} gacha` : ''}</span>,
+    })),
+  ].sort((a, b) => a.at.localeCompare(b.at))
+
+  return (
+    <>
+      <Link to="/sessions" className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Sessiyalar</Link>
+      <PageHeader
+        title={`Sessiya S${s.id}`}
+        description={`${fmtDate(s.started_at)}${s.ended_at ? ` — ${fmtDate(s.ended_at)} (${fmtDuration(s.duration_s)})` : ' — hozir xonada'}`}
+      />
+      {s.ambiguous && <Alert>Noaniq sessiya: kimligi yoki boshqa sessiya bilan bog'lanishi ishonchli emas. Nomzodlar vaqt chizig'ida.</Alert>}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="p-5 lg:col-span-2">
+          <h2 className="mb-3 font-semibold">Vaqt chizig'i</h2>
+          <ol className="relative space-y-3 border-l border-zinc-200 pl-4 text-sm dark:border-zinc-800">
+            {items.map((it, i) => (
+              <li key={i}>
+                <span className={`absolute -left-1.5 mt-1 size-3 rounded-full ${it.kind === 'event' ? 'bg-red-500' : it.kind === 'link' ? 'bg-sky-500' : 'bg-zinc-300'}`} />
+                <div className="text-xs text-zinc-500">{fmtDate(it.at)}</div>
+                {it.node}
+              </li>
+            ))}
+            {s.ended_at && (
+              <li>
+                <span className="absolute -left-1.5 mt-1 size-3 rounded-full bg-zinc-500" />
+                <div className="text-xs text-zinc-500">{fmtDate(s.ended_at)}</div>
+                Sessiya yopildi: {closeReasonLabel[s.close_reason ?? ''] ?? s.close_reason}
+              </li>
+            )}
+          </ol>
+        </Card>
+        <div className="space-y-4">
+          <Card className="space-y-2 p-5 text-sm">
+            <h2 className="font-semibold">Kim</h2>
+            {s.person_id && s.person_role ? (
+              <div><Link className="font-medium hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> <span className="text-zinc-500">({personRoleLabel[s.person_role]})</span></div>
+            ) : <div className="text-zinc-500">Yuzi ko'rinmagan (yuzsiz sessiya)</div>}
+            {s.split_from_id && <div>Bo'lingan: <Link className="hover:underline" to={`/sessions/${s.split_from_id}`}>S{s.split_from_id}</Link> dan</div>}
+            {s.splits.length > 0 && <div>Undan ajralgan: {s.splits.map((x) => <Link key={x} className="mr-1 hover:underline" to={`/sessions/${x}`}>S{x}</Link>)}</div>}
+          </Card>
+          <Card className="p-5">
+            <h2 className="mb-3 text-sm font-semibold">Kiyim namunalari</h2>
+            {s.samples.length === 0 ? <p className="text-sm text-zinc-500">Namuna yo'q.</p> : (
+              <div className="grid grid-cols-3 gap-2">
+                {s.samples.map((x) => (
+                  <figure key={x.id} className="text-xs text-zinc-500">
+                    {x.has_image ? <img src={`/api/sessions/${s.id}/samples/${x.id}/image`} alt="" loading="lazy" className="aspect-[1/2] w-full rounded object-cover" /> : <div className="aspect-[1/2] rounded bg-zinc-200 dark:bg-zinc-800" />}
+                    <figcaption>{x.camera_id} · {x.view || '—'}</figcaption>
+                  </figure>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  )
+}

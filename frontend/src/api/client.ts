@@ -183,3 +183,57 @@ export interface AppearanceSettings {
   threshold: number; margin: number; reid_weight: number; color_veto: number; min_quality: number; add_quality: number
   add_max_similar: number; max_samples: number; samples_to_decide: number; memory_s: number
 }
+
+// --- Sessiyalar va hodisalar ---
+export type EventType =
+  | 'session_open' | 'session_close' | 'desk_take' | 'desk_cross' | 'hand_contact' | 'money_transfer'
+  | 'handshake' | 'item_transfer' | 'after_hours' | 'camera_offline' | 'camera_blocked' | 'camera_frozen' | 'camera_moved'
+export const eventTypeLabel: Record<EventType, string> = {
+  session_open: 'Kirdi', session_close: 'Chiqdi', desk_take: 'Stoldan olish', desk_cross: 'Stol chegarasidan o\'tish',
+  hand_contact: "Qo'l kontakti", money_transfer: "Pul uzatish", handshake: "Qo'l berib ko'rishish", item_transfer: 'Narsa uzatish',
+  after_hours: 'Ishdan tashqari vaqtda', camera_offline: 'Kamera uzildi', camera_blocked: 'Kamera to\'sildi',
+  camera_frozen: 'Kadr qotdi', camera_moved: 'Kamera surildi',
+}
+export type EventStatus = 'pending' | 'confirmed' | 'changed' | 'rejected'
+export const eventStatusLabel: Record<EventStatus, string> = {
+  pending: 'Tekshirilmoqda', confirmed: 'Tasdiqlangan', changed: "O'zgartirilgan", rejected: 'Rad etilgan',
+}
+export const closeReasonLabel: Record<string, string> = {
+  exit_line: 'Eshikdan chiqdi', timeout: "Ko'rinmay qoldi", split: "Bo'lindi", merged: 'Birlashtirildi', manual: "Qo'lda / to'xtatildi",
+}
+export const methodLabel: Record<string, string> = {
+  YUZ: 'Yuz', KIYIM: 'Kiyim', KUZATUV: 'Kuzatuv', JOY: 'Joy va vaqt', "QO'LDA": "Qo'lda", NOANIQ: 'Noaniq',
+}
+export interface SessionRow {
+  id: number; status: 'open' | 'closed'; started_at: string; ended_at: string | null; duration_s: number | null
+  close_reason: string | null; person_id: number | null; person_name: string | null; person_role: PersonRole | null
+  faceless: boolean; ambiguous: boolean; split_from_id: number | null; methods: string[]; event_count: number
+}
+export interface Review { id?: number; correct: boolean; comment: string; user: string | null; at: string | null; moved_to_session_id: number | null }
+export interface EventRow {
+  id: number; type: EventType; at: string; ended_at: string | null; camera_id: string | null; till: number | null
+  session_id: number | null; person_id: number | null; person_name: string | null; methods: string[] | null
+  confidence: number; severity: number; status: EventStatus; silent: boolean; has_image: boolean; has_clip: boolean
+  data: Record<string, unknown> | null; review: Review | null
+}
+export interface EventDetail extends EventRow {
+  reviews: Review[]; candidate_session_ids: number[] | null; counterpart_session_id: number | null; stage2_result: Record<string, unknown> | null
+}
+export interface SessionLinkRow {
+  id: number; at: string; camera_id: string | null; person_id: number | null; methods: string[]; confidence: number
+  candidates: Record<string, unknown>[] | null; superseded: boolean; unlinked_reason: string | null; by_user: string | null
+  evidence: { gid?: number; cameras?: Record<string, number> } | null
+}
+export interface SessionDetailT extends SessionRow {
+  links: SessionLinkRow[]
+  samples: { id: number; camera_id: string | null; view: string; full_body: boolean; captured_at: string; has_image: boolean }[]
+  tracks: { id: number; camera_id: string; local_id: number; started_at: string; ended_at: string | null }[]
+  events: EventRow[]
+  splits: number[]
+}
+export interface Page<T> { total: number; items: T[] }
+export function fmtDuration(s: number | null | undefined) {
+  if (s == null) return '—'
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
+  return h ? `${h} soat ${m} daq` : m ? `${m} daq ${sec} s` : `${sec} s`
+}
