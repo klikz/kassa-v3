@@ -144,7 +144,7 @@ export interface Coverage {
 export interface Calibration {
   camera_id: string; plane: 'floor' | 'desk'; plane_height_m: number
   image_points: [number, number][]; plan_points: [number, number][]; homography: number[][]
-  error_m: number; max_error_m: number | null; per_point_m: number[] | null; method: string | null; ok: boolean
+  error_m: number; max_error_m: number | null; per_point_m: number[] | null; method: string | null; ok: boolean; error_known?: boolean
 }
 
 // --- Shaxslar va yuzlar ---

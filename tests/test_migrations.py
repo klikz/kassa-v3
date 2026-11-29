@@ -26,3 +26,22 @@ def test_upgrade_downgrade_cycle():
     assert not TABLES & set(inspect(eng).get_table_names())
     command.upgrade(cfg, "head")
     eng.dispose()
+
+
+def test_dry_run_session_does_not_persist():
+    import os
+
+    import pytest
+
+    if not os.environ.get("TEST_DATABASE_URL"):
+        pytest.skip("TEST_DATABASE_URL berilmagan")
+    from app.storage.db import DryRunSessionLocal, SessionLocal
+    from app.storage.models import Person
+
+    with DryRunSessionLocal() as db:
+        p = Person(name="sinov")
+        db.add(p)
+        db.commit()
+        assert p.id is not None  # flush bo'ldi
+    with SessionLocal() as db:
+        assert db.query(Person).filter_by(name="sinov").count() == 0

@@ -58,6 +58,21 @@ def expand(poly: np.ndarray, k: float) -> np.ndarray:
     return c + (poly - c) * (1 + k)
 
 
+def derive_divider(desk: np.ndarray, cashier_ref: np.ndarray | None) -> np.ndarray | None:
+    """To'rtburchak stolning o'rta chizig'i: kassirga qaragan qirra va qarama-qarshi qirra
+    o'rtasidan, ularga parallel. Kassir tomoni noma'lum bo'lsa uzun qirralarga parallel."""
+    if len(desk) != 4:
+        return None
+    edges = [(desk[i], desk[(i + 1) % 4]) for i in range(4)]
+    mids = [(a + b) / 2 for a, b in edges]
+    if cashier_ref is not None:
+        k = int(np.argmin([np.linalg.norm(m - cashier_ref) for m in mids]))
+    else:
+        k = int(np.argmax([np.linalg.norm(b - a) for a, b in edges]))
+    # kassir qirrasi k, qarama-qarshisi k+2; o'rta chiziq qolgan ikki qirra o'rtalari orqali
+    return np.array([mids[(k + 1) % 4], mids[(k + 3) % 4]])
+
+
 @dataclass
 class DeskGeometry:
     desk: np.ndarray  # (N, 2) stol yuzasi
@@ -69,8 +84,16 @@ class DeskGeometry:
     @classmethod
     def from_zones(cls, zones: list[dict[str, Any]]) -> DeskGeometry | None:
         get = {z["purpose"]: np.asarray(z["points"], np.float64) for z in zones}
+        auto = {z["purpose"]: z.get("auto", True) for z in zones}
         if "desk" not in get:
             return None
+        if not auto.get("desk", True) and auto.get("desk_divider", True):
+            # stol qo'lda chizilgan, o'rta chiziq avtomatik (pol balandligida) bo'lsa mos
+            # kelmaydi: o'rta chiziq qo'lda chizilgan to'rtburchakdan hisoblanadi
+            ref = get.get("cashier_side")
+            div = derive_divider(get["desk"], ref.mean(0) if ref is not None else None)
+            if div is not None:
+                get["desk_divider"] = div
         g = cls(get["desk"], get.get("desk_divider"), get.get("cashier_side"),
                 get.get("customer_side"))  # fmt: skip
         if g.divider is not None:

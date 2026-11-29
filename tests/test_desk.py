@@ -39,6 +39,15 @@ def run(tr, frames, dt=0.05, t0=0.0):
     return out
 
 
+def test_divider_derived_for_manual_desk():
+    zones = [dict(z, auto=True) for z in ZONES]
+    zones[0] = {"purpose": "desk", "auto": False,
+                "points": [[0.3, 0.42], [0.7, 0.42], [0.7, 0.62], [0.3, 0.62]]}  # fmt: skip
+    g = DeskGeometry.from_zones(zones)
+    assert np.allclose(g.divider[:, 1], 0.52)  # qo'lda stol o'rtasi (avtomatik 0.5 emas)
+    assert g.cashier_depth(np.array([0.5, 0.47])) > 0
+
+
 def test_geometry_sides():
     g = DeskGeometry.from_zones(ZONES)
     assert g.cashier_depth(np.array([0.5, 0.45])) > 0 > g.cashier_depth(np.array([0.5, 0.55]))

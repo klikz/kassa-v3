@@ -425,7 +425,22 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-reid", action="store_true", help="kiyim bosqichisiz")
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="sozlamalar bazadan o'qiladi, lekin hech narsa saqlanmaydi (sinov)",
+    )
     args = ap.parse_args()
+    if args.dry_run:
+        # barcha bosqichlar odatdagidek ishlaydi, lekin baza o'zgarmaydi va fayllar vaqtinchalik
+        import os
+
+        import app.storage.db as dbmod
+        from app.config import get_settings as _gs
+
+        dbmod.SessionLocal = dbmod.DryRunSessionLocal  # type: ignore[assignment]
+        os.environ["DATA_DIR"] = "/tmp/kassa-dryrun"
+        _gs.cache_clear()
     setup_logging("vision")
 
     if args.files:

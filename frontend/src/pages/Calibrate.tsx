@@ -66,7 +66,7 @@ export default function Calibrate({ plan }: { plan: Floorplan }) {
         </Select>
         {(cals.data ?? []).map((c) => (
           <Badge key={`${c.camera_id}-${c.plane}`} tone={c.ok ? 'green' : 'red'}>
-            {c.camera_id} / {c.plane === 'floor' ? 'pol' : 'stol'}: {(c.error_m * 100).toFixed(1)} sm
+            {c.camera_id} / {c.plane === 'floor' ? 'pol' : 'stol'}: {c.error_known === false ? "xato noma'lum (kamida 5 nuqta)" : `${(c.error_m * 100).toFixed(1)} sm`}
           </Badge>
         ))}
       </div>
@@ -281,7 +281,7 @@ function Workspace({ camera, plane, plan, existing, admin, till }: { camera: str
             <>
               <div className="flex justify-between">
                 <span className="text-zinc-500">O'rtacha xato</span>
-                <Badge tone={preview.data.ok ? 'green' : 'red'}>{(preview.data.error_m * 100).toFixed(1)} sm</Badge>
+                <Badge tone={preview.data.ok ? 'green' : 'red'}>{preview.data.error_known === false ? "noma'lum: kamida 5 nuqta kerak" : `${(preview.data.error_m * 100).toFixed(1)} sm`}</Badge>
               </div>
               <div className="flex justify-between"><span className="text-zinc-500">Eng katta xato</span><span>{((preview.data.max_error_m ?? 0) * 100).toFixed(1)} sm</span></div>
               <p className="text-xs text-zinc-500">

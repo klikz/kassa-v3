@@ -68,6 +68,7 @@ class SessionStage:
         try:
             with self.Session() as db:
                 fp = db.scalar(select(Floorplan).where(Floorplan.is_active.is_(True)))
+                fp_id, fp_data = (fp.id, fp.data) if fp else (None, None)
                 cfg = get_setting(db, SETTINGS_KEY, SessionSettings)
                 if self.store is None:
                     n = close_dangling(db)
@@ -77,14 +78,14 @@ class SessionStage:
         except Exception as e:  # noqa: BLE001
             logger.warning("sessiya sozlamalari o'qilmadi: {}", e)
             return
-        doors = doors_from_plan(FloorplanData.model_validate(fp.data)) if fp else []
+        doors = doors_from_plan(FloorplanData.model_validate(fp_data)) if fp_data else []
         if self.manager is None:
             self.manager = SessionManager(doors, cfg, self._app_sim)
         else:
             self.manager.doors, self.manager.cfg = doors, cfg
-        if self.store is None or (fp and self.store.floorplan_id != fp.id):
+        if self.store is None or (fp_id and self.store.floorplan_id != fp_id):
             model = getattr(getattr(self.appearance, "extractor", None), "model", None)
-            store = SessionStore(fp.id if fp else None, getattr(model, "name", ""))
+            store = SessionStore(fp_id, getattr(model, "name", ""))
             if self.store is not None:
                 store.db_ids, store.link_ids = self.store.db_ids, self.store.link_ids
             self.store = store

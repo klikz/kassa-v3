@@ -43,11 +43,13 @@ Holat:
 - [ ] Kassir kamerasi shlyuzi (192.168.1.1) uning /24 tarmog'ida emas; mijoz kamerasi niqobi /22, boshqalari /24. NTP lokal serverdan bo'lsa ta'sir qilmaydi, lekin tarmoqni bir xil qilish tavsiya.
 - [ ] Burchaklarni tekshirish (joyida).
 
-## [ ] T3.3 Xona chizmasi va kalibrovka
+## [~] T3.3 Xona chizmasi va kalibrovka
 - Haqiqiy o'lchamlar bilan chizma, kameralar joyi.
 - Har kamera uchun pol va stol tekisligi kalibrovkasi.
 
 **Natija:** kalibrovka xatosi ≤15 sm; bo'sh joylar ro'yxati.
+
+Holat: foydalanuvchi chizma (6x6 m, eshik, 2 stol) va pol kalibrovkasini qildi; holat va qamrov [docs/kalibrovka.md](../kalibrovka.md). `tools/calib_overlay.py` bilan kadr ustida tekshiruv; 4 nuqtali kalibrovka xatosi endi "baholanmagan" deb ko'rsatiladi (oldin 0 sm ko'rinardi); qo'lda chizilgan zonalar avtomatikdan ustun. Qolgani: umumiy va mijoz kameralariga 5+ nuqta, kassir kamerasi xatosini ≤15 sm ga tushirish, stol tekisligi kalibrovkasi.
 
 ## [~] T3.4 Vaqt sinxronizatsiyasi
 - RTCP vaqt belgilari, kameralar orasidagi kechikishni o'lchash va to'g'rilash.

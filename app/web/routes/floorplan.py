@@ -141,6 +141,8 @@ class CalibrationOut(BaseModel):
     per_point_m: list[float] | None = None
     method: str | None = None
     ok: bool
+    # 4 nuqtada homografiya har doim aniq mos tushadi: xato baholanmaydi (kamida 5 nuqta kerak)
+    error_known: bool = True
     floorplan_id: int | None = None
 
 
@@ -160,6 +162,12 @@ def _compute(body: CalibrationIn) -> calibration.HomographyResult:
         raise HTTPException(422, str(e)) from e
 
 
+def _known(c: Calibration, res: calibration.HomographyResult | None) -> bool:
+    if res is not None:
+        return res.method != "fit"
+    return len(c.image_points) >= 5
+
+
 def _cal_out(c: Calibration, res: calibration.HomographyResult | None = None) -> CalibrationOut:
     return CalibrationOut(
         camera_id=c.camera_id,
@@ -172,7 +180,8 @@ def _cal_out(c: Calibration, res: calibration.HomographyResult | None = None) ->
         max_error_m=res.max_error_m if res else None,
         per_point_m=res.per_point_m if res else None,
         method=res.method if res else None,
-        ok=c.error_m <= MAX_CALIBRATION_ERROR_M,
+        ok=_known(c, res) and c.error_m <= MAX_CALIBRATION_ERROR_M,
+        error_known=_known(c, res),
         floorplan_id=c.floorplan_id,
     )
 
@@ -200,7 +209,8 @@ def preview_calibration(body: CalibrationIn, _: AdminUser) -> CalibrationOut:
         max_error_m=res.max_error_m,
         per_point_m=res.per_point_m,
         method=res.method,
-        ok=res.error_m <= MAX_CALIBRATION_ERROR_M,
+        ok=res.method != "fit" and res.error_m <= MAX_CALIBRATION_ERROR_M,
+        error_known=res.method != "fit",
     )
 
 

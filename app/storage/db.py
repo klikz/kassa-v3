@@ -44,3 +44,16 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+class DryRunSession(Session):
+    """Sinov uchun: o'qish odatdagidek, `commit()` esa hech narsani saqlamaydi (rollback).
+    flush bo'ladi, shuning uchun yangi yozuvlar id oladi va kod odatdagidek ishlaydi."""
+
+    def commit(self) -> None:
+        self.flush()
+        self.rollback()
+
+
+def DryRunSessionLocal() -> Session:  # noqa: N802
+    return DryRunSession(bind=get_engine(), expire_on_commit=False)
