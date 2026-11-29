@@ -91,3 +91,14 @@ def test_with_credentials():
 
     assert with_credentials("rtsp://1.2.3.4/a", "u", "p:1") == "rtsp://u:p%3A1@1.2.3.4/a"
     assert with_credentials("rtsp://x:y@1.2.3.4/a", "u", "p") == "rtsp://x:y@1.2.3.4/a"
+
+
+def test_redact_text_hides_passwords_in_ffmpeg_errors():
+    from app.capture.source import redact_text
+
+    msg = ("rtsp://admin:S3cr:et@192.168.0.24:554/Streaming/Channels/101: Server returned 4XX\n"
+           "http://u:p@h/x and rtsp://onlyhost/path")  # fmt: skip
+    out = redact_text(msg)
+    assert "S3cr" not in out and ":et@" not in out and "u:p@" not in out
+    assert "rtsp://admin:***@192.168.0.24:554" in out and "http://u:***@h/x" in out
+    assert "rtsp://onlyhost/path" in out

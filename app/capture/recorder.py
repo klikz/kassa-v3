@@ -24,7 +24,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from app.capture.source import SourceConfig, SourceKind, redact_url
+from app.capture.source import SourceConfig, SourceKind, redact_text, redact_url
 
 SEGMENT_FMT = "%Y%m%d-%H%M%S"
 SEGMENT_EXT = ".mkv"
@@ -91,7 +91,7 @@ def cut_clip(cam_dir: Path, start: datetime, end: datetime, out: Path) -> Path:
         ]  # fmt: skip
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         if r.returncode != 0 or not tmp.exists():
-            raise RuntimeError(r.stderr.strip()[-300:] or "klip kesilmadi")
+            raise RuntimeError(redact_text(r.stderr.strip())[-300:] or "klip kesilmadi")
         tmp.replace(out)
     finally:
         os.unlink(listfile)
@@ -240,9 +240,8 @@ class CameraRecorder:
             _, err = self.proc.communicate()
             if self._stop.is_set():
                 break
-            self.last_error = (err or b"").decode(errors="replace").strip()[
-                -300:
-            ] or "jarayon tugadi"
+            text = redact_text((err or b"").decode(errors="replace").strip())
+            self.last_error = text[-300:] or "jarayon tugadi"
             self.restarts += 1
             ran = time.time() - (self.started_at or 0)
             backoff = 2.0 if ran > 60 else min(backoff * 2, 60.0)

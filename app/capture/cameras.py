@@ -9,7 +9,13 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from app.capture.source import SourceConfig, SourceKind, build_rtsp_url, with_credentials
+from app.capture.source import (
+    SourceConfig,
+    SourceKind,
+    build_rtsp_url,
+    redact_text,
+    with_credentials,
+)
 from app.config import Settings
 from app.storage.models import Camera
 
@@ -79,7 +85,7 @@ def grab_snapshot(cfg: SourceConfig, out: Path, width: int = 1280, timeout: floa
     cmd += [str(tmp)]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0 or not tmp.exists():
-        raise RuntimeError(r.stderr.strip()[-300:] or "kadr olinmadi")
+        raise RuntimeError(redact_text(r.stderr.strip())[-300:] or "kadr olinmadi")
     tmp.replace(out)
     return out
 

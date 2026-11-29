@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -68,6 +69,14 @@ def with_credentials(url: str, user: str, password: str) -> str:
         return url
     auth = quote(user, safe="") + (":" + quote(password, safe="") if password else "")
     return f"{scheme}://{auth}@{rest}"
+
+
+_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^:/@\s]+):([^@\s]+)@")
+
+
+def redact_text(text: str) -> str:
+    """Istalgan matndagi (masalan ffmpeg xato xabari) `sxema://login:parol@` ni yashiradi."""
+    return _CRED_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}:***@", text or "")
 
 
 def redact_url(url: str) -> str:
@@ -146,7 +155,7 @@ def probe(cfg: SourceConfig, timeout: float = 15.0) -> StreamInfo:
     ]
     out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if out.returncode != 0:
-        raise RuntimeError(f"ffprobe xatosi: {out.stderr.strip()[-300:]}")
+        raise RuntimeError(f"ffprobe xatosi: {redact_text(out.stderr.strip())[-300:]}")
     streams = json.loads(out.stdout).get("streams") or []
     if not streams:
         raise RuntimeError("video oqim topilmadi")
@@ -297,7 +306,7 @@ class VideoSource:
             except Exception as e:  # noqa: BLE001 - manba xatosi qayta ulanishga olib keladi
                 if self._stop.is_set():
                     break
-                self.stats.last_error = str(e)[-300:]
+                self.stats.last_error = redact_text(str(e))[-300:]
                 logger.warning("{}: {}", self.name, self.stats.last_error)
             finally:
                 self._kill()
@@ -327,7 +336,7 @@ class VideoSource:
                 if self._proc.stderr:
                     self._kill()
                     err = self._proc.stderr.read() or b""
-                msg = err.decode(errors="replace").strip()[-300:]
+                msg = redact_text(err.decode(errors="replace").strip())[-300:]
                 raise ConnectionError(msg or "oqim tugadi")
             now = time.time()
             img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)

@@ -21,7 +21,7 @@ import json
 import signal
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -68,6 +68,7 @@ class CameraWorker:
     last_index: int = -1
     stats: CameraStats = field(default_factory=CameraStats)
     db_ids: dict[int, int] = field(default_factory=dict)  # trek raqami -> tracks.id
+    delay_s: float = 0.0  # kamera kechikishi (T3.4): kadr vaqtidan ayiriladi
 
 
 def track_payload(t: Track, kps: np.ndarray | None) -> dict[str, Any]:
@@ -189,6 +190,8 @@ class Pipeline:
             if w.last_index >= 0 and f.index > w.last_index + 1:
                 w.stats.dropped += f.index - w.last_index - 1
             w.last_index = f.index
+            if w.delay_s:
+                f = replace(f, ts=f.ts - w.delay_s)
             batch.append((w, f))
         return batch
 
@@ -400,6 +403,18 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     detector = YoloxDetector(use_trt=not args.no_trt)
     pose = None if args.no_pose else RTMPose(use_trt=not args.no_trt)
     workers = [CameraWorker(cid, VideoSource(cfg).start()) for cid, cfg in sources]
+    if not args.no_db:
+        from app.logic.camsync import SETTINGS_KEY as SYNC_KEY
+        from app.logic.camsync import SyncSettings
+        from app.storage.db import SessionLocal as _S
+        from app.storage.settings import get_setting
+
+        with _S() as db:
+            delays = get_setting(db, SYNC_KEY, SyncSettings).delays_ms
+        for w in workers:
+            w.delay_s = delays.get(w.camera_id, 0.0) / 1000
+        if delays:
+            logger.info("Kamera kechikishlari (ms): {}", delays)
     redis = get_redis()
     store = None if args.no_db else TrackStore()
     faces = None

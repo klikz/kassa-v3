@@ -49,10 +49,16 @@ Holat:
 
 **Natija:** kalibrovka xatosi ≤15 sm; bo'sh joylar ro'yxati.
 
-## [ ] T3.4 Vaqt sinxronizatsiyasi
+## [~] T3.4 Vaqt sinxronizatsiyasi
 - RTCP vaqt belgilari, kameralar orasidagi kechikishni o'lchash va to'g'rilash.
 
 **Natija:** kameralar orasidagi farq ≤40 ms (1 kadr).
+
+Holat:
+- [x] Kamera soatlari NTP orqali lokal serverga (T3.2), farq <0.5 s.
+- [x] `tools/sync_check.py` + `app/logic/camsync.py`: xona chirog'i yoqilib-o'chirilganda har kamerada yorqinlik sakrashi topiladi va kadr kelgan vaqt bo'yicha solishtiriladi (RTCP o'rniga: `vision` aynan kelgan vaqtni ishlatadi). `--save` bilan har kamera kechikishi sozlamaga yoziladi, `vision` uni kadr vaqtidan ayiradi. Sintetik testda 120 ms va -30 ms kechikish 1 kadr aniqlikda topildi.
+- [x] Kadr oralig'i tebranishi (jonli): umumiy 30 ms, kassir 24 ms.
+- [ ] Joyida o'lchash: o'lchov paytida chiroqni 3-4 marta yoqib-o'chirish kerak.
 
 ## [~] T3.5 Video yig'ish
 - 1–2 hafta uzluksiz yozuv, ish va ishdan tashqari vaqt.
