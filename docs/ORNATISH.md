@@ -63,3 +63,12 @@ uv run python -m app.vision.main --files cam-general=video.mkv --duration 60 --n
 Bosqichlarni o'chirish: `--no-pose`, `--no-face`, `--no-reid` (kiyim). `--files` rejimida kamera roli
 ID dan aniqlanadi (`customer`, `cashier`, qolgani umumiy).
 
+
+## Vaqt (NTP)
+Kameralar soati shu serverdan olinadi (hodisalar vaqti va kameralar sinxronligi uchun):
+```bash
+echo "allow 192.168.0.0/22" | sudo tee /etc/chrony/conf.d/kassa-lan.conf
+sudo systemctl restart chrony
+sudo ufw allow from 192.168.0.0/22 to any port 123 proto udp
+uv run python -m tools.configure_cameras --ntp <server IP> --skip stream --apply
+```

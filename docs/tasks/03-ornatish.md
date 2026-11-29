@@ -38,7 +38,7 @@ Holat:
 - [x] `tools/configure_cameras.py`: standart holatda faqat reja; `--apply` bilan joriy XML zaxiraga olinadi (`--restore` bilan qaytariladi), faqat kerakli maydonlar o'zgartiriladi. Reja: hamma kameraga 25 kadr/s; umumiy kamera H.264 -> H.265; kassir kamerasi bitrate 6144 -> 8192 kbit/s; mijoz kamerasida SVC o'chiriladi; NTP shu serverga (192.168.0.27).
 - [x] `--apply` bajarildi (2026-11-29, admin hisobi `.env` da): umumiy kamera H.265 8192 kbit/s; kassir kamerasi 8192 kbit/s; mijoz kamerasi 25 kadr/s, SVC o'chiq; GOP 2 s. Zaxiralar `data/camera_backups/`.
 - [x] Apparat chegarasi: DS-2CD2183G2 3840x2160 da ko'pi bilan **20 kadr/s** beradi (25 faqat 2688x1520 va undan past). Umumiy va kassir kameralari 4K 20 kadr/s da qoldi; tekshiruv buni "tavsiya" deb ko'rsatadi. 4K (mayda buyum, pul) yoki 25 kadr/s (2688x1520) tanlovi foydalanuvchida.
-- [ ] Serverda chrony'ni lokal tarmoq uchun NTP server qilish (`allow 192.168.0.0/22`), sudo kerak.
+- [x] Server lokal tarmoq uchun NTP server: `/etc/chrony/conf.d/kassa-lan.conf` (`allow 192.168.0.0/22`), ufw'da UDP 123 faqat lokal tarmoqqa ochiq. Uchala kameraning NTP serveri 192.168.0.27, 30 daqiqada bir. Natija: soat farqi 0.1-0.4 s (oldin mijoz kamerasi 836 s orqada edi).
 - [ ] Mijoz kamerasi 2688x1520: 3840x2160 ga o'tkazish (yuz kattaroq), WDR (kadrda deraza bor) va umumiy kamerani ish vaqtida rangli qoldirish kunduzgi kadrni ko'rib hal qilinadi.
 - [ ] Kassir kamerasi shlyuzi (192.168.1.1) uning /24 tarmog'ida emas; mijoz kamerasi niqobi /22, boshqalari /24. NTP lokal serverdan bo'lsa ta'sir qilmaydi, lekin tarmoqni bir xil qilish tavsiya.
 - [ ] Burchaklarni tekshirish (joyida).
