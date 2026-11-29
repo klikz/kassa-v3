@@ -75,3 +75,13 @@ def test_configure_plan_changes_only_needed_fields():
                         "<synchronizeInterval>30</synchronizeInterval></NTPServer>")  # fmt: skip
     got = {f: n for f, _o, n in plan_ntp(ntp, "192.168.0.27")}
     assert got == {"NTP/addressingFormatType": "ipaddress", "NTP/ipAddress": "192.168.0.27"}
+
+
+def test_fps_limited_by_camera_capability():
+    i = info(fps=20.0)
+    i["max_fps"] = 20.0
+    (f,) = findings(i, "cashier")
+    assert (f.key, f.level, f.wanted) == ("fps", "tavsiya", 25)
+    i["main"]["fps"] = 15.0
+    (f,) = [x for x in findings(i, "cashier") if x.key == "fps"]
+    assert (f.level, f.wanted) == ("kerak", 20.0)

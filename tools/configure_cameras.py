@@ -40,15 +40,19 @@ def _find(root: ET.Element, path: str) -> ET.Element | None:
     return el
 
 
-def plan_stream(root: ET.Element, role: str) -> list[tuple[str, str, str]]:
-    """(maydon, joriy, yangi) ro'yxati va XML'ni joyida o'zgartiradi."""
+def plan_stream(
+    root: ET.Element, role: str, max_fps: float | None = None
+) -> list[tuple[str, str, str]]:
+    """(maydon, joriy, yangi) ro'yxati va XML'ni joyida o'zgartiradi. `max_fps`: kamera
+    joriy o'lchamda bera oladigan eng katta kadr tezligi (capabilities)."""
     changes = []
+    fps = min(WANTED["fps"], max_fps or WANTED["fps"])
     want = {
-        "Video/maxFrameRate": str(WANTED["fps"] * 100),
+        "Video/maxFrameRate": str(round(fps * 100)),
         "Video/videoCodecType": WANTED["codec"],
         "Video/SVC/enabled": "false",
         "Video/SmartCodec/enabled": "false",
-        "Video/GovLength": str(WANTED["fps"] * 2),
+        "Video/GovLength": str(round(fps * 2)),
     }
     br = WANTED["min_bitrate_kbps"].get(role, 6144)
     cur_br = _find(root, "Video/vbrUpperCap")
@@ -117,7 +121,11 @@ def main() -> None:
                 jobs = []
                 if "stream" not in args.skip:
                     root = ET.fromstring(c.get(base + STREAM).content)
-                    jobs.append((STREAM, root, plan_stream(root, cam.role.value)))
+                    cap = ET.fromstring(c.get(base + STREAM + "/capabilities").content)
+                    opt = _find(cap, "Video/maxFrameRate")
+                    max_fps = (max(int(x) for x in opt.get("opt").split(",")) / 100
+                               if opt is not None and opt.get("opt") else None)  # fmt: skip
+                    jobs.append((STREAM, root, plan_stream(root, cam.role.value, max_fps)))
                 if args.ntp and "ntp" not in args.skip:
                     root = ET.fromstring(c.get(base + NTP).content)
                     jobs.append((NTP, root, plan_ntp(root, args.ntp)))

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from app.capture.source import SourceConfig, SourceKind, build_rtsp_url, with_credentials
@@ -17,12 +18,24 @@ def _env_key(camera_id: str, name: str) -> str:
     return f"CAM_{re.sub(r'[^A-Za-z0-9]', '_', camera_id).upper()}_{name}"
 
 
+@lru_cache
+def _dotenv() -> dict[str, str | None]:
+    from dotenv import dotenv_values
+
+    return dict(dotenv_values(".env"))
+
+
+def _env(key: str) -> str | None:
+    """Jarayon muhiti, bo'lmasa `.env` fayli (CLI asboblarda muhitga eksport qilinmagan)."""
+    return os.environ.get(key) or _dotenv().get(key) or None
+
+
 def credentials(cam: Camera, settings: Settings) -> tuple[str, str, str]:
     """(login, parol, manba). Kamera uchun alohida qiymat `.env` da
     `CAM_<ID>_USER` / `CAM_<ID>_PASSWORD` (masalan CAM_CAM_K1_CASHIER_PASSWORD),
     bo'lmasa umumiy `CAMERA_USER` / `CAMERA_PASSWORD`."""
-    user = os.environ.get(_env_key(cam.id, "USER"))
-    pwd = os.environ.get(_env_key(cam.id, "PASSWORD"))
+    user = _env(_env_key(cam.id, "USER"))
+    pwd = _env(_env_key(cam.id, "PASSWORD"))
     if user or pwd:
         return user or settings.camera_user, pwd or "", "kamera uchun alohida (.env)"
     if settings.camera_user:

@@ -110,6 +110,13 @@ def read_camera(cli: HikClient) -> dict[str, Any]:
     img = cli.get("/ISAPI/Image/channels/1")
     net = cli.get("/ISAPI/System/Network/interfaces/1/ipAddress")
     main = parse_stream(cli.get("/ISAPI/Streaming/channels/101"))
+    max_fps = None
+    try:
+        cap = cli.get("/ISAPI/Streaming/channels/101/capabilities").find("Video/maxFrameRate")
+        if cap is not None and cap.get("opt"):
+            max_fps = max(int(x) for x in cap.get("opt").split(",")) / 100
+    except Exception:  # noqa: BLE001
+        max_fps = None
     sub = parse_stream(cli.get("/ISAPI/Streaming/channels/102"))
     return {
         "vendor": "Hikvision",
@@ -118,6 +125,7 @@ def read_camera(cli: HikClient) -> dict[str, Any]:
         "firmware": f"{_t(dev, 'firmwareVersion')} {_t(dev, 'firmwareReleasedDate') or ''}".strip(),
         "mac": _t(dev, "macAddress"),
         "main": asdict(main),
+        "max_fps": max_fps,  # joriy o'lchamda kamera bera oladigan eng katta kadr tezligi
         "sub": asdict(sub),
         "time_mode": mode,
         "clock_offset_s": round((cam_time - server_mid).total_seconds(), 1) if cam_time else None,
@@ -162,15 +170,20 @@ def findings(info: dict[str, Any], role: str) -> list[Finding]:
     """Joriy sozlama va reja farqlari (T3.2 ro'yxati)."""
     out: list[Finding] = []
     m = info["main"]
-    if (m.get("fps") or 0) != WANTED["fps"]:
-        out.append(Finding("fps", m.get("fps"), WANTED["fps"], "kerak",
+    want_fps = min(WANTED["fps"], info.get("max_fps") or WANTED["fps"])
+    if (m.get("fps") or 0) < want_fps:
+        out.append(Finding("fps", m.get("fps"), want_fps, "kerak",
                            "Kassa kameralari 25 kadr/s (qo'l harakati uchun)"))  # fmt: skip
+    elif want_fps < WANTED["fps"]:
+        out.append(Finding("fps", m.get("fps"), WANTED["fps"], "tavsiya",
+                           f"{m.get('width')}x{m.get('height')} da kamera ko'pi bilan "
+                           f"{want_fps:g} kadr/s beradi; 25 uchun 2688x1520 kerak"))  # fmt: skip
     if m.get("codec") != WANTED["codec"]:
         out.append(Finding("codec", m.get("codec"), WANTED["codec"], "kerak",
                            "H.265: bir xil sifatda ~2 baravar kam joy"))  # fmt: skip
     if role == "customer" and (m.get("width") or 0) < 3840:
         out.append(Finding("resolution", f"{m.get('width')}x{m.get('height')}", "3840x2160",
-                           "tavsiya", "Mijoz yuzi kattaroq chiqadi (kamera 8 MP)"))  # fmt: skip
+                           "tavsiya", "Yuz kattaroq, lekin 4K da 20 kadr/s"))  # fmt: skip
     want_br = WANTED["min_bitrate_kbps"].get(role, 6144)
     if (m.get("bitrate_kbps") or 0) < want_br:
         out.append(Finding("bitrate_kbps", m.get("bitrate_kbps"), want_br, "kerak",
