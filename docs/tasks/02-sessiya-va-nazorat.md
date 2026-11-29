@@ -20,12 +20,23 @@ Holat:
 - [ ] Treklar barqarorligi odamlar bor kunduzgi yozuvda tekshiriladi (tungi sinov yozuvida xona bo'sh edi; yolg'on detektsiya bo'lmadi).
 - [ ] Kameralar 25 kadr/s ga o'tkazilishi kerak (hozir umumiy va kassir kameralari 20 kadr/s; T3).
 
-## [ ] T2.2 Pol xaritasida umumiy trek
+## [~] T2.2 Pol xaritasida umumiy trek
 - Har kameradagi odam (oyoq nuqtasi) homografiya orqali chizmaga.
 - Bir odamni ko'rgan kameralar birlashtiriladi; ochiq sessiyalarga Hungarian bilan biriktirish (joy, vaqt, yo'nalish, bo'y, kiyim, yuz).
 - Kassir kamerasidagi mijoz o'rni mijoz joylashuvi uchun asosiy manba.
 
 **Natija:** sun'iy treklar testida ikki odam kesishganda almashib ketmaydi.
+
+Holat:
+- [x] `app/logic/fusion.py`: umumiy trek (Kalman x, y, vx, vy, metrda). Har kamera kuzatuvlari umumiy treklarga Hungarian bilan (bitta kameraning ikki kuzatuvi bitta trekka tushmaydi). Narx: bashorat qilingan joyga masofa (yo'nalish va tezlik bashoratda), oldingi bog'lanish chegirmasi, kiyim o'xshashligi (yangi kamera treklari uchun), yuz: boshqa shaxs = taqiq, o'sha shaxs = chegirma. Bir necha kamera o'lchovi noaniqlik bo'yicha og'irlikli o'rtacha.
+- [x] Kesishish: bir-biriga 1 m dan yaqin odamlarda kamera treki bog'lanishiga ishonilmaydi (ByteTrack ID almashtirishi mumkin), harakat bashorati hal qiladi.
+- [x] O'lchov noaniqligi kamera roli bo'yicha: kassir 0.25 m (mijoz joyi uchun asosiy manba), umumiy 0.4 m, mijoz 0.5 m; oyoq ko'rinmasa x2.
+- [x] Oyoq nuqtasi: to'piqlar; stol yoki kadr cheti to'ssa yelka va sondan taxmin (ramka pastiga tayanilmaydi, u stol chetida bo'ladi).
+- [x] `vision` ga ulandi (`app/vision/floor.py`): kalibrovka bazadan (faol chizma, pol tekisligi, kadrga nisbiy nuqtalar), trekda `floor` = {gid, x, y}, Redis `kassa:floor` (jonli chizma T2.7 uchun).
+- [x] Testlar: ikki odam kesishadi, bir kamerada ID lar almashadi, ikkinchisida trek uziladi; 20 xil shovqinda almashib ketmaydi (0.15 m gacha shovqinda 400 tadan 399). Bitta kamerada trek uzilsa ham to'g'ri ulanadi. Yuz ziddiyati, kiyim hal qiluvchi holat, bazadagi kalibrovka bilan ikki kamera.
+- [ ] Bo'y: kamera ichki parametrlari (T3 kalibrovka) bo'lmaguncha ishlatilmaydi.
+- [ ] Haqiqiy kalibrovka (T3) va kunduzgi yozuvda tekshirish. Hozir bazada kalibrovka yo'q, vision buni ogohlantiradi va umumiy trekni hisoblamaydi.
+- [ ] Sessiyalarga biriktirish T2.5 da (umumiy trek ustida).
 
 ## [~] T2.3 Yuz
 - YuNet aniqlash, sifat filtri (o'lcham, burilish, xiralik), SFace vektori.

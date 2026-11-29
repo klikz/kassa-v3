@@ -1,4 +1,5 @@
-"""`vision` jarayoni: kameralar -> odam detektori -> tana nuqtalari -> ByteTrack -> yuz, kiyim.
+"""`vision` jarayoni: kameralar -> odam detektori -> tana nuqtalari -> ByteTrack -> yuz, kiyim ->
+pol xaritasida umumiy trek.
 
 Har siklda barcha kameralarning eng yangi kadrlari olinadi (tahlil sekinlashsa eski kadrlar
 to'planmaydi, tashlab ketilgani hisoblanadi), poza barcha kameralarning odamlari uchun bitta
@@ -80,6 +81,8 @@ def track_payload(t: Track, kps: np.ndarray | None) -> dict[str, Any]:
         d["person"] = person
     if app := t.data.get("app"):
         d["app"] = app
+    if fl := t.data.get("floor"):
+        d["floor"] = fl
     if kps is not None:
         d["kps"] = [[round(float(x), 1), round(float(y), 1), round(float(s), 2)] for x, y, s in kps]
     return d
@@ -134,6 +137,7 @@ class TrackStore:
                     "person": t.data.get("person"),
                     "app": t.data.get("app"),
                     "app_link": t.data.get("app_link"),
+                    "floor_gid": (t.data.get("floor") or {}).get("gid"),
                     "hits": t.hits,
                     "duration_s": round(t.last_ts - t.first_ts, 2),
                     "last_box": [round(float(v), 1) for v in t.box],
@@ -153,7 +157,9 @@ class Pipeline:
         store: TrackStore | None = None,
         faces: Any | None = None,  # FaceStage
         appearance: Any | None = None,  # AppearanceStage
+        floor: Any | None = None,  # FloorStage
     ) -> None:
+        self.floor = floor
         self.faces = faces
         self.appearance = appearance
         self.detector = detector
@@ -161,7 +167,7 @@ class Pipeline:
         self.workers = workers
         self.redis = redis
         self.store = store
-        self.timing = {"det": 0.0, "pose": 0.0, "face": 0.0, "app": 0.0, "cycles": 0}
+        self.timing = {"det": 0.0, "pose": 0.0, "face": 0.0, "app": 0.0, "floor": 0.0, "cycles": 0}
 
     def collect(self) -> list[tuple[CameraWorker, Frame]]:
         batch = []
@@ -207,6 +213,16 @@ class Pipeline:
                 for t in w.tracker.ended:
                     self.appearance.ended(w.camera_id, t.id, f.ts)
             self.timing["app"] += time.perf_counter() - ta
+        if self.floor is not None:
+            tfl = time.perf_counter()
+            self.floor.process(
+                [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
+            for w, *_ in results:
+                for t in w.tracker.ended:
+                    self.floor.forget(w.camera_id, t.id)
+            self.timing["floor"] += time.perf_counter() - tfl
         for w, f, _d, k, tracks in results:
             w.stats.tick(now)
             w.stats.lag_ms = (now - f.ts) * 1000
@@ -284,6 +300,7 @@ class Pipeline:
             "face_ms": round(self.timing["face"] / c * 1000, 1),
             "faces": self.faces.stats if self.faces is not None else None,
             "app_ms": round(self.timing["app"] / c * 1000, 1),
+            "floor_ms": round(self.timing["floor"] / c * 1000, 1),
             "appearance": self.appearance.stats if self.appearance is not None else None,
             "det_ms": round(self.timing["det"] / c * 1000, 1),
             "pose_ms": round(self.timing["pose"] / c * 1000, 1),
@@ -372,7 +389,13 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         appearance = AppearanceStage(
             extractor, roles, redis=redis, session_factory=None if args.no_db else _SL
         )
-    pipe = Pipeline(detector, pose, workers, redis, store, faces, appearance)
+    floor = None
+    if not args.no_db:
+        from app.storage.db import SessionLocal
+        from app.vision.floor import FloorStage
+
+        floor = FloorStage(SessionLocal, redis, appearance)
+    pipe = Pipeline(detector, pose, workers, redis, store, faces, appearance, floor)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
