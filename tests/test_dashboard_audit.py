@@ -156,3 +156,12 @@ def test_dashboard_system_block_and_disk_alert(client: Client, monkeypatch):
         db.commit()
         assert telegram.check_disk(db) == 0  # kuniga bir marta
         assert "Diskda joy kam" in db.query(TelegramMessage).one().text
+
+
+@requires_db
+def test_vision_width_settings(client: Client):
+    client.login("admin", "admin123")
+    assert client.get("/api/settings/vision").json() == {"widths": {}}
+    r = client.put("/api/settings/vision", json={"widths": {"cam-general": 2560}})
+    assert r.status_code == 200 and r.json()["widths"]["cam-general"] == 2560
+    assert client.put("/api/settings/vision", json={"widths": {"x": 1000}}).status_code == 422

@@ -28,6 +28,7 @@ from typing import Any
 
 import numpy as np
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from app.capture.source import Frame, SourceConfig, SourceKind, VideoSource
 from app.vision.models import Detector, PoseModel
@@ -380,6 +381,15 @@ def _db_roles() -> dict[str, str]:
         return {c.id: c.role.value for c in db.scalars(select(Camera))}
 
 
+class VisionSettings(BaseModel):
+    """Kameraga xos tahlil kadri eni (masalan umumiy kamerada yuz kichik: 2560-3840)."""
+
+    widths: dict[str, int] = Field(default_factory=dict)
+
+
+VISION_KEY = "vision"
+
+
 def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
     from sqlalchemy import select
 
@@ -387,11 +397,19 @@ def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
     from app.config import get_settings
     from app.storage.db import SessionLocal
     from app.storage.models import Camera
+    from app.storage.settings import get_setting
 
     settings = get_settings()
     with SessionLocal() as db:
+        vs = get_setting(db, VISION_KEY, VisionSettings)
         cams = db.scalars(select(Camera).where(Camera.enabled.is_(True)).order_by(Camera.id))
-        return [(c.id, source_config(c, settings, width=width)) for c in cams]
+        out = []
+        for c in cams:
+            w = vs.widths.get(c.id, width)
+            if w != width:
+                logger.info("{}: tahlil kadri eni {}", c.id, w)
+            out.append((c.id, source_config(c, settings, width=w)))
+        return out
 
 
 def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi

@@ -54,7 +54,8 @@ Holat:
 - [x] `/staff`, `/staff/:id`: xodim yaratish, rasm yuklash yoki kameradan olish, rakurslar ro'yxati (kamida 5 ta yuz va old, chap, o'ng, yuqoridan), yuzni o'chirish.
 - [x] Sinov: kunduzgi suratdan ro'yxatga olingan kassir kassir kamerasida tanildi (0.67, keyin 0.98); notanish yuz uchun yangi mehmon ochilishi va boshqa kamerada o'sha mehmon qayta tanilishi testda.
 - [ ] Haqiqiy xodimlarni ro'yxatga olib, kunduzgi yozuvda tanish va mehmon ochilishini tekshirish.
-- [ ] Tahlil kadri o'lchami: 1920 kenglikda umumiy kamerada yuz ~30 px (chegaradan past). Umumiy kamera uchun 2560–3840 kenglik yoki yuzni asl o'lchamdagi kadrdan olish 3-bosqichda o'lchanadi.
+- [x] Kameraga xos tahlil kadri eni (`/settings`: 1280/1920/2560/3840), umumiy kamerada yuz kattaroq chiqishi uchun.
+- [ ] Umumiy kamera uchun mos enini odamlar bor kunduzgi yozuvda tanlash (yuz o'lchami va GPU yuklamasi).
 - [ ] Chegara (hozir 0.40) o'z videomizda sozlanadi (T3).
 
 ## [~] T2.4 Kiyim bo'yicha tanish

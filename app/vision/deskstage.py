@@ -122,6 +122,9 @@ class DeskStage:
         from app.logic.accuracy import EventThresholds
 
         self.thresholds = EventThresholds()
+        from app.logic.confcal import Calibration
+
+        self.calibration = Calibration()
         self.buffers: dict[str, FrameBuffer] = {}
         self.pending: dict[str, list[DeskEvent]] = {}
         self.loaded = -1e9
@@ -142,6 +145,8 @@ class DeskStage:
         from sqlalchemy import select
 
         from app.logic.accuracy import THRESHOLDS_KEY, EventThresholds
+        from app.logic.confcal import SETTINGS_KEY as CAL_KEY
+        from app.logic.confcal import Calibration
         from app.logic.desk import SETTINGS_KEY
         from app.storage.models import Camera, Zone
         from app.storage.settings import get_setting
@@ -150,6 +155,7 @@ class DeskStage:
             with self.Session() as db:
                 self.cfg = get_setting(db, SETTINGS_KEY, DeskSettings)
                 self.thresholds = get_setting(db, THRESHOLDS_KEY, EventThresholds)
+                self.calibration = get_setting(db, CAL_KEY, Calibration)
                 cams = {c.id: c for c in db.scalars(select(Camera))}
                 zones: dict[str, list[dict]] = {}
                 for z in db.scalars(select(Zone)):
@@ -225,6 +231,9 @@ class DeskStage:
 
     def _emit(self, ev: DeskEvent, cams: list[str], ambiguous: bool, ts: float) -> None:
         self.stats["events"] += 1
+        # kalibrlangan ishonch (T5.5); xom qiymat ham saqlanadi
+        ev.data["raw_confidence"] = ev.confidence
+        ev.confidence = round(self.calibration.apply(ev.kind, ev.confidence), 3)
         logger.info("Stol hodisasi: {} ({}, {:.0%}){}", ev.kind, "+".join(cams), ev.confidence,
                     " NOANIQ" if ambiguous else "")  # fmt: skip
         history = {c: self.buffers[c].window(ev.start - BUFFER_S, ts) for c in self.trackers

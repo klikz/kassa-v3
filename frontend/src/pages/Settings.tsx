@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
 import { api, type AppearanceSettings, type FaceSettings } from '@/api/client'
-import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader } from '@/components/ui'
+import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
 import { fmtDate } from '@/lib/utils'
 
 interface TelegramOut {
@@ -76,6 +76,7 @@ export default function Settings() {
       <FaceCard />
       <AppearanceCard />
       <SessionsCard />
+      <VisionCard />
       <RetentionCard />
     </>
   )
@@ -308,6 +309,37 @@ const RETENTION_FIELDS: Field<RetentionSettings>[] = [
   ['max_recordings_gb', 'Uzluksiz yozuv hajmi (GB)', "Shundan oshsa eng eski segmentlar o'chiriladi", 10],
   ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.10 = 10%', 0.01],
 ]
+
+function VisionCard() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['settings', 'vision'], queryFn: () => api<{ widths: Record<string, number> }>('/api/settings/vision') })
+  const cams = useQuery({ queryKey: ['live-cameras'], queryFn: () => api<{ id: string; name: string }[]>('/api/live/cameras') })
+  const [w, setW] = useState<Record<string, number> | null>(null)
+  const cur = w ?? q.data?.widths ?? {}
+  const save = useMutation({
+    mutationFn: () => api<{ widths: Record<string, number> }>('/api/settings/vision', { method: 'PUT', json: { widths: cur } }),
+    onSuccess: (d) => { qc.setQueryData(['settings', 'vision'], d); setW(null) },
+  })
+  if (q.isPending || cams.isPending) return <Card className="mt-4 max-w-3xl p-5"><Loading /></Card>
+  return (
+    <Card className="mt-4 max-w-3xl space-y-3 p-5">
+      <h2 className="font-semibold">Tahlil kadri o'lchami</h2>
+      <p className="text-xs text-zinc-500">Kattaroq kadrda uzoqdagi yuz aniqroq, lekin GPU yuklamasi oshadi. Standart 1920. Tahlil jarayoni qayta ishga tushganda kuchga kiradi.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {cams.data?.map((c) => (
+          <label key={c.id} className="block">
+            <Label>{c.name}</Label>
+            <Select value={cur[c.id] ?? 1920} onChange={(e) => setW({ ...cur, [c.id]: Number(e.target.value) })}>
+              {[1280, 1920, 2560, 3840].map((x) => <option key={x} value={x}>{x} px</option>)}
+            </Select>
+          </label>
+        ))}
+      </div>
+      {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+      <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!w}><Save className="size-4" /> Saqlash</Button>
+    </Card>
+  )
+}
 
 function SessionsCard() {
   return <ThresholdCard<SessionsSettings> title="Sessiyalar" path="sessions" fields={SESSION_FIELDS} note="Tahlil jarayoni o'zgarishni 1 daqiqa ichida oladi." />

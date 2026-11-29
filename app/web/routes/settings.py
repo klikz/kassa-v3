@@ -319,3 +319,28 @@ def put_sessions_cfg(body: SessionSettings, p: AdminUser, db: Db) -> SessionSett
     audit(db, p.user, "settings_sessions", "settings", SESSIONS_KEY, body.model_dump())
     db.commit()
     return body
+
+
+# --- Tahlil kadri o'lchami ------------------------------------------------------
+
+
+@router.get("/vision")
+def get_vision(_: AdminUser, db: Db) -> dict:
+    from app.vision.main import VISION_KEY, VisionSettings
+
+    return get_setting(db, VISION_KEY, VisionSettings).model_dump()
+
+
+@router.put("/vision")
+def put_vision(body: dict, p: AdminUser, db: Db) -> dict:
+    """Kameraga xos tahlil kadri eni; `vision` qayta ishga tushganda kuchga kiradi."""
+    from app.vision.main import VISION_KEY, VisionSettings
+
+    vs = VisionSettings.model_validate(body)
+    bad = {c: w for c, w in vs.widths.items() if w not in (1280, 1920, 2560, 3840)}
+    if bad:
+        raise HTTPException(422, f"Ruxsat etilgan eni: 1280, 1920, 2560, 3840 ({bad})")
+    put_setting(db, VISION_KEY, vs)
+    audit(db, p.user, "settings_vision", "settings", VISION_KEY, vs.model_dump())
+    db.commit()
+    return vs.model_dump()

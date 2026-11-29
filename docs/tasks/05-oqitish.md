@@ -31,10 +31,12 @@ Holat: `deploy/labelstudio.sh` (Label Studio alohida uv muhitida, faqat 127.0.0.
 
 **Natija:** Rank-1 va to'g'ri bog'lanish ulushi (maqsad ≥85%).
 
-## [ ] T5.5 Ishonch foizini kalibrlash
+## [~] T5.5 Ishonch foizini kalibrlash
 - Har model chiqishini kalibrlash (80% ≈ 80% to'g'ri).
 
 **Natija:** kalibrovka grafigi.
+
+Holat: `app/logic/confcal.py` (izotonik regressiya, kalibrovka grafigi jadvali va ECE), `tools/calibrate_confidence.py` (operator belgilaridan har hodisa turi uchun, `--save`), stol hodisalarida kalibrlangan ishonch yoziladi (xom qiymat `data.raw_confidence`). Sintetik testda xato 0.1 dan 0.05 dan pastga tushdi. Qolgani: haqiqiy belgilar bilan kalibrlash (har turga kamida 50).
 
 ## [x] T5.6 Model versiyalash va almashtirish
 - Model fayllari versiya bilan; yangi model eski modeldan yomon bo'lmasa ishga tushadi.
