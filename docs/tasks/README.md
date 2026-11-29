@@ -37,7 +37,7 @@ Task bajarilganda shu yerda va bosqich faylida belgisi yangilanadi.
 |---|---|---|
 | 1. Asos | 12 | 12 |
 | 2. Sessiya va nazorat | 12 | 6 |
-| 3. O'rnatish | 7 | 0 |
+| 3. O'rnatish | 7 | 1 |
 | 4. Stol hodisalari | 5 | 0 |
 | 5. O'qitish | 6 | 0 |
 | 6. Ovozsiz rejim | 4 | 0 |

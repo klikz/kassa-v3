@@ -187,6 +187,22 @@ def snapshot(
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{camera_id}/probe", response_model=CameraOut)
+def probe(camera_id: str, p: AdminUser, db: Db) -> CameraOut:
+    """Kamera ma'lumotini qayta o'qiydi (ISAPI + ffprobe), rejaga nisbatan farqlar bilan.
+    Kamera sozlamasini o'zgartirmaydi."""
+    from app.capture.isapi import probe_camera
+
+    cam = _get(db, camera_id)
+    if cam.source_kind != "rtsp" or not cam.host:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Faqat IP kamera uchun")
+    cam.info = probe_camera(cam, get_settings())
+    audit(db, p.user, "camera_probe", "camera", camera_id,
+          {"findings": len(cam.info.get("findings", []))})  # fmt: skip
+    db.commit()
+    return _out(cam)
+
+
 # --- Zonalar ----------------------------------------------------------------
 
 

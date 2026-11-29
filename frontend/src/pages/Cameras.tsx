@@ -111,8 +111,69 @@ function CameraCard({ cam, onEdit }: { cam: Camera; onEdit: () => void }) {
             <Pencil className="size-4" /> Tahrirlash
           </Button>
         </div>
+        {cam.source_kind === 'rtsp' && <DeviceInfo cam={cam} />}
       </div>
     </Card>
+  )
+}
+
+interface ProbeInfo {
+  probed_at?: string
+  isapi_error?: string
+  isapi?: {
+    model?: string; firmware?: string; clock_offset_s?: number | null
+    main?: { codec?: string; width?: number; height?: number; fps?: number; rate_control?: string; bitrate_kbps?: number }
+    ntp?: { server?: string; interval_min?: number }
+  }
+  streams?: Record<string, { codec?: string; width?: number; height?: number; fps?: number; error?: string }>
+  findings?: { key: string; current: unknown; wanted: unknown; level: 'kerak' | 'tavsiya'; note: string }[]
+}
+
+function DeviceInfo({ cam }: { cam: Camera }) {
+  const qc = useQueryClient()
+  const info = (cam.info ?? {}) as ProbeInfo
+  const probe = useMutation({
+    mutationFn: () => api<Camera>(`/api/cameras/${cam.id}/probe`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['cameras'] }),
+  })
+  const m = info.isapi?.main
+  const sub = info.streams?.sub
+  return (
+    <div className="space-y-2 border-t border-zinc-100 pt-2 text-xs dark:border-zinc-800">
+      <div className="flex items-center justify-between">
+        <span className="font-medium">Qurilma</span>
+        <Button variant="ghost" onClick={() => probe.mutate()} loading={probe.isPending}>
+          <RefreshCw className="size-3.5" /> Ma'lumotni yangilash
+        </Button>
+      </div>
+      {!info.probed_at ? (
+        <p className="text-zinc-500">Hali tekshirilmagan.</p>
+      ) : (
+        <>
+          {info.isapi && (
+            <div className="space-y-0.5 text-zinc-600 dark:text-zinc-400">
+              <div>{info.isapi.model} · {info.isapi.firmware}</div>
+              {m && <div>Asosiy oqim: {m.codec} {m.width}×{m.height}, {m.fps} kadr/s, {m.rate_control} {m.bitrate_kbps} kbit/s</div>}
+              {sub && !sub.error && <div>Qo'shimcha oqim: {sub.codec} {sub.width}×{sub.height}, {sub.fps} kadr/s</div>}
+              <div>Soat farqi: {info.isapi.clock_offset_s ?? '—'} s · NTP: {info.isapi.ntp?.server}</div>
+            </div>
+          )}
+          {info.isapi_error && <Alert tone="red">ISAPI: {info.isapi_error}</Alert>}
+          {info.findings && info.findings.length > 0 && (
+            <ul className="space-y-1">
+              {info.findings.map((f) => (
+                <li key={f.key} className="flex gap-1.5">
+                  <Badge tone={f.level === 'kerak' ? 'red' : 'amber'}>{f.level === 'kerak' ? 'Rejaga zid' : 'Tavsiya'}</Badge>
+                  <span><b>{f.key}</b>: {String(f.current)} → {String(f.wanted)}. <span className="text-zinc-500">{f.note}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="text-zinc-400">Tekshirildi: {new Date(info.probed_at).toLocaleString('uz-UZ')}</div>
+        </>
+      )}
+      {probe.isError && <Alert tone="red">{probe.error.message}</Alert>}
+    </div>
   )
 }
 

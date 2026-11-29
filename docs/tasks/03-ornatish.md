@@ -2,7 +2,7 @@
 
 Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig'ish. Ish Ubuntu serverda, kameralar tarmog'ida bajariladi (kameralar hozirgi ishlab chiqish kompyuteridan ko'rinmaydi).
 
-## [ ] T3.1 Kameralarga ulanish
+## [x] T3.1 Kameralarga ulanish
 | ID | IP | Vazifa |
 |---|---|---|
 | `cam-general` | 192.168.0.52 | Umumiy |
@@ -25,12 +25,22 @@ Maqsad: haqiqiy kameralarni ulash, xonani kalibrlash va o'qitish uchun video yig
 - Mijoz kamerasining soati boshqalardan **~14 daqiqa orqada** edi: NTP yoqilishi shart (T3.2, T3.4).
 - Kassir kamerasining 4K H.265 oqimi ~1.5 Mbit/s (T1.5 sinovi): mayda buyum va pul uchun past bo'lishi mumkin, bitrate'ni oshirish (masalan 6–8 Mbit/s, smart codec o'chiq) T3.2 da ko'riladi.
 
-## [ ] T3.2 Kamera sozlamalari
+Holat (2026-11-29): ONVIF o'rniga Hikvision ISAPI ishlatildi (uchala kamera bir xil Hikvision, ISAPI to'liqroq: oqim, tasvir, vaqt, NTP, tarmoq). `app/capture/isapi.py` (o'qish va reja bilan solishtirish), `tools/probe_cameras.py` (ISAPI + ffprobe, natija `cameras.info` ga, `--report` markdown hisobot), `/cameras` da "Ma'lumotni yangilash" tugmasi va rejaga zid/tavsiya ro'yxati. Joriy holat: [docs/cameras/holat.md](../cameras/holat.md). Uchala kamera DS-2CD2183G2-LI (8 MP), proshivka V5.7.15.
+
+## [~] T3.2 Kamera sozlamalari
 - H.265, 25 fps, bitrate, WDR, ish vaqtida IR o'chiq (umumiy kamera rangli qolsin), NTP, qat'iy IP.
 - Burchaklar rejaga moslanadi: kassir kamerasida mijoz turgan joy, stol va ikkala odamning qo'llari; mijoz kamerasida mijoz yuzi; umumiy kamerada eshik va butun tana.
 - Kamera paroli standart bo'lsa, almashtirish tavsiya qilinadi (`.env` ham yangilanadi).
 
 **Natija:** har kamera uchun namunaviy kadr va sozlamalar ro'yxati saqlanadi.
+
+Holat:
+- [x] `tools/configure_cameras.py`: standart holatda faqat reja; `--apply` bilan joriy XML zaxiraga olinadi (`--restore` bilan qaytariladi), faqat kerakli maydonlar o'zgartiriladi. Reja: hamma kameraga 25 kadr/s; umumiy kamera H.264 -> H.265; kassir kamerasi bitrate 6144 -> 8192 kbit/s; mijoz kamerasida SVC o'chiriladi; NTP shu serverga (192.168.0.27).
+- [ ] Foydalanuvchi ruxsati bilan `--apply`.
+- [ ] Serverda chrony'ni lokal tarmoq uchun NTP server qilish (`allow 192.168.0.0/22`), sudo kerak.
+- [ ] Mijoz kamerasi 2688x1520: 3840x2160 ga o'tkazish (yuz kattaroq), WDR (kadrda deraza bor) va umumiy kamerani ish vaqtida rangli qoldirish kunduzgi kadrni ko'rib hal qilinadi.
+- [ ] Kassir kamerasi shlyuzi (192.168.1.1) uning /24 tarmog'ida emas; mijoz kamerasi niqobi /22, boshqalari /24. NTP lokal serverdan bo'lsa ta'sir qilmaydi, lekin tarmoqni bir xil qilish tavsiya.
+- [ ] Burchaklarni tekshirish (joyida).
 
 ## [ ] T3.3 Xona chizmasi va kalibrovka
 - Haqiqiy o'lchamlar bilan chizma, kameralar joyi.
