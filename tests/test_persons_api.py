@@ -82,6 +82,22 @@ def test_face_settings_api(client: Client):
     assert client.put("/api/settings/face", json={**s, "threshold": 2}).status_code == 422
 
 
+def test_appearance_settings_api(client: Client):
+    from app.logic.appearance import AppearanceSettings
+    from app.storage.db import SessionLocal
+    from app.vision.appearancestage import AppearanceStage
+
+    client.login("admin", "admin123")
+    s = client.get("/api/settings/appearance").json()
+    assert s["threshold"] == 0.62
+    assert client.put("/api/settings/appearance", json={**s, "threshold": 0.7}).status_code == 200
+    assert client.put("/api/settings/appearance", json={**s, "margin": 1}).status_code == 422
+    stage = AppearanceStage.__new__(AppearanceStage)
+    stage.Session, stage.settings_loaded, stage.cfg = SessionLocal, -1e9, AppearanceSettings()
+    stage.reload_settings(0.0)
+    assert stage.cfg.threshold == 0.7
+
+
 def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypatch, tmp_path):
     import app.storage.faces as repo
     from app.vision.facestage import FaceStage

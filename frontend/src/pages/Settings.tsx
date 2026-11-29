@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
-import { api, type FaceSettings } from '@/api/client'
+import { api, type AppearanceSettings, type FaceSettings } from '@/api/client'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader } from '@/components/ui'
 import { fmtDate } from '@/lib/utils'
 
@@ -73,6 +73,7 @@ export default function Settings() {
         </div>
       )}
       <FaceCard />
+      <AppearanceCard />
       <Card className="mt-4 max-w-3xl p-4 text-sm text-zinc-500">Saqlash muddati va aniqlash chegaralari: T2.12 da qo'shiladi.</Card>
     </>
   )
@@ -262,7 +263,9 @@ function ChatRow({ chat }: { chat: Chat }) {
   )
 }
 
-const FACE_FIELDS: [keyof FaceSettings, string, string, number][] = [
+type Field<T> = [keyof T & string, string, string, number]
+
+const FACE_FIELDS: Field<FaceSettings>[] = [
   ['threshold', 'Umumiy chegara', "Shundan yuqori o'xshashlik = shu shaxs (SFace kosinus)", 0.01],
   ['margin', 'Farq', "Ikkinchi eng o'xshash shaxsdan kamida shuncha yuqori bo'lsin", 0.01],
   ['unknown_gap', "Notanish oralig'i", "Chegaradan shuncha past bo'lsa yangi mehmon ochiladi; oraliqda kutiladi", 0.01],
@@ -271,30 +274,54 @@ const FACE_FIELDS: [keyof FaceSettings, string, string, number][] = [
   ['samples_to_decide', 'Qaror uchun yuzlar', 'Bir trekda nechta sifatli yuz to\'plangach qaror qilinadi', 1],
 ]
 
+const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
+  ['threshold', 'Chegara', 'Kiyim bali (0..1) shundan yuqori bo\'lsa o\'sha odam', 0.01],
+  ['margin', 'Farq', 'Ikkinchi nomzoddan kamida shuncha yuqori bo\'lsin', 0.01],
+  ['reid_weight', 'Re-ID ulushi', "Balda re-ID vektorining ulushi, qolgani kiyim rangi", 0.05],
+  ['color_veto', 'Rang farqi', "Rang o'xshashligi shundan past bo'lsa boshqa kiyim deb rad etiladi", 0.05],
+  ['min_quality', 'Minimal sifat', "To'silgan, kichik yoki chetdagi odam namunasi olinmaydi", 0.05],
+  ['samples_to_decide', 'Qaror uchun namunalar', 'Trekda nechta namuna to\'plangach solishtiriladi', 1],
+]
+
 function FaceCard() {
+  return (
+    <ThresholdCard<FaceSettings> title="Yuz bo'yicha tanish" path="face" fields={FACE_FIELDS}
+      note="Chegaralar o'z videomizda sozlanadi (3-bosqich). Shaxsga xos chegara xodim sahifasida." />
+  )
+}
+
+function AppearanceCard() {
+  return (
+    <ThresholdCard<AppearanceSettings> title="Kiyim bo'yicha tanish" path="appearance" fields={APPEARANCE_FIELDS}
+      note="Kassa kameralari ishtirok etganda faqat ustki kiyim solishtiriladi. Yuz bo'yicha qaror har doim ustun." />
+  )
+}
+
+function ThresholdCard<T extends object>({ title, path, fields, note }: { title: string; path: string; fields: Field<T>[]; note: string }) {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['settings', 'face'], queryFn: () => api<FaceSettings>('/api/settings/face') })
-  const [f, setF] = useState<FaceSettings | null>(null)
+  const key = ['settings', path]
+  const q = useQuery({ queryKey: key, queryFn: () => api<T>(`/api/settings/${path}`) })
+  const [f, setF] = useState<T | null>(null)
   const cur = f ?? q.data
   const save = useMutation({
-    mutationFn: () => api<FaceSettings>('/api/settings/face', { method: 'PUT', json: cur }),
-    onSuccess: (d) => { qc.setQueryData(['settings', 'face'], d); setF(null) },
+    mutationFn: () => api<T>(`/api/settings/${path}`, { method: 'PUT', json: cur }),
+    onSuccess: (d) => { qc.setQueryData(key, d); setF(null) },
   })
   if (q.isPending) return <Card className="mt-4 max-w-3xl p-5"><Loading /></Card>
   if (q.isError || !cur) return <Card className="mt-4 max-w-3xl p-5"><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   return (
     <Card className="mt-4 max-w-3xl space-y-4 p-5">
-      <h2 className="font-semibold">Yuz bo'yicha tanish</h2>
+      <h2 className="font-semibold">{title}</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        {FACE_FIELDS.map(([k, label, hint, step]) => (
+        {fields.map(([k, label, hint, step]) => (
           <label key={k} className="block">
             <Label>{label}</Label>
-            <Input type="number" step={step} value={cur[k]} onChange={(e) => setF({ ...cur, [k]: Number(e.target.value) })} />
+            <Input type="number" step={step} value={String(cur[k as keyof T])} onChange={(e) => setF({ ...cur, [k]: Number(e.target.value) })} />
             <span className="text-xs text-zinc-500">{hint}</span>
           </label>
         ))}
       </div>
-      <p className="text-xs text-zinc-500">Chegaralar o'z videomizda sozlanadi (3-bosqich). Shaxsga xos chegara xodim sahifasida.</p>
+      <p className="text-xs text-zinc-500">{note}</p>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
       <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!f}><Save className="size-4" /> Saqlash</Button>
     </Card>

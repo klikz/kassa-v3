@@ -46,12 +46,24 @@ Holat:
 - [ ] Tahlil kadri o'lchami: 1920 kenglikda umumiy kamerada yuz ~30 px (chegaradan past). Umumiy kamera uchun 2560–3840 kenglik yoki yuzni asl o'lchamdagi kadrdan olish 3-bosqichda o'lchanadi.
 - [ ] Chegara (hozir 0.40) o'z videomizda sozlanadi (T3).
 
-## [ ] T2.4 Kiyim bo'yicha tanish
+## [~] T2.4 Kiyim bo'yicha tanish
 - Re-ID vektori (OSNet va OpenVINO re-ID solishtirishga tayyor interfeys), ustki va pastki kiyim rangi, namuna rasmlar.
 - Faqat ishonchli bog'lanishda yangi namuna qo'shish.
 - Kassa kameralari bilan solishtirishda faqat ustki kiyim.
 
 **Natija:** umumiy kamerada ochilgan sessiya kassa kamerasida kiyim bo'yicha topiladi.
+
+Holat:
+- [x] Model `ReidModel` interfeysi ortida (`app/vision/reid.py`). Boshlang'ich: OpenCV Zoo Youtu ReID (Apache-2.0, 768 o'lcham, TensorRT FP16, 16 kesma ~9 ms). OSNet tayyor ONNX va ruxsat beruvchi litsenziyali vaznda topilmadi, OpenVINO re-ID faqat IR formatida; solishtirish va o'z ma'lumotimizda o'qitish 5-bosqichda.
+- [x] Har namunada ikkita vektor (butun tana va boshdan songacha ustki qism), ustki va pastki kiyim rang histogrammasi (tus x to'yinganlik + oq/kulrang/qora), rakurs (old / orqa / yon, yelkalar tartibidan), butun tana ko'rinadimi (o'tirgan odamda yo'q), namuna rasm.
+- [x] Vektor markazlash: model piyodalarda o'qitilgan, bizning xonada hamma vektor o'xshash. Joyning o'zidan yig'ilgan o'rtacha vektor ayiriladi (Redis'da saqlanadi). Sinov: bir odam umumiy/kassir kamerasida 0.51 → 0.55, fon kesmasi 0.74 → 0.34.
+- [x] `app/logic/appearance.py`: profil (12 tagacha namuna, takror olinmaydi, rakurs xilma-xilligi saqlanadi), ball = re-ID ulushi + rang, rang aniq boshqa bo'lsa rad etiladi; kassa kamerasi ishtirok etsa faqat ustki kiyim; eng yaxshi nomzod chegara va ikkinchisidan farq bilan.
+- [x] Namuna faqat ishonchli holatda: bir trek ichida, boshqa odam bilan 25% dan ko'p qoplanmagan, kichik emas.
+- [x] `vision` ga ulandi (`app/vision/appearancestage.py`): trek profillari boshqa kameralardagi faol va yaqinda (10 daqiqa) tugagan treklar bilan solishtiriladi; bir kamerada bir vaqtdagi treklar nomzod emas. Nomzod yuz bo'yicha tanilgan bo'lsa, trekka o'sha shaxs `KIYIM` usuli bilan biriktiriladi; yuz qarori har doim ustun. Trekda kiyim ranglari Redis va `tracks.summary` da.
+- [x] Sozlamalar: `/settings` da kiyim chegaralari (30 s ichida kuchga kiradi).
+- [x] Sinov (kechagi suratlardan video, bitta xodim): umumiy kamera treki kassir kamerasi treki bilan 0.92 ball bilan bog'landi (keyingi nomzod 0.69–0.74). Mijoz kamerasida o'sha odam orqadan ko'rinadi, ball 0.54–0.59 (chegara 0.62).
+- [ ] Kunduzgi yozuvda bir nechta odam (o'xshash kiyim) bilan sinov, chegarani sozlash (T3).
+- [ ] Sessiyaga bog'lash va namunalarni `appearance_samples` ga yozish T2.5 da (jadval sessiyaga bog'langan).
 
 ## [ ] T2.5 Sessiya menejeri
 - Kirish/chiqish umumiy kamerada eshik zonasidan o'tish yo'nalishi bo'yicha.

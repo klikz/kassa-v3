@@ -1,4 +1,4 @@
-"""Sozlamalar (admin): Telegram bot va chatlar."""
+"""Sozlamalar (admin): Telegram bot va chatlar, yuz va kiyim bo'yicha tanish chegaralari."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.logic.appearance import SETTINGS_KEY as APPEARANCE_KEY
+from app.logic.appearance import AppearanceSettings
 from app.logic.faces import SETTINGS_KEY as FACE_KEY
 from app.logic.faces import FaceSettings
 from app.notify.telegram import (
@@ -261,4 +263,20 @@ def put_face(body: FaceSettings, p: AdminUser, db: Db) -> FaceSettings:
     audit(db, p.user, "settings_face", "settings", FACE_KEY, body.model_dump())
     db.commit()
     bump_version(get_redis())
+    return body
+
+
+# --- Kiyim bo'yicha tanish ----------------------------------------------------
+
+
+@router.get("/appearance", response_model=AppearanceSettings)
+def get_appearance(_: AdminUser, db: Db) -> AppearanceSettings:
+    return get_setting(db, APPEARANCE_KEY, AppearanceSettings)
+
+
+@router.put("/appearance", response_model=AppearanceSettings)
+def put_appearance(body: AppearanceSettings, p: AdminUser, db: Db) -> AppearanceSettings:
+    put_setting(db, APPEARANCE_KEY, body)
+    audit(db, p.user, "settings_appearance", "settings", APPEARANCE_KEY, body.model_dump())
+    db.commit()
     return body

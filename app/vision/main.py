@@ -1,4 +1,4 @@
-"""`vision` jarayoni: kameralar -> odam detektori -> tana nuqtalari -> ByteTrack.
+"""`vision` jarayoni: kameralar -> odam detektori -> tana nuqtalari -> ByteTrack -> yuz, kiyim.
 
 Har siklda barcha kameralarning eng yangi kadrlari olinadi (tahlil sekinlashsa eski kadrlar
 to'planmaydi, tashlab ketilgani hisoblanadi), poza barcha kameralarning odamlari uchun bitta
@@ -78,6 +78,8 @@ def track_payload(t: Track, kps: np.ndarray | None) -> dict[str, Any]:
     }
     if person := t.data.get("person"):
         d["person"] = person
+    if app := t.data.get("app"):
+        d["app"] = app
     if kps is not None:
         d["kps"] = [[round(float(x), 1), round(float(y), 1), round(float(s), 2)] for x, y, s in kps]
     return d
@@ -130,6 +132,8 @@ class TrackStore:
                 row.ended_at = datetime.fromtimestamp(t.last_ts, UTC)
                 row.summary = {
                     "person": t.data.get("person"),
+                    "app": t.data.get("app"),
+                    "app_link": t.data.get("app_link"),
                     "hits": t.hits,
                     "duration_s": round(t.last_ts - t.first_ts, 2),
                     "last_box": [round(float(v), 1) for v in t.box],
@@ -148,14 +152,16 @@ class Pipeline:
         redis: Any | None = None,
         store: TrackStore | None = None,
         faces: Any | None = None,  # FaceStage
+        appearance: Any | None = None,  # AppearanceStage
     ) -> None:
         self.faces = faces
+        self.appearance = appearance
         self.detector = detector
         self.pose = pose
         self.workers = workers
         self.redis = redis
         self.store = store
-        self.timing = {"det": 0.0, "pose": 0.0, "face": 0.0, "cycles": 0}
+        self.timing = {"det": 0.0, "pose": 0.0, "face": 0.0, "app": 0.0, "cycles": 0}
 
     def collect(self) -> list[tuple[CameraWorker, Frame]]:
         batch = []
@@ -181,6 +187,7 @@ class Pipeline:
         self.timing["cycles"] += 1
         now = time.time()
         pipe = self.redis.pipeline(transaction=False) if self.redis else None
+        results = []
         for (w, f), d, k in zip(batch, dets, kps, strict=True):
             tracks = w.tracker.update(d, f.ts)
             if self.faces is not None:
@@ -189,6 +196,18 @@ class Pipeline:
                 self.timing["face"] += time.perf_counter() - tf
                 for t in w.tracker.ended:
                     self.faces.forget(w.camera_id, t.id)
+            results.append((w, f, d, k, tracks))
+        if self.appearance is not None:
+            ta = time.perf_counter()
+            self.appearance.process(
+                [(w.camera_id, f.image, tracks, k, d) for w, f, d, k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
+            for w, f, *_ in results:
+                for t in w.tracker.ended:
+                    self.appearance.ended(w.camera_id, t.id, f.ts)
+            self.timing["app"] += time.perf_counter() - ta
+        for w, f, _d, k, tracks in results:
             w.stats.tick(now)
             w.stats.lag_ms = (now - f.ts) * 1000
             w.stats.persons = len(tracks)
@@ -264,12 +283,24 @@ class Pipeline:
         return {
             "face_ms": round(self.timing["face"] / c * 1000, 1),
             "faces": self.faces.stats if self.faces is not None else None,
+            "app_ms": round(self.timing["app"] / c * 1000, 1),
+            "appearance": self.appearance.stats if self.appearance is not None else None,
             "det_ms": round(self.timing["det"] / c * 1000, 1),
             "pose_ms": round(self.timing["pose"] / c * 1000, 1),
             "cameras": {
                 w.camera_id: {**self.status(w), "track_ids": len(w.stats.ids)} for w in self.workers
             },
         }
+
+
+def _db_roles() -> dict[str, str]:
+    from sqlalchemy import select
+
+    from app.storage.db import SessionLocal
+    from app.storage.models import Camera
+
+    with SessionLocal() as db:
+        return {c.id: c.role.value for c in db.scalars(select(Camera))}
 
 
 def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
@@ -296,6 +327,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-db", action="store_true", help="treklarni bazaga yozmaslik")
     ap.add_argument("--no-pose", action="store_true")
     ap.add_argument("--no-face", action="store_true")
+    ap.add_argument("--no-reid", action="store_true", help="kiyim bosqichisiz")
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
     args = ap.parse_args()
@@ -328,7 +360,19 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         from app.vision.facestage import FaceStage
 
         faces = FaceStage(FaceEngine(), None if args.no_db else SessionLocal, redis)
-    pipe = Pipeline(detector, pose, workers, redis, store, faces)
+    appearance = None
+    if not args.no_reid:
+        from app.vision.appearancestage import AppearanceStage
+        from app.vision.reid import AppearanceExtractor, YoutuReid
+
+        roles = {} if args.no_db else _db_roles()
+        extractor = AppearanceExtractor(YoutuReid(use_trt=not args.no_trt))
+        from app.storage.db import SessionLocal as _SL
+
+        appearance = AppearanceStage(
+            extractor, roles, redis=redis, session_factory=None if args.no_db else _SL
+        )
+    pipe = Pipeline(detector, pose, workers, redis, store, faces, appearance)
 
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

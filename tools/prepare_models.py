@@ -1,6 +1,7 @@
 """Model vaznlarini yuklab olish va tayyorlash: `uv run python -m tools.prepare_models`.
 
-Hammasi ruxsat beruvchi litsenziyali (Apache-2.0). Yuklangan fayllar sha256 bilan tekshiriladi.
+Hammasi ruxsat beruvchi litsenziyali (Apache-2.0; re-ID: OpenCV Zoo, Tencent Youtu).
+Yuklangan fayllar sha256 bilan tekshiriladi.
 YOLOX eksporti NMS bilan keladi; TensorRT undagi TopK ni qura olmaydi (K > 3840), shuning uchun
 graf NMS dan oldin kesiladi: chiqish `boxes` (1, 8400, 4) va `scores` (1, 8400) - odam sinfi.
 NMS `app/vision/models.py` da bajariladi.
@@ -40,6 +41,11 @@ SOURCES = {
     "face_sface_2021dec.onnx": (
         f"{ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
         "0ba9fbfa01b5270c",
+        None,
+    ),
+    "reid_youtu_2021nov.onnx": (
+        f"{ZOO}/person_reid_youtureid/person_reid_youtu_2021nov.onnx",
+        "0579683334d4b944",
         None,
     ),
 }
