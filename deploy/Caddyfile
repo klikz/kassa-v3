@@ -1,0 +1,12 @@
+# Kassa nazorati: lokal tarmoqda HTTPS (T7.4). Caddy o'z ichki sertifikat markazini ishlatadi
+# (`tls internal`): birinchi kirishda brauzer ogohlantiradi; ildiz sertifikatini
+# (/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt) kompyuterlarga o'rnating.
+# Manzilni server IP si yoki nomiga almashtiring.
+https://192.168.0.27 {
+	tls internal
+	encode gzip
+	reverse_proxy 127.0.0.1:8800 {
+		# MJPEG oqimi buferlanmasin
+		flush_interval -1
+	}
+}

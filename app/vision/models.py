@@ -99,35 +99,61 @@ def nms(boxes: np.ndarray, scores: np.ndarray, thr: float, iou: float) -> np.nda
 
 
 class YoloxDetector:
-    """YOLOX: kirish BGR 0..255, chap-yuqoriga joylashgan letterbox; chiqish boxes + scores."""
+    """YOLOX: kirish BGR 0..255, chap-yuqoriga joylashgan letterbox; chiqish boxes + scores.
+
+    Paket dinamik (`det_yolox_x_humanart_dyn.onnx`): barcha kameralarning kadrlari bitta
+    chaqiriqda (TensorRT profili 1..`max_batch`). Eski (paket 1) fayl ham ishlaydi.
+    """
 
     def __init__(
         self,
-        path: Path = MODELS_DIR / "det_yolox_x_humanart.onnx",
+        path: Path | None = None,
         score_thr: float = 0.35,
         nms_iou: float = 0.6,
         use_trt: bool = True,
+        max_batch: int = 8,
     ):
+        if path is None:
+            dyn = MODELS_DIR / "det_yolox_x_humanart_dyn.onnx"
+            path = dyn if dyn.is_file() else MODELS_DIR / "det_yolox_x_humanart.onnx"
         self.nms_iou = nms_iou
         self.name = path.stem
-        self.sess = _session(path, use_trt=use_trt)
+        import onnx
+
+        dim0 = onnx.load(str(path), load_external_data=False).graph.input[0].type.tensor_type
+        self.dynamic = not dim0.shape.dim[0].dim_value
+        self.max_batch = max_batch if self.dynamic else 1
+        profile = None
+        if self.dynamic:
+            sh = lambda b: f"{b}x3x640x640"  # noqa: E731
+            profile = {"input": (sh(1), sh(3), sh(max_batch))}
+        self.sess = _session(path, use_trt=use_trt, profile=profile)
         inp = self.sess.get_inputs()[0]
         self.input = inp.name
         self.size = int(inp.shape[2])
         self.score_thr = score_thr
+        from concurrent.futures import ThreadPoolExecutor
+
+        self.pool = ThreadPoolExecutor(4, thread_name_prefix="letterbox")
 
     def __call__(self, images: list[np.ndarray]) -> list[np.ndarray]:
-        out = []
-        for img in images:  # eksport paket o'lchami 1 ga qotirilgan
-            x, lb = letterbox(img, self.size)
-            blob = np.ascontiguousarray(x.transpose(2, 0, 1)[None], dtype=np.float32)
+        out: list[np.ndarray] = []
+        for k in range(0, len(images), self.max_batch):
+            part = images[k : k + self.max_batch]
+            # letterbox (OpenCV GIL'ni bo'shatadi) kameralar bo'yicha parallel
+            res = list(self.pool.map(lambda im: letterbox(im, self.size), part))
+            lbs = [lb for _, lb in res]
+            blob = np.empty((len(part), 3, self.size, self.size), np.float32)
+            for i, (x, _) in enumerate(res):
+                blob[i] = x.transpose(2, 0, 1)
             boxes, scores = self.sess.run(None, {self.input: blob})
-            d = nms(boxes[0], scores[0], self.score_thr, self.nms_iou)
-            d[:, :4] /= lb.scale
-            h, w = img.shape[:2]
-            d[:, [0, 2]] = d[:, [0, 2]].clip(0, w - 1)
-            d[:, [1, 3]] = d[:, [1, 3]].clip(0, h - 1)
-            out.append(d)
+            for i, (img, lb) in enumerate(zip(part, lbs, strict=True)):
+                d = nms(boxes[i], scores[i], self.score_thr, self.nms_iou)
+                d[:, :4] /= lb.scale
+                h, w = img.shape[:2]
+                d[:, [0, 2]] = d[:, [0, 2]].clip(0, w - 1)
+                d[:, [1, 3]] = d[:, [1, 3]].clip(0, h - 1)
+                out.append(d)
         return out
 
 
@@ -177,12 +203,10 @@ class RTMPose:
     def __call__(self, images: list[np.ndarray], boxes: list[np.ndarray]) -> list[np.ndarray]:
         crops, metas, owner = [], [], []
         for i, (img, bxs) in enumerate(zip(images, boxes, strict=True)):
-            rgb = None
             for b in bxs:
                 c, s = box_to_center_scale(b, self.wh[0] / self.wh[1])
-                if rgb is None:
-                    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                crops.append(crop_affine(rgb, c, s, self.wh))
+                # avval kesib, keyin faqat kesmani RGB ga (butun kadrni emas)
+                crops.append(cv2.cvtColor(crop_affine(img, c, s, self.wh), cv2.COLOR_BGR2RGB))
                 metas.append((c, s))
                 owner.append(i)
         res = [np.zeros((0, 17, 3), np.float32) for _ in images]

@@ -96,6 +96,38 @@ def cut_yolox(src: Path, dst: Path) -> None:
     print(f"tayyor: {dst.name}")
 
 
+def dynamic_batch(src: Path, dst: Path) -> None:
+    """Kesilgan YOLOX grafida paket o'lchamini dinamik qilish: Reshape shakllaridagi qotirilgan
+    1 (paket) -> 0 (kirishdan olish). Bir nechta kamera kadri bitta chaqiriqda (T7.6)."""
+    import onnx
+    from onnx import numpy_helper
+
+    model = onnx.load(str(src))
+    g = model.graph
+    inits = {i.name: i for i in g.initializer}
+    consts = {n.output[0]: n for n in g.node if n.op_type == "Constant"}
+    for n in g.node:
+        if n.op_type != "Reshape":
+            continue
+        name = n.input[1]
+        if name in inits:
+            a = numpy_helper.to_array(inits[name]).copy()
+            if a.size and a[0] == 1:
+                a[0] = 0
+                inits[name].CopyFrom(numpy_helper.from_array(a, name))
+        elif name in consts:
+            a = numpy_helper.to_array(consts[name].attribute[0].t).copy()
+            if a.size and a[0] == 1:
+                a[0] = 0
+                consts[name].attribute[0].t.CopyFrom(numpy_helper.from_array(a))
+    for t in (g.input[0], *g.output):
+        t.type.tensor_type.shape.dim[0].dim_param = "N"
+    del g.value_info[:]
+    onnx.checker.check_model(model)
+    onnx.save(model, str(dst))
+    print(f"tayyor: {dst.name}")
+
+
 def main() -> None:
     MODELS.mkdir(exist_ok=True)
     for name in SOURCES:
@@ -104,6 +136,9 @@ def main() -> None:
     det = MODELS / "det_yolox_x_humanart.onnx"
     if not det.is_file():
         cut_yolox(MODELS / "det_yolox_x_humanart_e2e.onnx", det)
+    dyn = MODELS / "det_yolox_x_humanart_dyn.onnx"
+    if not dyn.is_file():
+        dynamic_batch(det, dyn)
     print("modellar tayyor:", ", ".join(sorted(p.name for p in MODELS.glob("*.onnx"))))
 
 

@@ -1,0 +1,17 @@
+[Unit]
+Description=Kassa nazorati: tahlil (detektor, poza, yuz, kiyim, sessiyalar, stol hodisalari)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=@DIR@/.env
+ExecStart=@DIR@/.venv/bin/python -m app.vision.main
+Restart=always
+RestartSec=5
+# TensorRT engine birinchi marta ~2 daqiqa quriladi
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

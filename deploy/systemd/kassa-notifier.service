@@ -1,0 +1,15 @@
+[Unit]
+Description=Kassa nazorati: Telegram xabarlari
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=@DIR@/.env
+ExecStart=@DIR@/.venv/bin/python -m app.notify.telegram
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

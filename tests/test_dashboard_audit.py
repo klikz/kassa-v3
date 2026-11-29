@@ -111,3 +111,48 @@ def test_retention_purges_old_samples_tracks_and_guest_faces(client, tmp_path):
         assert not img.exists()
         assert db.query(FaceEmbedding).one().person_id == st.id  # xodim yuzi qoladi
         assert db.query(PersonSession).count() == 1
+
+
+def test_sysmon_warnings():
+    from app.logic.sysmon import warnings
+
+    w = warnings({"free_gb": 50, "free_ratio": 0.05}, [{"temp_c": 90}], True,
+                 {"cam-a": {"recording": False, "record_error": "uzildi"},
+                  "cam-b": {"recording": True}})  # fmt: skip
+    assert len(w) == 4 and any("admin123" in x for x in w) and any("cam-a" in x for x in w)
+    assert warnings({"free_ratio": 0.5}, [{"temp_c": 50}], False, {}) == []
+
+
+@requires_db
+def test_dashboard_system_block_and_disk_alert(client: Client, monkeypatch):
+    import app.logic.sysmon as sysmon
+    from app.notify import telegram
+    from app.notify.telegram import SETTINGS_KEY, TelegramSettings
+    from app.storage.models import TelegramChat, TelegramChatStatus, TelegramMessage
+    from app.storage.settings import put_setting
+
+    client.login("admin", "admin123")
+    d = client.get("/api/dashboard").json()
+    assert d["system"]["disk"]["total_gb"] > 0
+    assert any("admin123" in w for w in d["system"]["warnings"])  # testda standart parol
+
+    monkeypatch.setattr(sysmon, "disk_stats", lambda p: {"total_gb": 100, "free_gb": 3,
+                                                        "free_ratio": 0.03})  # fmt: skip
+    with SessionLocal() as db:
+        put_setting(db, SETTINGS_KEY, TelegramSettings(enabled=True, silent_mode=False,
+                                                       bot_token="x"))  # fmt: skip
+        db.add(
+            TelegramChat(
+                chat_id=-3,
+                title="N",
+                kind="group",
+                member_status="member",
+                status=TelegramChatStatus.approved,
+                event_types=[],
+            )
+        )
+        db.commit()
+        assert telegram.check_disk(db) == 1
+        db.commit()
+        assert telegram.check_disk(db) == 0  # kuniga bir marta
+        assert "Diskda joy kam" in db.query(TelegramMessage).one().text

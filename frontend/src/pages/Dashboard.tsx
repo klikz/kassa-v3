@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api, cameraRoleLabel, eventStatusLabel, eventTypeLabel, type CameraRole, type EventStatus, type EventType } from '@/api/client'
 import { fmtDate } from '@/lib/utils'
-import { Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
+import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
 
 interface Dash {
   now: string
@@ -14,6 +14,11 @@ interface Dash {
   sessions_by_hour: number[]
   cameras: { id: string; name: string; role: CameraRole; enabled: boolean; analysing: boolean; fps: number | null; persons: number | null; problems: EventType[] }[]
   recent_events: { id: number; type: EventType; at: string; camera_id: string | null; session_id: number | null; status: EventStatus }[]
+  system: {
+    gpu: { temp_c: number | null; util_pct: number | null; mem_used_mb: number | null; mem_total_mb: number | null; power_w: number | null; name: string }[]
+    disk: { total_gb: number; free_gb: number; free_ratio: number }
+    warnings: string[]
+  }
 }
 
 function Stat({ label, value, to, tone }: { label: string; value: number; to: string; tone?: 'amber' }) {
@@ -60,6 +65,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader title="Boshqaruv paneli" description={`Bugun, ${new Date(d.now).toLocaleDateString('uz-UZ')}`} />
+      {d.system.warnings.map((w) => <Alert key={w} tone="red">{w}</Alert>)}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Hozir xonada" value={d.open_sessions} to="/sessions?status=open" />
         <Stat label="Bugungi sessiyalar" value={d.sessions_today} to="/sessions" />
@@ -83,6 +89,16 @@ export default function Dashboard() {
                 </span>
               </li>
             ))}
+          </ul>
+          <h2 className="mt-4 mb-2 text-sm font-semibold">Server</h2>
+          <ul className="space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+            {d.system.gpu.map((g) => (
+              <li key={g.name}>
+                {g.name}: {g.temp_c?.toFixed(0)}°C, yuklama {g.util_pct?.toFixed(0)}%, xotira {((g.mem_used_mb ?? 0) / 1024).toFixed(1)}/{((g.mem_total_mb ?? 0) / 1024).toFixed(0)} GB, {g.power_w?.toFixed(0)} W
+              </li>
+            ))}
+            {d.system.gpu.length === 0 && <li>GPU ma'lumoti yo'q (tahlil jarayoni ishlamayapti)</li>}
+            <li>Disk: {d.system.disk.free_gb} GB bo'sh / {d.system.disk.total_gb} GB ({Math.round(d.system.disk.free_ratio * 100)}%)</li>
           </ul>
         </Card>
       </div>

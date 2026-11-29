@@ -17,6 +17,7 @@ Ishga tushirish:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import signal
 import threading
@@ -332,6 +333,11 @@ class Pipeline:
             self.step(batch)
             if time.monotonic() - last_log > 10:
                 last_log = time.monotonic()
+                if self.redis is not None:
+                    from app.logic.sysmon import GPU_KEY, gpu_stats
+
+                    with contextlib.suppress(Exception):
+                        self.redis.set(GPU_KEY, json.dumps(gpu_stats()), ex=60)
                 logger.info(
                     "vision: {}",
                     ", ".join(f"{w.camera_id} {w.stats.fps:.1f} kadr/s" for w in self.workers),

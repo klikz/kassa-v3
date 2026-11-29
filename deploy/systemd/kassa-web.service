@@ -1,0 +1,15 @@
+[Unit]
+Description=Kassa nazorati: web panel
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=@DIR@/.env
+ExecStart=@DIR@/.venv/bin/uvicorn app.web.main:app --host @WEB_HOST@ --port 8800 --proxy-headers
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

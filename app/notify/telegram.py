@@ -329,6 +329,32 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
     return stats
 
 
+DISK_KEY = "disk_alert"
+
+
+def check_disk(db: Session, min_ratio: float = 0.10) -> int:
+    """Diskda joy kam bo'lsa kuniga bir marta xabar (T7.3)."""
+    from datetime import date
+
+    from pydantic import BaseModel
+
+    from app.config import get_settings
+    from app.logic.sysmon import disk_stats
+
+    class _St(BaseModel):
+        day: str = ""
+
+    d = disk_stats(get_settings().data_dir)
+    st = get_setting(db, DISK_KEY, _St)
+    today = date.today().isoformat()
+    if d["free_ratio"] >= min_ratio or st.day == today:
+        return 0
+    enqueue(db, f"💾 <b>Diskda joy kam</b>\n{d['free_gb']} GB bo'sh ({d['free_ratio']:.0%}). "
+                "Eski yozuvlar avtomatik o'chiriladi, lekin diskni tekshiring.")  # fmt: skip
+    put_setting(db, DISK_KEY, _St(day=today))
+    return 1
+
+
 def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     from app.log import setup_logging
     from app.storage.db import SessionLocal
@@ -346,7 +372,7 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
 
                     last_check = time.time()
                     with SessionLocal() as db:
-                        if check_drops(db):
+                        if check_drops(db) + check_disk(db):
                             db.commit()
                 with SessionLocal() as db:
                     st = process_queue(db, client)

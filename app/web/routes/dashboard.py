@@ -62,6 +62,19 @@ def dashboard(_: CurrentUser, db: Db) -> dict[str, Any]:
             "fps": st.get("fps") if st else None, "persons": st.get("persons") if st else None,
             "problems": (json.loads(hl).get("active", []) if hl else []),
         })  # fmt: skip
+    from app.config import get_settings
+    from app.logic.sysmon import GPU_KEY, disk_stats, warnings
+    from app.storage.models import User
+    from app.web.security import verify_password
+
+    gpus = json.loads(r.get(GPU_KEY) or "[]")
+    disk = disk_stats(get_settings().data_dir)
+    admin = db.scalar(select(User).where(User.username == "admin", User.is_active.is_(True)))
+    default_admin = bool(admin and verify_password(admin.password_hash, "admin123"))
+    recorders = {c["id"]: json.loads(r.get(f"kassa:cam_status:{c['id']}") or "{}") for c in cams}
+    recorders = {k: v for k, v in recorders.items() if "recording" in v}
+    system = {"gpu": gpus, "disk": disk,
+              "warnings": warnings(disk, gpus, default_admin, recorders)}  # fmt: skip
     recent = db.scalars(
         select(Event)
         .where(Event.type.not_in([EventType.session_open, EventType.session_close]))
@@ -73,7 +86,7 @@ def dashboard(_: CurrentUser, db: Db) -> dict[str, Any]:
         "sessions_today": sessions_today, "open_sessions": open_now,
         "ambiguous_today": ambiguous, "unreviewed_events": unreviewed,
         "events_today": {k.value: v for k, v in by_type.items()},
-        "sessions_by_hour": hours, "cameras": cams,
+        "sessions_by_hour": hours, "cameras": cams, "system": system,
         "recent_events": [{"id": e.id, "type": e.type.value, "at": e.at.isoformat(),
                            "camera_id": e.camera_id, "session_id": e.session_id,
                            "status": e.status.value} for e in recent],
