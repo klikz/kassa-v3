@@ -1,0 +1,164 @@
+"""Sahnalashtirilgan yozuvlar (T3.6): ssenariyni boshlash/tugatish, kliplarni kesish."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from app.config import get_settings
+from app.logic.scenarios import BY_ID, SCENARIOS
+from app.storage.audit import audit
+from app.storage.models import Camera, StagedTake
+from app.web.deps import AdminUser, CurrentUser, Db
+
+router = APIRouter(prefix="/api/staged", tags=["staged"])
+PAD_S = 1.0  # klip boshi va oxiriga zaxira
+
+
+class ScenarioOut(BaseModel):
+    id: str
+    name: str
+    group: str
+    label: str
+    hint: str
+    target: int
+    done: int
+
+
+class TakeOut(BaseModel):
+    id: int
+    scenario: str
+    started_at: datetime
+    ended_at: datetime | None
+    duration_s: float | None
+    note: str
+    valid: bool
+    clips: dict[str, str] | None
+
+
+def _take_out(t: StagedTake) -> TakeOut:
+    dur = (t.ended_at - t.started_at).total_seconds() if t.ended_at else None
+    clips = {cam: Path(p).name for cam, p in (t.clips or {}).items()}
+    return TakeOut(id=t.id, scenario=t.scenario, started_at=t.started_at, ended_at=t.ended_at,
+                   duration_s=dur, note=t.note, valid=t.valid, clips=clips or None)  # fmt: skip
+
+
+@router.get("/scenarios", response_model=list[ScenarioOut])
+def scenarios(_: CurrentUser, db: Db) -> list[ScenarioOut]:
+    counts = dict(db.execute(
+        select(StagedTake.scenario, func.count()).where(
+            StagedTake.valid.is_(True), StagedTake.ended_at.is_not(None))
+        .group_by(StagedTake.scenario)).all())  # fmt: skip
+    return [ScenarioOut(**s.__dict__, done=counts.get(s.id, 0)) for s in SCENARIOS]
+
+
+@router.get("/takes", response_model=list[TakeOut])
+def takes(_: CurrentUser, db: Db, scenario: str = "", limit: int = 50) -> list[TakeOut]:
+    q = select(StagedTake).order_by(StagedTake.id.desc()).limit(min(limit, 500))
+    if scenario:
+        q = q.where(StagedTake.scenario == scenario)
+    return [_take_out(t) for t in db.scalars(q)]
+
+
+class StartIn(BaseModel):
+    scenario: str
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/start", response_model=TakeOut, status_code=201)
+def start(body: StartIn, p: AdminUser, db: Db) -> TakeOut:
+    if body.scenario not in BY_ID:
+        raise HTTPException(422, "Noma'lum ssenariy")
+    running = db.scalar(select(StagedTake).where(StagedTake.ended_at.is_(None)))
+    if running is not None:
+        raise HTTPException(409, f"Avvalgi yozuv tugatilmagan (#{running.id})")
+    t = StagedTake(scenario=body.scenario, started_at=datetime.now(UTC), note=body.note,
+                   by_user_id=p.user.id)  # fmt: skip
+    db.add(t)
+    db.flush()
+    audit(db, p.user, "staged_start", "staged_take", t.id, {"scenario": body.scenario})
+    db.commit()
+    return _take_out(t)
+
+
+def _get(db: Db, tid: int) -> StagedTake:
+    t = db.get(StagedTake, tid)
+    if t is None:
+        raise HTTPException(404, "Yozuv topilmadi")
+    return t
+
+
+@router.post("/{tid}/stop", response_model=TakeOut)
+def stop(tid: int, p: AdminUser, db: Db) -> TakeOut:
+    t = _get(db, tid)
+    if t.ended_at is None:
+        t.ended_at = datetime.now(UTC)
+    audit(db, p.user, "staged_stop", "staged_take", tid,
+          {"duration_s": round((t.ended_at - t.started_at).total_seconds(), 1)})  # fmt: skip
+    db.commit()
+    return _take_out(t)
+
+
+class TakePatch(BaseModel):
+    valid: bool | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.patch("/{tid}", response_model=TakeOut)
+def patch(tid: int, body: TakePatch, p: AdminUser, db: Db) -> TakeOut:
+    """Xato olingan yozuvni yaroqsiz deb belgilash (o'chirilmaydi, sanoqqa kirmaydi)."""
+    t = _get(db, tid)
+    if body.valid is not None:
+        t.valid = body.valid
+    if body.note is not None:
+        t.note = body.note
+    audit(db, p.user, "staged_update", "staged_take", tid, body.model_dump(exclude_none=True))
+    db.commit()
+    return _take_out(t)
+
+
+def export_take(db, t: StagedTake) -> dict[str, str]:
+    """Har kamera yozuvidan klip kesadi: data/staged/<ssenariy>/<id>_<kamera>.mp4."""
+    from app.capture.recorder import cut_clip
+
+    if t.ended_at is None:
+        raise ValueError("Yozuv hali tugamagan")
+    s = get_settings()
+    start = (t.started_at - timedelta(seconds=PAD_S)).astimezone().replace(tzinfo=None)
+    end = (t.ended_at + timedelta(seconds=PAD_S)).astimezone().replace(tzinfo=None)
+    clips, errors = {}, {}
+    for cam in db.scalars(select(Camera).where(Camera.record.is_(True))):
+        out = s.data_dir / "staged" / t.scenario / f"{t.id}_{cam.id}.mp4"
+        try:
+            clips[cam.id] = str(cut_clip(s.data_dir / "recordings" / cam.id, start, end, out))
+        except Exception as e:  # noqa: BLE001
+            errors[cam.id] = str(e)[:200]
+    t.clips = clips or None
+    return errors
+
+
+@router.post("/{tid}/export")
+def export(tid: int, p: AdminUser, db: Db) -> dict:
+    t = _get(db, tid)
+    try:
+        errors = export_take(db, t)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    audit(db, p.user, "staged_export", "staged_take", tid, {"cameras": list(t.clips or {})})
+    db.commit()
+    return {"take": _take_out(t), "errors": errors}
+
+
+@router.get("/{tid}/clip/{camera_id}", response_class=FileResponse)
+def clip(tid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse:
+    t = _get(db, tid)
+    path = (t.clips or {}).get(camera_id)
+    root = (get_settings().data_dir / "staged").resolve()
+    if not path or root not in Path(path).resolve().parents or not Path(path).is_file():
+        raise HTTPException(404, "Klip yo'q")
+    return FileResponse(path, media_type="video/mp4")

@@ -28,6 +28,7 @@ from app.web.routes import (
     schedule,
     sessions,
     settings,
+    staged,
     users,
 )
 
@@ -58,6 +59,7 @@ def protected_router() -> APIRouter:
     r.include_router(live.router)
     r.include_router(sessions.router)
     r.include_router(dashboard.router)
+    r.include_router(staged.router)
     return r
 
 

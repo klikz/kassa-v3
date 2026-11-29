@@ -481,3 +481,18 @@ class TelegramChat(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class StagedTake(TimestampMixin, Base):
+    """Sahnalashtirilgan yozuv (T3.6): ssenariy, vaqt oralig'i va kesilgan kliplar."""
+
+    __tablename__ = "staged_takes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scenario: Mapped[str] = mapped_column(String(64), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str] = mapped_column(Text, default="")
+    by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    clips: Mapped[dict[str, str] | None] = mapped_column(JsonType)  # kamera -> mp4 yo'li
+    valid: Mapped[bool] = mapped_column(Boolean, default=True)  # xato olingan bo'lsa False

@@ -72,11 +72,17 @@ Holat:
 - [x] `tools/recordings_report.py`: kamera va kun bo'yicha soatlar, yozilgan vaqt, uzilishlar, hajm, yorug'lik (kunduz / kechqurun / IR), odamlar soni (`--people`), `--md` bilan markdown.
 - [ ] 1-2 hafta yig'ish va jadval (`docs/recordings/jadval.md`).
 
-## [ ] T3.6 Sahnalashtirilgan yozuvlar
+## [~] T3.6 Sahnalashtirilgan yozuvlar
 - Ssenariy ro'yxati va yozib olish vositasi `tools/` da.
 - Har sinfga 200+ namuna: pul berish (bir dona, dasta, buklangan), qo'l berib so'rashish, hujjat/telefon berish, yaqin turish, stoldan olish, stolga qo'yish; birga kirish, o'xshash kiyim.
 
 **Natija:** har yozuv ssenariy nomi va vaqti bilan belgilangan.
+
+Holat:
+- [x] Ssenariylar ro'yxati (`app/logic/scenarios.py`): pul berish (bir dona, dasta, buklangan), qo'l berish, hujjat, telefon, kontaktsiz yaqin turish, stoldan olish, stolga qo'yish, kassir tomonidan olish, birga kirish, o'xshash kiyim, qisqa chiqib qaytish; har biri o'qitish sinfiga bog'langan.
+- [x] `/staged` sahifasi: ssenariyni bosib boshlash va to'xtatish (vaqt `staged_takes` jadvalida), har ssenariy bo'yicha 200 tagacha progress, xato yozuvni yaroqsiz deb belgilash, kliplarni kesish va ko'rish (har kameradan, ±1 s zaxira).
+- [x] `tools/staged_export.py`: kliplarni ommaviy kesish va `data/staged/manifest.csv` (belgilash muhiti uchun).
+- [ ] Joyida yozib olish (har sinfga 200+).
 
 ## [ ] T3.7 Model solishtirish
 - `tools/benchmark`: odam detektori (RTMDet, D-FINE, RT-DETRv2, RF-DETR), poza (RTMPose, RTMO), barmoq (RTMW), re-ID (OSNet, OpenVINO), yuz.

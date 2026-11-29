@@ -35,24 +35,15 @@ NO_AUDIT = {
 def test_every_mutating_endpoint_writes_audit():
     """Natija: har admin o'zgarishi auditda. Yangi endpoint qo'shilsa ham tekshiriladi."""
     import importlib
+    import pkgutil
 
-    mods = [
-        importlib.import_module(f"app.web.routes.{m}")
-        for m in (
-            "auth",
-            "users",
-            "cameras",
-            "floorplan",
-            "schedule",
-            "settings",
-            "persons",
-            "live",
-            "sessions",
-            "dashboard",
-        )
-    ]
-    all_routes = [r for m in mods for rt in (m.router, getattr(m, "public", None)) if rt
-                  for r in rt.routes]  # fmt: skip
+    import app.web.routes as pkg
+
+    # barcha route modullari avtomatik (yangi modul qo'shilsa ham tekshiriladi)
+    mods = [importlib.import_module(f"app.web.routes.{m.name}")
+            for m in pkgutil.iter_modules(pkg.__path__)]  # fmt: skip
+    routers = [rt for m in mods for rt in (getattr(m, "router", None), getattr(m, "public", None))]
+    all_routes = [r for rt in routers if rt for r in rt.routes]
     checked = 0
     missing = []
     for r in all_routes:
