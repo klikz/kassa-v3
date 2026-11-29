@@ -135,6 +135,11 @@ def main() -> None:
                     sub = re.search(r"<subStatusCode>(\w+)", r.text)
                     print(f"   PUT {path}: {'OK' if ok else 'XATO'} ({r.status_code}"
                           f"{', ' + sub.group(1) if sub else ''}); zaxira: {bk}")  # fmt: skip
+                    if sub and sub.group(1) == "lowPrivilege":
+                        print(
+                            "   .env dagi kamera foydalanuvchisida sozlamani o'zgartirish huquqi "
+                            "yo'q: administrator hisobi kerak (CAM_<ID>_USER/PASSWORD)"
+                        )
                 if not args.apply:
                     print("   (reja; bajarish uchun --apply)")
 
