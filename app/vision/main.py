@@ -166,7 +166,9 @@ class Pipeline:
         live: Any | None = None,  # LivePublisher
         health: Any | None = None,  # HealthStage
         afterhours: Any | None = None,  # AfterHoursStage
+        desk: Any | None = None,  # DeskStage
     ) -> None:
+        self.desk = desk
         self.afterhours = afterhours
         self.live = live
         self.health = health
@@ -179,7 +181,15 @@ class Pipeline:
         self.workers = workers
         self.redis = redis
         self.store = store
-        self.timing = {"det": 0.0, "pose": 0.0, "face": 0.0, "app": 0.0, "floor": 0.0, "cycles": 0}
+        self.timing = {
+            "det": 0.0,
+            "pose": 0.0,
+            "face": 0.0,
+            "app": 0.0,
+            "floor": 0.0,
+            "desk": 0.0,
+            "cycles": 0,
+        }
 
     def collect(self) -> list[tuple[CameraWorker, Frame]]:
         batch = []
@@ -268,6 +278,13 @@ class Pipeline:
                 js = json.dumps(payload, separators=(",", ":"))
                 pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
                 pipe.publish(CHANNEL, js)
+        if self.desk is not None:
+            td = time.perf_counter()
+            self.desk.process(
+                [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
+            self.timing["desk"] += time.perf_counter() - td
         if self.afterhours is not None:
             self.afterhours.process(
                 [(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results],
@@ -336,6 +353,8 @@ class Pipeline:
             "floor_ms": round(self.timing["floor"] / c * 1000, 1),
             "sessions": self.sessions.stats if self.sessions is not None else None,
             "after_hours": self.afterhours.stats if self.afterhours is not None else None,
+            "desk_ms": round(self.timing["desk"] / c * 1000, 1),
+            "desk": self.desk.stats if self.desk is not None else None,
             "appearance": self.appearance.stats if self.appearance is not None else None,
             "det_ms": round(self.timing["det"] / c * 1000, 1),
             "pose_ms": round(self.timing["pose"] / c * 1000, 1),
@@ -446,6 +465,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         floor = FloorStage(SessionLocal, redis, appearance)
         sessions = SessionStage(floor, SessionLocal, appearance)
     from app.vision.afterhours import AfterHoursStage
+    from app.vision.deskstage import DeskStage
     from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
     from app.web.security import get_redis_bytes
@@ -457,6 +477,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
         LivePublisher(get_redis_bytes()), health,
         AfterHoursStage(None if args.no_db else SessionLocal),
+        None if args.no_db or args.no_pose else DeskStage(SessionLocal),
     )  # fmt: skip
 
     stop = threading.Event()

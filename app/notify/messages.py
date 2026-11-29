@@ -8,7 +8,7 @@ Foydalanuvchi kiritgan matn (ism, kamera nomi) HTML uchun ekranlanadi.
 from __future__ import annotations
 
 from datetime import datetime
-from html import escape
+from html import escape as _escape
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -41,6 +41,14 @@ METHODS = {"YUZ": "yuz", "KIYIM": "kiyim", "KUZATUV": "kuzatuv", "JOY": "joy va 
 ROLES = {PersonRole.cashier: "kassir", PersonRole.staff: "kassa xodimi", PersonRole.guest: "mehmon"}
 CLOSE = {"exit_line": "eshikdan chiqdi", "timeout": "ko'rinmay qoldi", "manual": "to'xtatildi",
          "split": "bo'lindi", "merged": "birlashtirildi"}  # fmt: skip
+
+
+def escape(text: str) -> str:
+    """Matn uchun HTML ekranlash (Telegram HTML rejimida apostrof ekranlanmaydi)."""
+    return _escape(text, quote=False)
+
+
+ROLE_UZ = {"cashier": "kassir", "customer": "mijoz", None: "noma'lum"}
 
 
 def _dur(s: float) -> str:
@@ -102,6 +110,14 @@ def event_text(
         if not methods and session is not None:
             methods = data.get("methods")
         lines.append(person_line(person, session, methods, conf))
+    persons = data.get("persons") or []
+    if t in ("hand_contact", "desk_take", "desk_cross") and persons:
+        who = ", ".join(
+            ROLE_UZ.get(p.get("role"), str(p.get("role")))
+            + (f" (S{p['session_id']})" if p.get("session_id") else "")
+            for p in persons
+        )
+        lines.append(f"👥 Ishtirokchilar: {who}" + (" — NOANIQ" if data.get("ambiguous") else ""))
     if t == "after_hours" and data.get("reason"):
         lines.append(f"ℹ️ Tasdiq: {escape(str(data['reason']))}")
     if t == "session_close":
@@ -112,7 +128,8 @@ def event_text(
     elif t not in ("session_open", "after_hours") and not t.startswith("camera_") and e.confidence:
         lines.append(f"📊 Hodisa ishonchi: {round(e.confidence * 100)}%")
     if panel_url:
-        lines.append(f'<a href="{escape(panel_url.rstrip("/"))}/events/{e.id}">Panelda ochish</a>')
+        url = _escape(panel_url.rstrip("/"), quote=True)
+        lines.append(f'<a href="{url}/events/{e.id}">Panelda ochish</a>')
     return "\n".join(lines)
 
 
