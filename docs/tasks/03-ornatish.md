@@ -84,9 +84,11 @@ Holat:
 - [x] `tools/staged_export.py`: kliplarni ommaviy kesish va `data/staged/manifest.csv` (belgilash muhiti uchun).
 - [ ] Joyida yozib olish (har sinfga 200+).
 
-## [ ] T3.7 Model solishtirish
+## [~] T3.7 Model solishtirish
 - `tools/benchmark`: odam detektori (RTMDet, D-FINE, RT-DETRv2, RF-DETR), poza (RTMPose, RTMO), barmoq (RTMW), re-ID (OSNet, OpenVINO), yuz.
 - O'lchovlar: aniqlik, to'sib qolganda adashish, RTX 4090 dagi kadr tezligi.
 - Har model litsenziyasi tekshiriladi.
 
 **Natija:** solishtirish jadvali va tanlangan modellar ro'yxati.
+
+Holat: `tools/benchmark.py` (o'rnatilgan modellar, paket o'lchamlari bo'yicha) -> [docs/modellar-tezlik.md](../modellar-tezlik.md): detektor paket 8 da 3.05 ms/kadr, poza 1.6 ms/odam, re-ID 0.52 ms/kesma. Nomzodlar va litsenziyalar: [docs/modellar.md](../modellar.md). Qolgani: nomzodlarni yuklab olish (ruxsat bilan) va belgilangan test to'plamida aniqlik solishtiruvi.

@@ -2,12 +2,14 @@
 
 Maqsad: o'z videomizda modellarni o'qitib, pul va qo'l harakatlarini aniq ajratish. O'qitish RTX 4090 serverda, ma'lumot tashqariga chiqmaydi.
 
-## [ ] T5.1 Belgilash muhiti
+## [~] T5.1 Belgilash muhiti
 - Label Studio `uv` bilan alohida muhitda.
 - Belgilash yo'riqnomasi: sinflar, chegaraviy holatlar.
 - Yozuvlardan namunalarni avtomatik kesib yuklash (`tools/`).
 
 **Natija:** belgilangan to'plam train/val/test ga bo'lingan, test to'plami qotirilgan.
+
+Holat: `deploy/labelstudio.sh` (Label Studio alohida uv muhitida, faqat 127.0.0.1, kliplar mahalliy fayl sifatida), yo'riqnoma [docs/belgilash.md](../belgilash.md), `tools/label_prep.py`: sahnalashtirilgan yozuvlar (ssenariy sinfi taklif sifatida) va belgilangan hodisalar kliplaridan Label Studio vazifalari, belgilash konfiguratsiyasi, guruh bo'yicha 70/15/15 bo'linish `split.json` da qotiriladi. Qolgani: Label Studio'ni o'rnatish (yuklab olish, ruxsat bilan) va belgilash.
 
 ## [ ] T5.2 Pul va buyum detektori
 - Sinflar: pul, hujjat, telefon, boshqa.
