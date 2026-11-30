@@ -95,29 +95,52 @@ def desk_frame(obj: bool):
     return img
 
 
-def test_desk_take_detected_and_put_ignored():
-    tr = tracker(take_settle_s=0.3)
-    t = 0.0
+def _take_put(tr, who, t=0.0):
+    """Buyum olinadi, keyin qaytib qo'yiladi; `who` qo'li buyum ustida."""
     out = []
     for _ in range(5):  # buyum stolda, qo'l yo'q
         out += tr.update([], t, desk_frame(True))
         t += 0.1
-    for _ in range(5):  # mijoz qo'li buyum ustida
-        out += tr.update([person(2, "customer", (0.53, 0.5))], t, desk_frame(True))
+    for _ in range(5):  # qo'l buyum ustida
+        out += tr.update([who], t, desk_frame(True))
         t += 0.1
     for _ in range(6):  # qo'l ketdi, buyum yo'q
         out += tr.update([], t, desk_frame(False))
         t += 0.1
-    takes = [e for e in out if e.kind == "desk_take"]
-    assert len(takes) == 1 and takes[0].persons[0]["role"] == "customer"
-    # qo'yish: buyum paydo bo'ldi -> hodisa yo'q
-    for _ in range(5):
-        out += tr.update([person(2, "customer", (0.53, 0.5))], t, desk_frame(False))
+    for _ in range(5):  # qo'yish: buyum yana paydo bo'ladi
+        out += tr.update([who], t, desk_frame(False))
         t += 0.1
     for _ in range(6):
         out += tr.update([], t, desk_frame(True))
         t += 0.1
-    assert len([e for e in out if e.kind == "desk_take"]) == 1
+    return out
+
+
+def test_customer_take_and_put_detected():
+    out = _take_put(tracker(take_settle_s=0.3), person(2, "customer", (0.53, 0.5)))
+    assert [e.kind for e in out] == ["desk_take", "desk_put"]
+    assert all(e.persons[0]["role"] == "customer" for e in out)
+
+
+def test_cashier_take_and_put_ignored():
+    # kassir tomonida turgan odam va yuz bo'yicha xodim: hodisa yo'q
+    assert _take_put(tracker(take_settle_s=0.3), person(1, "cashier", (0.53, 0.47))) == []
+    staff = person(2, "customer", (0.53, 0.5), staff=True)
+    assert _take_put(tracker(take_settle_s=0.3), staff) == []
+
+
+def test_desk_change_without_hand_owner_ignored():
+    tr = tracker(take_settle_s=0.3)
+    out = []
+    t = 0.0
+    for _ in range(5):
+        out += tr.update([], t, desk_frame(True))
+        t += 0.1
+    tr.had_hands = True  # qo'l bor edi, lekin hech kimning qo'li qayd etilmagan
+    for _ in range(6):
+        out += tr.update([], t, desk_frame(False))
+        t += 0.1
+    assert out == []
 
 
 def test_fuse_two_cameras():

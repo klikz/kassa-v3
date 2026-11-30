@@ -19,9 +19,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import queue
 import signal
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -207,15 +209,32 @@ class Pipeline:
             batch.append((w, f))
         return batch
 
-    def step(self, batch: list[tuple[CameraWorker, Frame]]) -> None:
-        images = [f.image for _, f in batch]
+    def detect(self, batch: list[tuple[CameraWorker, Frame]]) -> list:
+        """GPU bosqichi 1: odam detektori (bitta paketda barcha kameralar)."""
         t0 = time.perf_counter()
-        dets = self.detector(images)
-        t1 = time.perf_counter()
-        kps = self.pose(images, dets) if self.pose else [None] * len(images)
-        t2 = time.perf_counter()
-        self.timing["det"] += t1 - t0
-        self.timing["pose"] += t2 - t1
+        dets = self.detector([f.image for _, f in batch])
+        self.timing["det"] += time.perf_counter() - t0
+        return dets
+
+    def estimate(self, batch: list[tuple[CameraWorker, Frame]], dets: list) -> list:
+        """GPU bosqichi 2: tana nuqtalari (barcha kameralarning odamlari bitta paketda)."""
+        if not self.pose:
+            return [None] * len(batch)
+        t0 = time.perf_counter()
+        kps = self.pose([f.image for _, f in batch], dets)
+        self.timing["pose"] += time.perf_counter() - t0
+        return kps
+
+    def infer(self, batch: list[tuple[CameraWorker, Frame]]) -> tuple[list, list]:
+        dets = self.detect(batch)
+        return dets, self.estimate(batch, dets)
+
+    def step(self, batch: list[tuple[CameraWorker, Frame]]) -> None:
+        dets, kps = self.infer(batch)
+        self.post(batch, dets, kps)
+
+    def post(self, batch: list[tuple[CameraWorker, Frame]], dets: list, kps: list) -> None:
+        """Kuzatuv va keyingi bosqichlar (CPU ko'p), natijalarni yozish."""
         self.timing["cycles"] += 1
         now = time.time()
         pipe = self.redis.pipeline(transaction=False) if self.redis else None
@@ -319,19 +338,75 @@ class Pipeline:
             "updated": time.time(),
         }
 
-    def run(self, stop: threading.Event, duration: float | None = None) -> None:
+    def _stage_loop(self, name: str, stop: threading.Event, src: queue.Queue | None,
+                    out: queue.Queue, fn: Callable[[tuple], tuple]) -> None:  # fmt: skip
+        """Bosqichli rejimning bitta oqimi: `src` navbatidan (yoki kameralardan) olib, `fn` dan
+        o'tkazib, `out` ga qo'yadi. Navbatlar 1 o'rinli: keyingi bosqich ulgurmasa kutadi,
+        birinchi bosqich esa keyin eng yangi kadrlarni oladi (eski kadrlar to'planmaydi)."""
+        try:
+            while not stop.is_set():
+                if src is None:
+                    batch = self.collect()
+                    if not batch:
+                        time.sleep(0.002)
+                        continue
+                    item = fn((batch,))
+                else:
+                    try:
+                        item = fn(src.get(timeout=0.05))
+                    except queue.Empty:
+                        continue
+                while not stop.is_set():
+                    try:
+                        out.put(item, timeout=0.1)
+                        break
+                    except queue.Full:
+                        continue
+        except Exception as e:  # noqa: BLE001 - qolgan oqimlar ham to'xtashi kerak
+            logger.exception("vision {} oqimi xatosi", name)
+            self.gpu_error = e
+            stop.set()
+
+    def run(
+        self, stop: threading.Event, duration: float | None = None, pipelined: bool = False
+    ) -> None:
+        """`pipelined` (T7.6): uch bosqich alohida oqimlarda - (1) kadr yig'ish va detektor,
+        (2) poza, (3) kuzatuv va keyingi bosqichlar (shu oqimda). ONNX Runtime va OpenCV GIL'ni
+        bo'shatadi, shuning uchun bosqichlar ustma-ust ishlaydi; kechikish bir-ikki sikl ortadi."""
         start = time.monotonic()
         last_log = start
-        while not stop.is_set():
+        gpu_stop = threading.Event()
+        q_det: queue.Queue = queue.Queue(maxsize=1)
+        q_pose: queue.Queue = queue.Queue(maxsize=1)
+        threads: list[threading.Thread] = []
+        self.gpu_error: Exception | None = None
+        if pipelined:
+            stages = [
+                ("det", None, q_det, lambda it: (it[0], self.detect(it[0]))),
+                ("pose", q_det, q_pose, lambda it: (it[0], it[1], self.estimate(it[0], it[1]))),
+            ]
+            for name, src, out, fn in stages:
+                th = threading.Thread(target=self._stage_loop, args=(name, gpu_stop, src, out, fn),
+                                      name=f"vision-{name}", daemon=True)  # fmt: skip
+                th.start()
+                threads.append(th)
+        while not stop.is_set() and not gpu_stop.is_set():
             if duration and time.monotonic() - start > duration:
                 break
             if self.health is not None:
                 self.health.tick({w.camera_id: w.source.stats.connected for w in self.workers})
-            batch = self.collect()
-            if not batch:
-                time.sleep(0.002)
-                continue
-            self.step(batch)
+            if pipelined:
+                try:
+                    batch, dets, kps = q_pose.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+                self.post(batch, dets, kps)
+            else:
+                batch = self.collect()
+                if not batch:
+                    time.sleep(0.002)
+                    continue
+                self.step(batch)
             if time.monotonic() - last_log > 10:
                 last_log = time.monotonic()
                 if self.redis is not None:
@@ -343,6 +418,19 @@ class Pipeline:
                     "vision: {}",
                     ", ".join(f"{w.camera_id} {w.stats.fps:.1f} kadr/s" for w in self.workers),
                 )
+        if threads:
+            gpu_stop.set()
+            for th in threads:
+                th.join(timeout=5)
+            if self.gpu_error is None:
+                # navbatlarda qolgan natijalar ham ishlanadi (eskisi birinchi, treklar uzilmasin)
+                with contextlib.suppress(queue.Empty):
+                    self.post(*q_pose.get_nowait())
+                with contextlib.suppress(queue.Empty):
+                    batch, dets = q_det.get_nowait()
+                    self.post(batch, dets, self.estimate(batch, dets))
+        if self.gpu_error is not None:
+            raise RuntimeError("vision GPU oqimi to'xtadi") from self.gpu_error
         if self.sessions is not None:
             self.sessions.shutdown(time.time())
         if self.store:
@@ -426,6 +514,11 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
     ap.add_argument(
+        "--serial",
+        action="store_true",
+        help="bir oqimli sikl (standart: detektor, poza va keyingi ishlov alohida oqimlarda)",
+    )
+    ap.add_argument(
         "--dry-run",
         action="store_true",
         help="sozlamalar bazadan o'qiladi, lekin hech narsa saqlanmaydi (sinov)",
@@ -496,8 +589,15 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         from app.vision.reid import AppearanceExtractor, YoutuReid
 
         roles = {} if args.no_db else _db_roles()
+        from app.vision.reid import ReidAdapter
+
+        adapter = None
+        with contextlib.suppress(KeyError):
+            if (ap := registry.active_file("reid_adapter", reg)).is_file():
+                adapter = ReidAdapter(ap)
+                logger.info("re-ID adapteri: {}", ap.name)
         extractor = AppearanceExtractor(
-            YoutuReid(registry.active_file("reid", reg), use_trt=not args.no_trt)
+            YoutuReid(registry.active_file("reid", reg), use_trt=not args.no_trt), adapter=adapter
         )
         from app.storage.db import SessionLocal as _SL
 
@@ -515,6 +615,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         sessions = SessionStage(floor, SessionLocal, appearance)
     from app.vision.afterhours import AfterHoursStage
     from app.vision.deskstage import DeskStage
+    from app.vision.handaction import load_verifier
     from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
     from app.web.security import get_redis_bytes
@@ -526,7 +627,8 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
         LivePublisher(get_redis_bytes()), health,
         AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions),
-        None if args.no_db or args.no_pose else DeskStage(SessionLocal, models=model_versions),
+        None if args.no_db or args.no_pose else DeskStage(SessionLocal, models=model_versions,
+                                                          verifier=load_verifier(reg)),
     )  # fmt: skip
 
     stop = threading.Event()
@@ -537,7 +639,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         w.source.wait(timeout=20)
     logger.info("vision ishga tushdi: {}", ", ".join(w.camera_id for w in workers))
     try:
-        pipe.run(stop, args.duration)
+        pipe.run(stop, args.duration, pipelined=not args.serial)
         if args.report:
             print(json.dumps(pipe.report(), ensure_ascii=False, indent=2))
     finally:

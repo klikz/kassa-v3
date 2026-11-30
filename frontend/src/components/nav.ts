@@ -1,6 +1,6 @@
 import {
   Activity, BarChart3, Bell, CalendarClock, Camera, ClipboardList, LayoutDashboard, Map, ScrollText,
-  Clapperboard, Settings, ShieldCheck, UserCog, Users, Video,
+  Clapperboard, Images, Settings, ShieldCheck, UserCog, Users, Video,
   type LucideIcon,
 } from 'lucide-react'
 import type { Role } from '@/api/client'
@@ -28,6 +28,7 @@ export const navItems: NavItem[] = [
   { to: '/cameras', label: 'Kameralar', icon: Camera, roles: admin, group: 'Sozlash' },
   { to: '/schedule', label: 'Ish jadvali', icon: CalendarClock, roles: admin, group: 'Sozlash' },
   { to: '/staged', label: 'Sahnalashtirish', icon: Clapperboard, roles: admin, group: 'Sozlash' },
+  { to: '/labeling', label: 'Rasm belgilash', icon: Images, roles: admin, group: 'Sozlash' },
   { to: '/settings', label: 'Sozlamalar', icon: Settings, roles: admin, group: 'Sozlash' },
   { to: '/users', label: 'Foydalanuvchilar', icon: UserCog, roles: admin, group: 'Tizim' },
   { to: '/audit', label: 'Amallar jurnali', icon: ScrollText, roles: admin, group: 'Tizim' },

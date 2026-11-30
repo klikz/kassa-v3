@@ -23,7 +23,7 @@ Holat: `/accuracy` da chegara vositasi: hodisa turi va kamera tanlanadi, chegara
 
 **Natija:** qayta o'qitilgan model test to'plamida eski modeldan yomon emas.
 
-Holat: operator belgilagan hodisalar kliplari ("noto'g'ri" lari qiyin namuna) `tools/label_prep.py` orqali belgilash vazifalariga avtomatik qo'shiladi; yangi model `tools.models activate` bilan faqat qotirilgan test to'plamidagi ko'rsatkichi yomon bo'lmasa faollashadi. Qolgani: o'qitish skriptlari (T5.2-T5.4, ma'lumot yig'ilgach).
+Holat: har qo'l kontakti (rad etilganlari ham) rasm sifatida `/labeling` ga avtomatik tushadi, admin belgisi bilan qiyin namunalar o'qitishga kiradi (`train.hand_image`); yangi model `tools.models activate` bilan faqat qotirilgan test to'plamidagi ko'rsatkichi yomon bo'lmasa faollashadi. O'qitish skriptlari tayyor (`train/`, T5.2-T5.4); qayta o'qitilgan model `--register`, keyin `tools.models activate`. Qolgani: ma'lumot yig'ilgach o'qitish.
 
 ## [x] T6.4 Aniqlik hisoboti
 - `/accuracy`: har hodisa turi va kamera bo'yicha operator tasdiqlagan ulush, haftalik dinamika.

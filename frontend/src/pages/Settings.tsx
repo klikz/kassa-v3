@@ -37,11 +37,13 @@ interface Chat {
 
 const EVENT_TYPES: [string, string][] = [
   ['after_hours', "Ishdan tashqari begona odam"],
-  ['desk_take', "Stoldan narsa olish (begona)"],
+  ['desk_take', "Mijoz stoldan narsa oldi"],
+  ['desk_put', "Mijoz stolga narsa qo'ydi"],
   ['desk_cross', "Mijoz kassir tomoniga o'tdi"],
   ['money_transfer', 'Pul berish'],
   ['hand_contact', "Qo'l kontakti"],
   ['handshake', "Qo'l berib so'rashish"],
+  ['item_transfer', 'Boshqa narsa uzatildi'],
   ['camera_offline', 'Kamera uzildi'],
   ['camera_blocked', "Kamera to'sildi"],
   ['camera_frozen', 'Kadr qotdi'],
@@ -291,7 +293,7 @@ const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
 ]
 
 interface SessionsSettings { return_s: number; timeout_s: number; app_threshold: number; app_margin: number; split_m: number; [k: string]: number }
-interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number; max_recordings_gb: number }
+interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number; max_recordings_gb: number; session_margin_s: number }
 
 const SESSION_FIELDS: Field<SessionsSettings>[] = [
   ['return_s', 'Qaytish muddati (s)', "Chiqib shu vaqt ichida qaytsa o'sha sessiya davom etadi", 10],
@@ -301,12 +303,13 @@ const SESSION_FIELDS: Field<SessionsSettings>[] = [
   ['split_m', "Bo'linish masofasi (m)", "Faol odam yonida shu masofada yangi odam paydo bo'lsa sessiya bo'linadi", 0.1],
 ]
 const RETENTION_FIELDS: Field<RetentionSettings>[] = [
-  ['segments_days', 'Uzluksiz yozuv (kun)', "Disk to'lsa eng eskisidan oldinroq o'chiriladi", 1],
+  ['segments_days', 'Sessiyalar videosi (kun)', "Faqat xonada odam bo'lgan vaqt yoziladi; disk to'lsa eng eskisi oldinroq o'chiriladi", 1],
   ['clips_days', 'Hodisa kliplari (kun)', '', 1],
   ['samples_days', 'Kiyim namunalari (kun)', 'Sessiya rasmlari', 1],
   ['tracks_days', 'Treklar (kun)', '', 1],
   ['guest_faces_days', 'Mehmon yuzlari (kun)', "Shuncha vaqt ko'rinmagan mehmonning yuz ma'lumoti o'chiriladi (sessiyalar qoladi)", 1],
-  ['max_recordings_gb', 'Uzluksiz yozuv hajmi (GB)', "Shundan oshsa eng eski segmentlar o'chiriladi", 10],
+  ['max_recordings_gb', 'Sessiyalar videosi hajmi (GB)', "Shundan oshsa eng eski segmentlar o'chiriladi", 10],
+  ['session_margin_s', 'Sessiyadan oldin/keyin (s)', "Odam ko'rinishidan oldin va ketganidan keyin saqlanadigan qism", 1],
   ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.10 = 10%', 0.01],
 ]
 

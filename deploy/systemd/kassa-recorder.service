@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: uzluksiz yozuv
+Description=Kassa nazorati: sessiyalar videosi
 After=network-online.target postgresql.service redis-server.service
 Wants=network-online.target
 

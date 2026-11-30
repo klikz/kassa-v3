@@ -31,3 +31,6 @@ models/*.engine
 Thumbs.db
 models/trt_cache/
 models/registry.json
+
+# make start / make stop
+.run/

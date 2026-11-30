@@ -46,7 +46,7 @@ Joylashtirish qoidalari:
 
 Talab: IP, RTSP, PoE, kassa kameralari 4 MP, umumiy 8 MP, H.265, WDR, IR tungi ko'rish, 25 fps, qat'iy IP manzil. Kompyuterga simli LAN, PoE switch.
 
-Disk: 3 kamera ≈ 150 GB/kun. Uzluksiz video 7 kun (~1 TB, 2 TB disk; 3 kassaga kengayganda 4 TB), hodisa kliplari 90 kun saqlanadi (sozlanadi).
+Disk: uzluksiz yozuv saqlanmaydi, faqat xonada odam bo'lgan vaqt (sessiyalar, oldin/keyin 15 s) videosi 7 kun; to'liq yozuv 3 kamera ≈ 65-150 GB/kun bo'lgani uchun hajm xonaning bandligiga bog'liq. Hodisa kliplari 90 kun saqlanadi (sozlanadi).
 
 GPU: RTX 4090 (24 GB). Bu zaxira aniqlikka sarflanadi:
 - Barcha kameralar 25 kadr/s da tahlil qilinadi (umumiy ham).

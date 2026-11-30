@@ -17,7 +17,8 @@ from app.storage.models import Camera, Event, EventType, Person, PersonRole, Per
 
 TITLES: dict[str, tuple[str, str]] = {
     "after_hours": ("🚨", "Ishdan tashqari vaqtda xonada odam"),
-    "desk_take": ("⚠️", "Stoldan narsa olindi"),
+    "desk_take": ("⚠️", "Mijoz stoldan narsa oldi"),
+    "desk_put": ("📥", "Mijoz stolga narsa qo'ydi"),
     "desk_cross": ("⚠️", "Stol chegarasidan o'tildi"),
     "hand_contact": ("✋", "Qo'l kontakti"),
     "money_transfer": ("💵", "Pul uzatildi"),
@@ -111,13 +112,28 @@ def event_text(
             methods = data.get("methods")
         lines.append(person_line(person, session, methods, conf))
     persons = data.get("persons") or []
-    if t in ("hand_contact", "desk_take", "desk_cross") and persons:
+    if (
+        t
+        in (
+            "hand_contact",
+            "desk_take",
+            "desk_put",
+            "desk_cross",
+            "money_transfer",
+            "handshake",
+            "item_transfer",
+        )
+        and persons
+    ):
         who = ", ".join(
             ROLE_UZ.get(p.get("role"), str(p.get("role")))
             + (f" (S{p['session_id']})" if p.get("session_id") else "")
             for p in persons
         )
         lines.append(f"👥 Ishtirokchilar: {who}" + (" — NOANIQ" if data.get("ambiguous") else ""))
+    s2 = e.stage2_result or {}
+    if s2.get("direction") and s2.get("direction") != "aniq emas" and t != "handshake":
+        lines.append(f"↪️ Yo'nalish: {escape(str(s2['direction']))}")
     if t == "after_hours" and data.get("reason"):
         lines.append(f"ℹ️ Tasdiq: {escape(str(data['reason']))}")
     if t == "session_close":

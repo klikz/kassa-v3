@@ -1,6 +1,6 @@
-"""Belgilash bo'linishi: barqaror va qotirilgan."""
+"""O'qitish to'plamlari bo'linishi: barqaror va qotirilgan."""
 
-from tools.label_prep import assign
+from app.logic.splits import assign
 
 
 def test_split_stable_and_frozen():

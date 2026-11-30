@@ -90,3 +90,20 @@ def test_cleanup_quota_removes_oldest_but_keeps_recent(tmp_path):
     removed = cleanup(tmp_path / "recordings", tmp_path / "clips", now=now, min_free_ratio=0,
                       max_bytes=0)  # fmt: skip
     assert sum(p.exists() for p in files) == 10
+
+
+def test_prune_idle_keeps_only_activity(tmp_path):
+    from app.capture.recorder import prune_idle
+
+    cam = tmp_path / "cam-a"
+    cam.mkdir()
+    t0 = datetime(2026, 12, 1, 10, 0, 0)
+    for i in range(8):  # 10:00 .. 10:07, har biri 1 daqiqa
+        (cam / f"{(t0 + timedelta(minutes=i)).strftime('%Y%m%d-%H%M%S')}.mkv").write_bytes(b"x")
+    act = [(t0 + timedelta(minutes=2, seconds=30), t0 + timedelta(minutes=3, seconds=20))]
+    n = prune_idle(tmp_path, act, margin_s=15, min_age_s=120, now=t0 + timedelta(minutes=8))
+    left = sorted(p.stem for p in cam.iterdir())
+    # 10:02 (zaxira bilan 10:02:15 dan), 10:03 qoladi; 10:06 juda yangi, 10:07 yozilmoqda
+    assert left == ["20261201-100200", "20261201-100300", "20261201-100600",
+                    "20261201-100700"]  # fmt: skip
+    assert n == 4

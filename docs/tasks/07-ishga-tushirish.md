@@ -16,7 +16,7 @@ Holat: `deploy/install.sh` (idempotent): paketlar (postgresql, redis, ffmpeg), G
 
 **Natija:** jarayonni o'ldirish va serverni qayta yoqish sinovi.
 
-Holat: `deploy/systemd/` da `kassa-web`, `kassa-vision`, `kassa-recorder`, `kassa-notifier` (`Restart=always`, har biri mustaqil, `.env` dan), `kassa-backup.timer`. Qolgani: o'rnatib, o'ldirish va qayta yoqish sinovi.
+Holat: `deploy/systemd/` da `kassa-web`, `kassa-vision`, `kassa-recorder`, `kassa-notifier` (`Restart=always`, har biri mustaqil, `.env` dan), `kassa-backup.timer`. Qolgani: o'rnatib, o'ldirish va qayta yoqish sinovi. `make start` / `make stop` / `make status` / `make logs` (`Makefile`, `deploy/run.sh`): systemd'siz ishga tushirish - PostgreSQL va Redis tekshiruvi (kerak bo'lsa `sudo -n systemctl start`), Alembic migratsiya, frontend build (o'zgargan bo'lsa), `web`, `vision`, `recorder`, `notifier` alohida jarayon guruhlarida (PID `.run/`), qo'lda ishga tushirilgani boshqaruvga olinadi, systemd xizmati faol bo'lsa tegilmaydi; `stop` TERM, 15 s dan keyin KILL. Sinovda tekshirilgan.
 
 ## [x] T7.3 Zaxira nusxa va saqlash
 - `pg_dump` systemd timer, zaxira muddati.
@@ -49,7 +49,7 @@ Holat: loguru fayllari 50 MB dan aylanadi, 10 tagacha (gz). GPU (harorat, yuklam
 
 **Natija:** qabul hisoboti.
 
-Holat: `tools/loadtest.py`, natija [docs/qabul/yuklama.md](../qabul/yuklama.md): 3 oqim ~24.2 kadr/s, kechikish ≤72 ms; 7 oqim ~16 kadr/s (sikl bosqichlarga bo'linishi kerak). Detektor paketi dinamik qilindi. Qolgani: 7 oqim uchun sikl, 24 soatlik sinov, qabul mezonlari (haqiqiy ma'lumotda).
+Holat: `tools/loadtest.py`, natija [docs/qabul/yuklama.md](../qabul/yuklama.md). `vision` sikli uch oqimga bo'lindi (kadr yig'ish + detektor, poza, kuzatuv va qolgan bosqichlar; 1 o'rinli navbatlar, eski kadrlar to'planmaydi; `--serial` bilan eski rejim): 7 oqim 20.1 -> **24.9 kadr/s**, kechikish ≤132 ms; 3 oqim 25 kadr/s, ≤9 ms. Detektor paketi dinamik. Qolgani: 24 soatlik sinov, o'qitish bilan bir vaqtda ishlash sinovi, qabul mezonlari (haqiqiy ma'lumotda; qo'l hodisalari `tools/eval_desk.py`).
 
 ## [x] T7.7 Qo'llanma
 - Admin va kuzatuvchi uchun qo'llanma (o'zbek tilida), o'rnatish va yangi kassa qo'shish tartibi.

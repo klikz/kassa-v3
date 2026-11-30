@@ -27,13 +27,15 @@ def gpu_sampler(stop: threading.Event, out: list) -> None:
         stop.wait(2)
 
 
-def run(n: int, videos: list[str], seconds: float, width: int) -> dict:
+def run(n: int, videos: list[str], seconds: float, width: int, serial: bool = False) -> dict:
     files = []
     for i in range(n):
         role = ("customer", "cashier", "general")[i % 3]
         files += ["--files", f"cam-load{i}-{role}={videos[i % len(videos)]}"]
     cmd = [sys.executable, "-m", "app.vision.main", *files, "--duration", str(seconds),
            "--no-db", "--report", "--width", str(width)]  # fmt: skip
+    if serial:
+        cmd.append("--serial")
     stop, gpu = threading.Event(), []
     th = threading.Thread(target=gpu_sampler, args=(stop, gpu), daemon=True)
     th.start()
@@ -57,17 +59,19 @@ def main() -> None:
     ap.add_argument("--video", action="append", required=True)
     ap.add_argument("--width", type=int, default=1920)
     ap.add_argument("--md")
+    ap.add_argument("--serial", action="store_true", help="bir oqimli sikl (solishtirish uchun)")
     args = ap.parse_args()
     lines = [f"# Yuklama sinovi ({datetime.now():%Y-%m-%d %H:%M})", "",
              f"Videolar: {', '.join(Path(v).name for v in args.video)}; tahlil kadri eni "
-             f"{args.width}; har sinov {args.seconds:.0f} s; barcha bosqichlar (detektor, poza, "
-             "yuz, kiyim, jonli kadr).", "",
+             f"{args.width}; har sinov {args.seconds:.0f} s; sikl "
+             f"{'bir oqimli' if args.serial else 'uch oqimli'}; barcha bosqichlar "
+             "(detektor, poza, yuz, kiyim, jonli kadr).", "",
              "| Oqim | O'rtacha kadr/s (min-max) | Kechikish max, ms | Tashlangan | Detektor ms "
              "| Poza ms | Yuz ms | Kiyim ms | GPU max | GPU xotira | Harorat |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
     for n in args.streams:
         print(f"{n} ta oqim, {args.seconds:.0f} s ...", flush=True)
-        rep = run(n, args.video, args.seconds, args.width)
+        rep = run(n, args.video, args.seconds, args.width, args.serial)
         if "cameras" not in rep:
             print("xato:", rep.get("error"))
             continue

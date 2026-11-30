@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TABLES = {
     "users", "persons", "face_embeddings", "appearance_samples", "sessions", "session_links",
     "tracks", "events", "event_reviews", "cameras", "zones", "floorplans", "calibrations",
+    "label_samples",
     "schedules", "holidays", "settings", "audit_log", "telegram_queue",
 }  # fmt: skip
 

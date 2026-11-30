@@ -6,7 +6,8 @@ birlashtiriladi (rollar kelishmasa NOANIQ). Hodisa `pending` holatda yoziladi.
 tekshiruv (`Verifier`). Natija `stage2_result` ga, holat `confirmed` yoki `rejected`; ikkala
 natija saqlanadi. Telegram faqat tasdiqlangan hodisaga (stoldan olishda faqat xodim bo'lmasa).
 Hodisa tugagach ikkala kassa kamerasi yozuvidan klip kesiladi (segment yopilishini kutib).
-Og'irroq model (qo'l harakati klassifikatori, T5.3) `Verifier` interfeysi orqali ulanadi.
+Og'irroq model (qo'l harakati klassifikatori T5.3, pul detektori T5.2) `Verifier` interfeysi
+orqali ulanadi (`app/vision/handaction.py`); u hodisa turini o'zgartirsa holat `changed`.
 """
 
 from __future__ import annotations
@@ -37,7 +38,8 @@ from app.logic.desk import (
 
 CASH_ROLES = ("cashier", "customer")
 STAFF_ROLES = {"kassir", "kassa_xodimi"}
-SEVERITY = {"desk_cross": 3, "desk_take": 2, "hand_contact": 2}
+SEVERITY = {"desk_cross": 3, "desk_take": 2, "desk_put": 1, "hand_contact": 2,
+            "money_transfer": 3}  # fmt: skip
 BUFFER_S = 5.0
 
 
@@ -83,7 +85,7 @@ class ConsistencyVerifier:
             hits = [f[2].get("contact", False) for f in frames if ev.start - 0.1 <= f[0] <= ev.end]
         elif ev.kind == "desk_cross":
             hits = [f[2].get("cross", False) for f in frames if ev.start - 0.1 <= f[0] <= ev.end]
-        else:  # desk_take: qo'lsiz kadrlar oldin va keyin bor-yo'qligi
+        else:  # desk_take / desk_put: qo'lsiz kadrlar oldin va keyin bor-yo'qligi
             before = [f for f in frames if f[0] < ev.start and not f[2].get("hands", False)]
             after = [f for f in frames if f[0] > ev.end - 0.3 and not f[2].get("hands", False)]
             hits = [bool(before), bool(after)]
@@ -112,6 +114,7 @@ class DeskStage:
         cfg: DeskSettings | None = None,
         background: bool = True,
         models: dict[str, str] | None = None,
+        capture: bool = True,
     ) -> None:
         self.Session = session_factory
         self.models = models or {}
@@ -133,6 +136,7 @@ class DeskStage:
         self.clip_jobs: list[Job] = []
         self.stats = {"events": 0, "confirmed": 0, "rejected": 0}
         self.background = background
+        self.capture = capture
         if background:
             threading.Thread(target=self._worker, daemon=True, name="desk-stage2").start()
 
@@ -179,6 +183,8 @@ class DeskStage:
                 self.trackers[cid] = DeskTracker(cid, g, self.cfg)
             else:
                 old.cfg = self.cfg
+        if hasattr(self.verifier, "set_geometry"):  # pul detektori stol kesimi uchun
+            self.verifier.set_geometry({c: t.g.desk for c, t in self.trackers.items()})
 
     # --- har sikl -----------------------------------------------------------------------
 
@@ -211,7 +217,10 @@ class DeskStage:
             hs = tr.hands(people)
             on = [h for h in hs if h.on_desk]
             contact = any(ts - c.last < 0.11 for c in tr.contacts.values())
-            info = {"hands": bool(on), "contact": contact, "cross": bool(tr.cross_since)}
+            info = {"hands": bool(on), "contact": contact, "cross": bool(tr.cross_since),
+                    # qo'l harakati modeli (T5.3) uchun: (trek, rol, nuqtalar kadrga nisbiy)
+                    "people": [(p.track_id, tr.roles.get(p.track_id), p.kps.astype(np.float32))
+                               for p in people]}  # fmt: skip
             self.buffers.setdefault(cam, FrameBuffer()).push(ts, frame, info)
             if evs:
                 self.pending.setdefault(cam, []).extend(evs)
@@ -241,8 +250,7 @@ class DeskStage:
         owner = next((p for p in ev.persons if p.get("role") == "customer"), None) or (
             ev.persons[0] if ev.persons else None
         )
-        staff_only = all(p.get("staff") or p.get("role") == "cashier" for p in ev.persons)
-        notify = not (ev.kind == "desk_take" and staff_only)
+        notify = True  # stoldan olish/qo'yish faqat mijoz uchun hosil bo'ladi (desk.py)
         event_id = self._write(ev, cams, ambiguous, owner, history)
         job = Job(event_id, ev, cams, history, notify, clip_due=time.time() + 5)
         if self.background:
@@ -309,8 +317,16 @@ class DeskStage:
         self.clip_jobs.append(job)
         if self.Session is None or not job.event_id:
             return
+        if job.ev.kind == "hand_contact" and self.capture:
+            # o'qitish uchun rasm namunasi (admin /labeling da belgilaydi)
+            from app.vision.labelcapture import capture_hand
+
+            try:
+                capture_hand(self.Session, job.event_id, job.ev, job.history, res)
+            except Exception as e:  # noqa: BLE001 - namuna saqlanmasa ham hodisa yoziladi
+                logger.warning("rasm namunasi saqlanmadi: {}", e)
         from app.notify.messages import notify_event
-        from app.storage.models import Event, EventStatus
+        from app.storage.models import Event, EventStatus, EventType
 
         with self.Session() as db:
             e = db.get(Event, job.event_id)
@@ -319,6 +335,14 @@ class DeskStage:
             e.stage2_result = res
             if res["verdict"] == "rejected":
                 e.status = EventStatus.rejected
+            elif res.get("type") and res["type"] != e.type.value:
+                # model hodisa turini aniqladi (masalan qo'l kontakti -> pul berish)
+                e.stage2_result = {**res, "stage1_type": e.type.value}
+                e.type = EventType(res["type"])
+                e.severity = max(e.severity, SEVERITY.get(res["type"], 1))
+                e.status = EventStatus.changed
+                if job.notify:
+                    notify_event(db, e)
             else:
                 e.status = EventStatus.confirmed
                 if job.notify:

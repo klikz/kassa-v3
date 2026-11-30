@@ -57,7 +57,8 @@ chizmasidagi joy va stol hodisalari hisoblanmaydi.
 Har kassir va kassa xodimi uchun yozuv yarating va yuzini **kamida 5 rakursda** ro'yxatga oling:
 old, chap, o'ng, yuqoridan (ko'zoynak taqsa, u bilan ham). Rasm yuklash yoki "Kameradan olish":
 xodim kameraga yaqin turadi va har bosishda boshini boshqa tomonga buradi. Xodim deb tanilgan
-odam ishdan tashqari vaqtda ham ogohlantirish bermaydi va stoldan olganda xabar yuborilmaydi.
+odam ishdan tashqari vaqtda ham ogohlantirish bermaydi; uning stoldan olishi yoki qo'yishi
+kuzatilmaydi (faqat kirgan odam - mijoz harakati yoziladi).
 
 ### 3.5. Shaxslar (`/persons`)
 Notanish odam yuzi birinchi ko'rilganda "Mehmon #N" ochiladi. Bir odam ikki marta ochilgan
@@ -87,12 +88,27 @@ hodisalar yoziladi, lekin xabar yuborilmaydi.
 ### 3.9. Sahnalashtirilgan yozuvlar (`/staged`)
 Modellarni o'qitish uchun: ssenariyni (masalan "Pul berish: dasta") bosib boshlang, harakatni
 bajaring, to'xtating. Vaqt belgilanadi, kameralar yozuvidan klip kesiladi. Har sinfga 200+ namuna.
+Yozuvlar paytida `vision` ishlab tursa, natijani `uv run python -m tools.eval_desk` bilan
+baholash mumkin; qo'l harakati ssenariylarida olingan rasmlarga ssenariy sinfi taklif qilinadi.
+
+### 3.9a. Rasm belgilash (`/labeling`)
+Qo'l kontakti bo'lganda (ikki odamning qo'llari stol ustida yaqinlashsa) rasm avtomatik olinadi.
+Rasmda qo'llar (ko'k - kassir, to'q sariq - mijoz) va e'tibor beriladigan joy sariq kontur bilan
+belgilangan, pastida oldingi va keyingi kadrlar. Har rasm uchun tanlang: **Pul berdi** (1),
+**So'rashdi** (2), **Boshqa narsa** (3), **Hodisa emas** (4) yoki **Yaroqsiz** (0) - klaviatura
+raqamlari bilan tez. Har sinfga 200+ rasm yig'ilgach model o'qitiladi va shundan keyin tizim qo'l
+kontaktini o'zi "pul berdi / so'rashdi / boshqa narsa" deb ajratadi. Batafsil:
+[belgilash.md](belgilash.md), [oqitish.md](oqitish.md).
 
 ### 3.10. Sozlamalar (`/settings`)
 Yuz va kiyim bo'yicha tanish chegaralari, sessiyalar (qaytish muddati, ko'rinmaslik muddati),
-saqlash muddati (yozuv, klip, namunalar, mehmon yuzlari) va uzluksiz yozuv hajmi chegarasi.
+saqlash muddati (yozuv, klip, namunalar, mehmon yuzlari), sessiyalar videosi hajmi chegarasi va
+sessiyadan oldin/keyin saqlanadigan qism. Uzluksiz yozuv saqlanmaydi: faqat xonada odam bo'lgan
+vaqt videosi qoladi.
 
 ## 4. O'rnatish (Ubuntu server)
+Tez ishga tushirish (systemd'siz): `make start` (barcha xizmatlar, panel http://127.0.0.1:8800),
+`make stop`, `make status`, `make logs`. Doimiy ishlash uchun systemd:
 ```bash
 git clone <repo> kassa-v2 && cd kassa-v2
 sudo deploy/install.sh          # birinchi marta .env yaratadi va to'xtaydi

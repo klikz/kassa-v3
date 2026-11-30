@@ -43,6 +43,7 @@ ACTIVE_MEMBER = {"member", "administrator", "creator"}
 DEFAULT_EVENT_TYPES = [
     EventType.after_hours.value,
     EventType.desk_take.value,
+    EventType.desk_put.value,
     EventType.desk_cross.value,
     EventType.money_transfer.value,
     EventType.camera_offline.value,

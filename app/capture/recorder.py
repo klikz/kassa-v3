@@ -1,4 +1,10 @@
-"""`recorder` jarayoni: har kamera uchun uzluksiz yozish, klip kesish, eski yozuvlarni tozalash.
+"""`recorder` jarayoni: sessiyalar videosi (xonada odam bo'lgan vaqt), klip kesish, tozalash.
+
+Uzluksiz yozuv saqlanmaydi: ffmpeg segmentlarni yozib turadi (odam kirgan paytning boshi ham
+qolishi uchun), lekin yopilgan segment xonada hech kim bo'lmagan vaqtga to'g'ri kelsa darhol
+o'chiriladi (`prune_idle`). "Odam bor" vaqtlari bazadan: sessiyalar, treklar (har qanday
+kamerada odam ko'ringan vaqt, kalibrovkasiz ham bor) va sahnalashtirilgan yozuvlar; oldin va
+keyin `session_margin_s` zaxira bilan.
 
 Video qayta kodlanmaydi (`-c copy`), 60 soniyalik segmentlarga bo'linadi:
     <DATA_DIR>/recordings/<camera_id>/YYYYMMDD-HHMMSS.mkv   (segment boshlangan mahalliy vaqt)
@@ -158,6 +164,68 @@ def cleanup(
     return removed
 
 
+def merge_intervals(iv: list[tuple[datetime, datetime]], margin_s: float
+                    ) -> list[tuple[datetime, datetime]]:  # fmt: skip
+    m = timedelta(seconds=margin_s)
+    out: list[tuple[datetime, datetime]] = []
+    for a, b in sorted((a - m, b + m) for a, b in iv):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
+               margin_s: float = 15, min_age_s: float = 120, since: datetime | None = None,
+               now: datetime | None = None) -> int:  # fmt: skip
+    """Yopilgan segmentlardan xonada odam bo'lmagan vaqtdagilarini o'chiradi (mahalliy vaqt).
+
+    `activity`: odam bo'lgan oraliqlar. Segment tugaganiga `min_age_s` o'tmagan bo'lsa tegilmaydi
+    (yangi trek bazaga hali yozilmagan bo'lishi mumkin). `since` dan eskilari tekshirilmaydi."""
+    now = now or datetime.now()
+    iv = merge_intervals(activity, margin_s)
+    removed = 0
+    for cam_dir in recordings.iterdir() if recordings.exists() else []:
+        if not cam_dir.is_dir():
+            continue
+        segs = list_segments(cam_dir)
+        for seg in segs[:-1]:  # oxirgisi yozilmoqda
+            if since is not None and seg.end < since:
+                continue
+            if (now - seg.end).total_seconds() < min_age_s:
+                continue
+            if not any(a < seg.end and seg.start < b for a, b in iv):
+                seg.path.unlink(missing_ok=True)
+                removed += 1
+    return removed
+
+
+def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
+                       ) -> list[tuple[datetime, datetime]]:  # fmt: skip
+    """Bazadan "xonada odam bor" oraliqlari (mahalliy vaqtga o'tkazilgan, tz siz). Tugamagan
+    yozuv hozirgacha deb olinadi, lekin `open_max_h` dan eski tugamaganlar (jarayon to'xtab
+    yopilmay qolgan treklar) hisobga olinmaydi."""
+    from sqlalchemy import and_, or_, select
+
+    from app.storage.models import PersonSession, StagedTake, Track
+
+    now = datetime.now().astimezone()
+    open_from = now - timedelta(hours=open_max_h)
+
+    def local(d: datetime | None) -> datetime:
+        return (d or now).astimezone().replace(tzinfo=None)
+
+    out = []
+    for a, b in ((Track.started_at, Track.ended_at),
+                 (PersonSession.started_at, PersonSession.ended_at),
+                 (StagedTake.started_at, StagedTake.ended_at)):  # fmt: skip
+        cond = or_(b >= since_utc, and_(b.is_(None), a >= open_from))
+        rows = db.execute(select(a, b).where(cond)).all()
+        out += [(local(x), local(y)) for x, y in rows]
+    return out
+
+
 def _free_ratio(path: Path) -> float:
     u = shutil.disk_usage(path)
     return u.free / u.total if u.total else 1.0
@@ -286,7 +354,7 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    last_cleanup = 0.0
+    last_cleanup = last_prune = 0.0
 
     while not stop.is_set():
         try:
@@ -313,6 +381,22 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                 r.set(key, json.dumps(cur))
         except Exception as e:  # noqa: BLE001 - baza/Redis uzilsa ham yozish davom etadi
             logger.error("recorder sikli xatosi: {}", e)
+        if time.time() - last_prune > 60:  # faqat sessiyalar videosi qoladi
+            from app.storage.retention import SETTINGS_KEY as RKEY
+            from app.storage.retention import RetentionSettings as RS
+            from app.storage.settings import get_setting as _gs
+
+            try:
+                since = datetime.now() - timedelta(hours=6)
+                with SessionLocal() as db:
+                    margin = _gs(db, RKEY, RS).session_margin_s
+                    act = activity_intervals(db, since.astimezone() - timedelta(hours=1))
+                n = prune_idle(rec_root, act, margin_s=margin, since=since)
+                if n:
+                    logger.info("Odamsiz vaqt yozuvlari o'chirildi: {} segment", n)
+            except Exception as e:  # noqa: BLE001
+                logger.error("sessiyasiz yozuvlarni tozalash xatosi: {}", e)
+            last_prune = time.time()
         if time.time() - last_cleanup > 600:
             from app.storage.retention import SETTINGS_KEY, RetentionSettings, purge_db
             from app.storage.settings import get_setting

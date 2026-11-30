@@ -31,7 +31,8 @@ DEFAULTS = {
 }
 # har vazifa uchun asosiy sinov ko'rsatkichi (katta = yaxshi)
 METRIC = {"detector": "map50", "pose": "ap", "face_recognizer": "tar_at_far",
-          "reid": "rank1", "hand_action": "macro_f1", "money_detector": "map50"}  # fmt: skip
+          "reid": "rank1", "reid_adapter": "rank1", "hand_action": "macro_f1",
+          "money_detector": "map50"}  # fmt: skip
 
 
 def sha256(path: Path) -> str:

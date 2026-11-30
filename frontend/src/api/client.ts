@@ -186,10 +186,10 @@ export interface AppearanceSettings {
 
 // --- Sessiyalar va hodisalar ---
 export type EventType =
-  | 'session_open' | 'session_close' | 'desk_take' | 'desk_cross' | 'hand_contact' | 'money_transfer'
+  | 'session_open' | 'session_close' | 'desk_take' | 'desk_put' | 'desk_cross' | 'hand_contact' | 'money_transfer'
   | 'handshake' | 'item_transfer' | 'after_hours' | 'camera_offline' | 'camera_blocked' | 'camera_frozen' | 'camera_moved'
 export const eventTypeLabel: Record<EventType, string> = {
-  session_open: 'Kirdi', session_close: 'Chiqdi', desk_take: 'Stoldan olish', desk_cross: 'Stol chegarasidan o\'tish',
+  session_open: 'Kirdi', session_close: 'Chiqdi', desk_take: 'Mijoz stoldan oldi', desk_put: "Mijoz stolga qo'ydi", desk_cross: 'Stol chegarasidan o\'tish',
   hand_contact: "Qo'l kontakti", money_transfer: "Pul uzatish", handshake: "Qo'l berib ko'rishish", item_transfer: 'Narsa uzatish',
   after_hours: 'Ishdan tashqari vaqtda', camera_offline: 'Kamera uzildi', camera_blocked: 'Kamera to\'sildi',
   camera_frozen: 'Kadr qotdi', camera_moved: 'Kamera surildi',

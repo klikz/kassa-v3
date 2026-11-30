@@ -89,7 +89,8 @@ class SessionCloseReason(enum.StrEnum):
 class EventType(enum.StrEnum):
     session_open = "session_open"
     session_close = "session_close"
-    desk_take = "desk_take"  # stoldan narsa olish
+    desk_take = "desk_take"  # mijoz stoldan narsa oldi
+    desk_put = "desk_put"  # mijoz stolga narsa qo'ydi
     desk_cross = "desk_cross"  # mijoz kassir tomoniga o'tdi / kassir tomonidan oldi
     hand_contact = "hand_contact"  # model tayyor bo'lguncha
     money_transfer = "money_transfer"
@@ -496,3 +497,33 @@ class StagedTake(TimestampMixin, Base):
     by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     clips: Mapped[dict[str, str] | None] = mapped_column(JsonType)  # kamera -> mp4 yo'li
     valid: Mapped[bool] = mapped_column(Boolean, default=True)  # xato olingan bo'lsa False
+
+
+class LabelSample(TimestampMixin, Base):
+    """O'qitish uchun rasm namunasi: qo'l kontaktida avtomatik olinadi, admin belgilaydi.
+
+    `image_path` - admin ko'radigan rasm (qo'llar kontur bilan belgilangan), `data_path` - model
+    kirishi (kontursiz kesmalar, `.npz`). Bo'linish (train/val/test) yaratilganda qotiriladi.
+    """
+
+    __tablename__ = "label_samples"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), default="hand", index=True)
+    event_id: Mapped[int | None] = mapped_column(
+        ForeignKey("events.id", ondelete="SET NULL"), index=True
+    )
+    camera_id: Mapped[str | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    image_path: Mapped[str] = mapped_column(String(512))
+    data_path: Mapped[str] = mapped_column(String(512))
+    suggestion: Mapped[str | None] = mapped_column(String(32))
+    suggestion_source: Mapped[str | None] = mapped_column(String(32))  # ssenariy | model
+    suggestion_score: Mapped[float | None] = mapped_column(Float)
+    label: Mapped[str | None] = mapped_column(String(32), index=True)
+    labeled_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    labeled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    split: Mapped[str] = mapped_column(String(8), default="train")
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JsonType)

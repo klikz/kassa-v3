@@ -8,9 +8,10 @@
   enining `contact_ratio` qismidan yaqin, `contact_min_s` davomida -> hodisa (turi aniqlanmaydi).
 - Kassir tomoniga o'tish (T4.4): mijoz qo'li stol o'rta chizig'idan kassir tomoniga `cross_margin`
   dan ko'p o'tsa yoki mijoz tanasi kassir tomoni zonasiga kirsa -> yuqori darajali hodisa.
-- Stoldan olish (T4.2): stol yuzasi qo'llar kirishidan oldin va chiqqandan keyin solishtiriladi;
-  o'zgargan joyda qirralar kamaygan (buyum ketgan) -> "olish", ko'paygan -> "qo'yish" (yozilmaydi).
-  Kim olgani: oxirgi marta shu joyga eng yaqin bo'lgan qo'l egasi.
+- Stoldan olish va stolga qo'yish (T4.2): stol yuzasi qo'llar kirishidan oldin va chiqqandan keyin
+  solishtiriladi; o'zgargan joyda qirralar kamaygan (buyum ketgan) -> "olish", ko'paygan ->
+  "qo'yish". Kim qilgani: oxirgi 3 s ichida shu joyga eng yaqin bo'lgan qo'l egasi. Faqat kirgan
+  odam (mijoz) harakati yoziladi: kassir yoki xodim bo'lsa, yoki qo'l egasi topilmasa, hodisa yo'q.
 """
 
 from __future__ import annotations
@@ -360,18 +361,23 @@ class DeskTracker:
             return None
         e_before = float((cv2.Canny(before, 40, 120) > 0)[diff > 0].mean())
         e_after = float((cv2.Canny(after, 40, 120) > 0)[diff > 0].mean())
-        if e_before <= e_after:
-            return None  # qirralar ko'paydi: buyum qo'yildi
+        if e_before == e_after:
+            return None
+        kind = "desk_take" if e_before > e_after else "desk_put"  # qirralar ko'paysa qo'yildi
         ys, xs = np.nonzero(diff)
         c = np.array([xs.mean() / diff.shape[1], ys.mean() / diff.shape[0]])
         # kim oldi: o'zgargan joyga oxirgi 3 s ichida eng yaqin bo'lgan qo'l
         cands = [(np.linalg.norm(pt - c), tid) for tid, (t, pt) in self.last_hand_at.items()
                  if ts - t < 3.0]  # fmt: skip
         owner = min(cands)[1] if cands else None
-        role = self.roles.get(owner) if owner is not None else None
-        conf = float(np.clip(0.4 + area * 20 + (e_before - e_after), 0.3, 0.9))
-        persons = [self._pinfo(owner, role)] if owner is not None else []
-        return DeskEvent("desk_take", self.hands_left_at - 1.0, ts, persons, round(conf, 3),
+        if owner is None:
+            return None
+        role = self.roles.get(owner)
+        info = self._pinfo(owner, role)
+        if role == "cashier" or info["staff"]:
+            return None  # kassir harakati kuzatilmaydi
+        conf = float(np.clip(0.4 + area * 20 + abs(e_before - e_after), 0.3, 0.9))
+        return DeskEvent(kind, self.hands_left_at - 1.0, ts, [info], round(conf, 3),
                          {"area": round(area, 4), "at": [round(float(c[0]), 3),
                                                          round(float(c[1]), 3)]})  # fmt: skip
 

@@ -24,6 +24,7 @@ from app.web.routes import (
     cameras,
     dashboard,
     floorplan,
+    labeling,
     live,
     persons,
     schedule,
@@ -62,6 +63,7 @@ def protected_router() -> APIRouter:
     r.include_router(dashboard.router)
     r.include_router(staged.router)
     r.include_router(accuracy.router)
+    r.include_router(labeling.router)
     return r
 
 

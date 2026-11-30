@@ -63,7 +63,7 @@ Holat:
 - [ ] Joyida o'lchash: o'lchov paytida chiroqni 3-4 marta yoqib-o'chirish kerak.
 
 ## [~] T3.5 Video yig'ish
-- 1–2 hafta uzluksiz yozuv, ish va ishdan tashqari vaqt.
+- 1–2 hafta yozuv (faqat sessiyalar: xonada odam bo'lgan vaqt), ish va ishdan tashqari vaqt.
 - Yorug'lik (kun, kechqurun, IR) va odamlar soni bo'yicha xilma-xillik.
 
 **Natija:** saqlangan yozuvlar va qisqa tavsif jadvali.
@@ -72,6 +72,7 @@ Holat:
 - [x] Uzluksiz yozuv 2026-11-29 18:01 dan boshlandi (`app.capture.recorder`, 1 daqiqalik segmentlar, `data/recordings/<kamera>/`). Hozircha qo'lda ishga tushirilgan (systemd T7.2 da).
 - [x] Hajm: xona bo'sh paytda jami ~6 Mbit/s (umumiy 3.6, kassir 1.3, mijoz 1.2), kuniga ~65 GB; odamlar bilan ko'proq. Disk tizim diski bilan umumiy (550 GB bo'sh), shuning uchun yozuv hajmi chegarasi qo'shildi: `max_recordings_gb` (standart 300 GB) va minimal bo'sh joy 10%; chegaraga yetganda eng eski segmentlar o'chiriladi. 300 GB ~4-5 kunlik yozuv: 1-2 hafta uchun alohida disk yoki muhim kunlarni ko'chirib olish kerak.
 - [x] `tools/recordings_report.py`: kamera va kun bo'yicha soatlar, yozilgan vaqt, uzilishlar, hajm, yorug'lik (kunduz / kechqurun / IR), odamlar soni (`--people`), `--md` bilan markdown.
+- [x] Uzluksiz yozuv o'chirildi (2026-11-30, foydalanuvchi talabi): recorder segmentlarni yozib turadi, lekin yopilgan segment xonada hech kim bo'lmagan vaqtga to'g'ri kelsa ~2 daqiqadan keyin o'chiriladi (`prune_idle`). "Odam bor" vaqti bazadan: sessiyalar, treklar (har qanday kamerada odam, kalibrovkasiz ham) va sahnalashtirilgan yozuvlar, oldin/keyin `session_margin_s` (standart 15 s, `/settings`). Odam kirgan paytning boshi ham saqlanadi. Hodisa va sahnalashtirilgan yozuv kliplari shu videodan kesiladi.
 - [ ] 1-2 hafta yig'ish va jadval (`docs/recordings/jadval.md`).
 
 ## [~] T3.6 Sahnalashtirilgan yozuvlar

@@ -18,13 +18,15 @@ SETTINGS_KEY = "retention"
 
 
 class RetentionSettings(BaseModel):
-    segments_days: float = Field(default=7, ge=1, le=365)  # uzluksiz yozuv
+    segments_days: float = Field(default=7, ge=1, le=365)  # sessiyalar videosi
     clips_days: float = Field(default=90, ge=1, le=3650)  # hodisa kliplari
     samples_days: float = Field(default=30, ge=1, le=3650)  # kiyim namunalari (rasm)
     tracks_days: float = Field(default=30, ge=1, le=3650)
     guest_faces_days: float = Field(default=180, ge=7, le=3650)  # ko'rinmagan mehmon yuzlari
     min_free_ratio: float = Field(default=0.10, ge=0.01, le=0.5)
-    max_recordings_gb: float = Field(default=300, ge=10, le=100000)  # uzluksiz yozuv hajmi
+    max_recordings_gb: float = Field(default=300, ge=10, le=100000)  # sessiyalar videosi hajmi
+    # xonada odam bo'lgan vaqtdan oldin va keyin saqlanadigan qism (soniya)
+    session_margin_s: float = Field(default=15, ge=0, le=600)
 
 
 def _unlink(path: str | None) -> None:

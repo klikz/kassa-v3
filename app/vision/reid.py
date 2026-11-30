@@ -238,11 +238,32 @@ class FeatureCenter:
             self.sum = self.mean.astype(np.float64) * min(self.n, self.warmup)
 
 
+class ReidAdapter:
+    """O'z kameralarimizda o'qitilgan proyeksiya (T5.4, `train.reid_adapter`): markazlangan
+    re-ID vektori -> yangi fazo (L2 normallangan). ONNX: `x` (N, D) -> `y` (N, D2)."""
+
+    def __init__(self, path: Path):
+        from app.vision.models import _session
+
+        self.sess = _session(path, use_trt=False)
+        self.name = path.stem
+        self.dim = int(self.sess.get_outputs()[0].shape[1])
+
+    def __call__(self, v: np.ndarray) -> np.ndarray:
+        if not len(v):
+            return np.zeros((0, self.dim), np.float32)
+        (y,) = self.sess.run(["y"], {"x": np.ascontiguousarray(v, np.float32)})
+        return (y / (np.linalg.norm(y, axis=1, keepdims=True) + 1e-9)).astype(np.float32)
+
+
 class AppearanceExtractor:
     """Bir nechta kadrdagi ko'p odam uchun namunalar; re-ID bitta paketda."""
 
-    def __init__(self, model: ReidModel, thumb_h: int = 160):
+    def __init__(self, model: ReidModel, thumb_h: int = 160, adapter: ReidAdapter | None = None):
         self.model = model
+        self.adapter = adapter
+        # bazadagi namunalar shu nom bilan: adapter almashsa eski vektorlar bilan solishtirilmaydi
+        self.space_name = model.name + (f"+{adapter.name}" if adapter is not None else "")
         self.thumb_h = thumb_h
         self.center_full = FeatureCenter(model.dim)
         self.center_upper = FeatureCenter(model.dim)
@@ -277,6 +298,8 @@ class AppearanceExtractor:
             vecs = vecs.copy()
             vecs[0::2] = self.center_full.apply(vecs[0::2])
             vecs[1::2] = self.center_upper.apply(vecs[1::2])
+            if self.adapter is not None:
+                vecs = self.adapter(vecs)
         out: list[AppearanceObs | None] = []
         for (frame, _box, _kps, _o), p in zip(items, plan, strict=True):
             if p is None:

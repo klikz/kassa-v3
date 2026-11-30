@@ -84,8 +84,11 @@ class SessionStage:
         else:
             self.manager.doors, self.manager.cfg = doors, cfg
         if self.store is None or (fp_id and self.store.floorplan_id != fp_id):
-            model = getattr(getattr(self.appearance, "extractor", None), "model", None)
-            store = SessionStore(fp_id, getattr(model, "name", ""))
+            ext = getattr(self.appearance, "extractor", None)
+            name = getattr(ext, "space_name", None) or getattr(
+                getattr(ext, "model", None), "name", ""
+            )
+            store = SessionStore(fp_id, name)
             if self.store is not None:
                 store.db_ids, store.link_ids = self.store.db_ids, self.store.link_ids
             self.store = store

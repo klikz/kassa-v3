@@ -23,6 +23,7 @@ const Sessions = lazy(() => import('@/pages/Sessions'))
 const Dashboard = lazy(() => import('@/pages/Dashboard'))
 const Audit = lazy(() => import('@/pages/Audit'))
 const Staged = lazy(() => import('@/pages/Staged'))
+const Labeling = lazy(() => import('@/pages/Labeling'))
 const Accuracy = lazy(() => import('@/pages/Accuracy'))
 const SessionDetail = lazy(() => import('@/pages/SessionDetail'))
 const Events = lazy(() => import('@/pages/Events'))
@@ -83,6 +84,7 @@ export default function App() {
               <Route path="users" element={admin(<Users />)} />
               <Route path="users/:id" element={admin(<UserDetail />)} />
               <Route path="staged" element={admin(<Suspense fallback={<Loading />}><Staged /></Suspense>)} />
+              <Route path="labeling" element={admin(<Suspense fallback={<Loading />}><Labeling /></Suspense>)} />
               <Route path="audit" element={admin(<Suspense fallback={<Loading />}><Audit /></Suspense>)} />
               <Route path="profile" element={<Profile />} />
               <Route path="*" element={<NotFound />} />
