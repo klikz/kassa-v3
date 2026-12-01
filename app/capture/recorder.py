@@ -1,10 +1,10 @@
-"""`recorder` jarayoni: sessiyalar videosi (xonada odam bo'lgan vaqt), klip kesish, tozalash.
+"""`recorder` jarayoni: sessiyalar videosi, klip kesish, tozalash.
 
-Uzluksiz yozuv saqlanmaydi: ffmpeg segmentlarni yozib turadi (odam kirgan paytning boshi ham
-qolishi uchun), lekin yopilgan segment xonada hech kim bo'lmagan vaqtga to'g'ri kelsa darhol
-o'chiriladi (`prune_idle`). "Odam bor" vaqtlari bazadan: sessiyalar, treklar (har qanday
-kamerada odam ko'ringan vaqt, kalibrovkasiz ham bor) va sahnalashtirilgan yozuvlar; oldin va
-keyin `session_margin_s` zaxira bilan.
+Uzluksiz yozuv saqlanmaydi: ffmpeg segmentlarni yozib turadi (hodisadan oldingi vaqt ham
+qolishi uchun), lekin yopilgan segment sessiyaga to'g'ri kelmasa o'chiriladi (`prune_idle`).
+Saqlanadigan vaqtlar bazadan: sessiyalar (faqat hodisali tashriflar), sessiyaga bog'lanmagan
+hodisalar va sahnalashtirilgan yozuvlar; oldin va keyin `session_margin_s` zaxira bilan.
+Hodisasiz kirib chiqqan odamning videosi qolmaydi.
 
 Video qayta kodlanmaydi (`-c copy`), 60 soniyalik segmentlarga bo'linadi:
     <DATA_DIR>/recordings/<camera_id>/YYYYMMDD-HHMMSS.mkv   (segment boshlangan mahalliy vaqt)
@@ -177,12 +177,13 @@ def merge_intervals(iv: list[tuple[datetime, datetime]], margin_s: float
 
 
 def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
-               margin_s: float = 15, min_age_s: float = 120, since: datetime | None = None,
+               margin_s: float = 15, min_age_s: float = 180, since: datetime | None = None,
                now: datetime | None = None) -> int:  # fmt: skip
-    """Yopilgan segmentlardan xonada odam bo'lmagan vaqtdagilarini o'chiradi (mahalliy vaqt).
+    """Yopilgan segmentlardan keraksizlarini o'chiradi (mahalliy vaqt).
 
-    `activity`: odam bo'lgan oraliqlar. Segment tugaganiga `min_age_s` o'tmagan bo'lsa tegilmaydi
-    (yangi trek bazaga hali yozilmagan bo'lishi mumkin). `since` dan eskilari tekshirilmaydi."""
+    `activity`: saqlanadigan oraliqlar. Segment tugaganiga `min_age_s` o'tmagan bo'lsa tegilmaydi
+    (hodisa hali tasdiqlanib, sessiya yaratilmagan bo'lishi mumkin). `since` dan eskilari
+    tekshirilmaydi."""
     now = now or datetime.now()
     iv = merge_intervals(activity, margin_s)
     removed = 0
@@ -203,12 +204,13 @@ def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
 
 def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
                        ) -> list[tuple[datetime, datetime]]:  # fmt: skip
-    """Bazadan "xonada odam bor" oraliqlari (mahalliy vaqtga o'tkazilgan, tz siz). Tugamagan
-    yozuv hozirgacha deb olinadi, lekin `open_max_h` dan eski tugamaganlar (jarayon to'xtab
-    yopilmay qolgan treklar) hisobga olinmaydi."""
+    """Bazadan videosi saqlanadigan oraliqlar (mahalliy vaqtga o'tkazilgan, tz siz): sessiyalar,
+    sahnalashtirilgan yozuvlar va sessiyasiz qolgan (rad etilmagan) hodisalar. Tugamagan sessiya
+    va yozuv hozirgacha deb olinadi, lekin `open_max_h` dan eski tugamaganlari (jarayon to'xtab
+    yopilmay qolganlar) hisobga olinmaydi."""
     from sqlalchemy import and_, or_, select
 
-    from app.storage.models import PersonSession, StagedTake, Track
+    from app.storage.models import Event, EventStatus, EventType, PersonSession, StagedTake
 
     now = datetime.now().astimezone()
     open_from = now - timedelta(hours=open_max_h)
@@ -217,12 +219,21 @@ def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
         return (d or now).astimezone().replace(tzinfo=None)
 
     out = []
-    for a, b in ((Track.started_at, Track.ended_at),
-                 (PersonSession.started_at, PersonSession.ended_at),
+    for a, b in ((PersonSession.started_at, PersonSession.ended_at),
                  (StagedTake.started_at, StagedTake.ended_at)):  # fmt: skip
         cond = or_(b >= since_utc, and_(b.is_(None), a >= open_from))
         rows = db.execute(select(a, b).where(cond)).all()
         out += [(local(x), local(y)) for x, y in rows]
+    # sessiyasiz hodisa (eshik yoki kalibrovka yo'q, egasi kuzatilmagan)
+    visit_types = [t for t in EventType if not t.value.startswith(("session_", "camera_"))]
+    rows = db.execute(
+        select(Event.at, Event.ended_at).where(
+            Event.session_id.is_(None), Event.type.in_(visit_types),
+            or_(Event.status.is_(None), Event.status != EventStatus.rejected),
+            or_(Event.at >= since_utc, Event.ended_at >= since_utc),
+        )
+    ).all()  # fmt: skip
+    out += [(local(x), local(y or x)) for x, y in rows]
     return out
 
 
@@ -258,6 +269,8 @@ def record_command(cfg: SourceConfig, cam_dir: Path, segment_s: int = 60) -> lis
     cmd += [
         "-f", "segment", "-segment_time", str(segment_s), "-segment_atclocktime", "1",
         "-reset_timestamps", "1", "-strftime", "1", "-segment_format", "matroska",
+        # klaster 1 s: yozilayotgan segment oxiri ham tez diskda bo'ladi (klip kesish uchun)
+        "-segment_format_options", "cluster_time_limit=1000",
         str(cam_dir / f"{SEGMENT_FMT}{SEGMENT_EXT}"),
     ]  # fmt: skip
     return cmd
@@ -393,7 +406,7 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                     act = activity_intervals(db, since.astimezone() - timedelta(hours=1))
                 n = prune_idle(rec_root, act, margin_s=margin, since=since)
                 if n:
-                    logger.info("Odamsiz vaqt yozuvlari o'chirildi: {} segment", n)
+                    logger.info("Sessiyasiz vaqt yozuvlari o'chirildi: {} segment", n)
             except Exception as e:  # noqa: BLE001
                 logger.error("sessiyasiz yozuvlarni tozalash xatosi: {}", e)
             last_prune = time.time()

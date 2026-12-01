@@ -31,10 +31,37 @@ class FaceObs:
     pose: str  # old / chap / o'ng / yuqori / past
     yaw: float
     pitch: float
-    size_px: float  # yuz kengligi asl kadr pikselida
+    size_px: float  # yuz kengligi tahlil kadri pikselida
     det_score: float
     blur: float
     aligned: np.ndarray  # 112x112 BGR (namuna rasm uchun)
+    vector2: np.ndarray | None = None  # ikkinchi model (AuraFace) vektori
+    norm: float | None = None  # AuraFace vektori uzunligi (sifat); model yo'q bo'lsa None
+    sface_norm: float | None = None  # SFace vektori uzunligi
+    residual: float = 0.0  # 5 yuz nuqtasining standart shaklga moslashish xatosi (112 kadrda, px)
+    # yon yuz sifati: burchak va geometriya hisobga olinmagan (o'lcham, aniqlik, ishonch).
+    # Kassir kameralarga yon tomoni bilan o'tiradi: uning yuzlarining aksariyati shunday
+    profile_q: float = 0.0
+
+
+# 112x112 tekislangan yuzdagi standart nuqtalar (ko'zlar, burun, og'iz burchaklari)
+TEMPLATE = np.array(
+    [[38.29, 51.70], [73.53, 51.50], [56.03, 71.74], [41.55, 92.37], [70.73, 92.20]], np.float32
+)
+
+
+def alignment_residual(row: np.ndarray) -> float:
+    """Nuqtalarni burish, siljitish va masshtablash bilan standart shaklga eng yaxshi
+    moslagandagi o'rtacha xato (px). Yon va egilgan yuzda katta."""
+    pts = row[4:14].reshape(5, 2).astype(np.float64)
+    a, b = pts - pts.mean(0), TEMPLATE - TEMPLATE.mean(0)
+    var = float((a**2).sum(1).mean())
+    if var < 1e-6:
+        return 99.0
+    u, s, vt = np.linalg.svd(b.T @ a / 5)
+    d = np.diag([1.0, np.sign(np.linalg.det(u @ vt)) or 1.0])
+    p = float(np.trace(np.diag(s) @ d)) / var * a @ (u @ d @ vt).T + TEMPLATE.mean(0)
+    return float(np.sqrt(((p - TEMPLATE) ** 2).sum(1).mean()))
 
 
 def face_geometry(row: np.ndarray) -> tuple[float, float, float, bool]:
@@ -81,6 +108,26 @@ def quality_score(
     pose_f = float(np.clip(1.0 - max(abs(yaw) - 0.15, 0.0) / 0.6, 0.0, 1.0))
     det_f = float(np.clip((det_score - 0.6) / 0.3, 0.0, 1.0))
     return round(det_f * size_f * (0.3 + 0.7 * blur_f) * pose_f * kp_visible, 4)
+
+
+MAX_YAW = 0.45
+PITCH_RANGE = (0.2, 0.85)
+# Yon yuz (burchak filtridan o'tmagan): sifati shu ko'paytuvchi bilan, galereyada "yon" guruhi.
+# O'lchov (2026-12-01, kassir kamerasi va umumiy kamera, 2 daqiqa): kassir yuzlarining 99% i
+# yon tomondan, ulardan AuraFace normasi >= 14 va sifati >= 0.45 bo'lganlarining 184/185 tasi
+# galereyada to'g'ri odamga eng yaqin (median 0.48-0.63, ikkinchisidan farq 0.21-0.33).
+PROFILE_Q = 0.9
+PROFILE_POSE = "yon"
+
+
+def frontal_enough(yaw: float, pitch: float) -> bool:
+    """Tanish uchun yaroqli burchak: kuchli yon yoki juda egilgan yuz vektori ishonchsiz."""
+    return abs(yaw) <= MAX_YAW and PITCH_RANGE[0] <= pitch <= PITCH_RANGE[1]
+
+
+def face_matches_nose(row: np.ndarray, nose_xy: np.ndarray) -> bool:
+    """Topilgan yuz shu odamnikimi: yuz burni tana nuqtasidagi burunga yaqin."""
+    return float(np.linalg.norm(row[list(_NOSE)] - nose_xy)) <= 0.6 * float(row[2])
 
 
 def keypoint_face_visibility(kps: np.ndarray | None) -> float:
@@ -134,6 +181,7 @@ class FaceEngine:
         self.rec = cv2.FaceRecognizerSF.create(str(rec_path), "")
         self.crop_size = crop_size
         self.lock = threading.Lock()
+        self.second = None  # ikkinchi vektor modeli (`vision` o'rnatadi: face2.AuraFace)
 
     def _detect(self, img: np.ndarray) -> np.ndarray:
         self.det.setInputSize((img.shape[1], img.shape[0]))
@@ -143,14 +191,21 @@ class FaceEngine:
     def _observe(self, img: np.ndarray, row: np.ndarray, scale: float, kp_vis: float) -> FaceObs:
         aligned = self.rec.alignCrop(img, row)
         vec = self.rec.feature(aligned).reshape(-1).astype(np.float32)
-        vec /= np.linalg.norm(vec) + 1e-9
+        sface_norm = float(np.linalg.norm(vec))
+        vec /= sface_norm + 1e-9
         gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
         blur = float(cv2.Laplacian(gray, cv2.CV_64F).var())
         yaw, pitch, _, ok = face_geometry(row)
         size_px = float(row[2]) / scale
         q = quality_score(float(row[14]), size_px, blur, yaw, ok, kp_vis)
-        return FaceObs(vec, q, pose_label(yaw, pitch), yaw, pitch, size_px, float(row[14]),
-                       blur, aligned)  # fmt: skip
+        pq = round(quality_score(float(row[14]), size_px, blur, 0.0, True, kp_vis) * PROFILE_Q, 4)
+        vec2, norm = None, None
+        if self.second is not None:
+            vec2, norm = self.second.embed(aligned)
+        frontal = q > 0 and frontal_enough(yaw, pitch)
+        return FaceObs(vec, q, pose_label(yaw, pitch) if frontal else PROFILE_POSE, yaw, pitch,
+                       size_px, float(row[14]), blur, aligned, vec2, norm, sface_norm,
+                       alignment_residual(row), pq)  # fmt: skip
 
     def from_track(
         self, frame: np.ndarray, box: np.ndarray, kps: np.ndarray | None = None
@@ -164,6 +219,10 @@ class FaceEngine:
         crop = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_LINEAR)
         with self.lock:
             faces = self._detect(crop)
+            # qo'shni odamning yuzi kesmaga tushib qolsa olinmaydi
+            if len(faces) and kps is not None and len(kps) and kps[0, 2] >= 0.5:
+                nose = (kps[0, :2] - (x1, y1)) * k
+                faces = faces[[face_matches_nose(f, nose) for f in faces]]
             if not len(faces):
                 return None
             # bosh markaziga eng yaqin va ishonchli yuz

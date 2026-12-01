@@ -70,7 +70,7 @@ def api_guard(request: Request, db: Db, store: Store) -> Principal:
 
 
 def require_admin(p: Annotated[Principal, Depends(api_guard)]) -> Principal:
-    """Faqat admin ko'radigan sahifalar API'si (o'qish ham)."""
+    """Faqat admin chaqiradigan endpointlar (kuzatuvchi o'qiydiganlari `CurrentUser` oladi)."""
     if not p.is_admin:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Faqat admin uchun")
     return p

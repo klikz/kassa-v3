@@ -44,7 +44,7 @@ export default function Events() {
         {f.values.session_id && <Badge tone="blue">S{f.values.session_id} <button className="ml-1" onClick={() => f.set('session_id', '')}>×</button></Badge>}
         {f.values.camera_id && <Badge tone="blue">{f.values.camera_id} <button className="ml-1" onClick={() => f.set('camera_id', '')}>×</button></Badge>}
       </div>
-      <Card className="overflow-x-auto">
+      <Card className="flex flex-1 flex-col overflow-x-auto">
         {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : list.data.items.length === 0 ? (
           <Empty title="Hodisa yo'q" />
         ) : (

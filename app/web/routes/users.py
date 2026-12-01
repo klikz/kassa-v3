@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.storage.audit import audit
 from app.storage.models import User, UserRole
-from app.web.deps import AdminUser, Db, Store
+from app.web.deps import AdminUser, CurrentUser, Db, Store
 from app.web.security import hash_password
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -63,12 +63,12 @@ def _active_admins(db: Session) -> int:
 
 
 @router.get("", response_model=list[UserOut])
-def list_users(_: AdminUser, db: Db) -> list[User]:
+def list_users(_: CurrentUser, db: Db) -> list[User]:
     return list(db.scalars(select(User).order_by(User.id)))
 
 
 @router.get("/{user_id}", response_model=UserOut)
-def get_user(user_id: int, _: AdminUser, db: Db) -> User:
+def get_user(user_id: int, _: CurrentUser, db: Db) -> User:
     return _get(db, user_id)
 
 

@@ -27,10 +27,15 @@ def _line(img, p: Pose, pts3d, color, th=2):
     for a, b in zip(pts3d[:-1], pts3d[1:], strict=True):
         for t in np.linspace(0, 1, 25):
             dense.append(a + (b - a) * t)
-    uv = project(p, np.array(dense)) * [img.shape[1], img.shape[0]]
+    dense = np.array(dense)
+    uv = project(p, dense) * [img.shape[1], img.shape[0]]
+    # kadrdan ancha tashqaridagi nuqtani linza modeli kadr ichiga "qaytarib" qo'yadi (r katta
+    # bo'lganda manfiy k1): ideal (egriliksiz) proyeksiya kadr atrofida bo'lgan nuqtalargina
+    ideal = project(p.model_copy(update={"k1": 0.0}), dense)
+    near = np.isfinite(ideal).all(1) & (ideal > -0.25).all(1) & (ideal < 1.25).all(1)
     seg = []
-    for q in uv:
-        if np.isfinite(q).all() and np.abs(q).max() < 1e4:
+    for q, ok in zip(uv, near, strict=True):
+        if ok and np.isfinite(q).all() and np.abs(q).max() < 1e4:
             seg.append(q)
         elif len(seg) > 1:
             cv2.polylines(img, [np.array(seg, np.int32)], False, color, th, cv2.LINE_AA)
@@ -67,7 +72,12 @@ def render(img: np.ndarray, p: Pose, plan) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("camera")
-    ap.add_argument("pose", help="JSON: yaw, pitch, roll, hfov, k1, x, y, height")
+    ap.add_argument(
+        "pose",
+        nargs="?",
+        default="{}",
+        help="JSON: yaw, pitch, roll, hfov, k1, x, y, height (yo'q: chizmadagi model)",
+    )
     ap.add_argument("--plan", help="chizmaga JSON o'zgartirish (room, doors, desks)")
     ap.add_argument("--frame")
     ap.add_argument("--out")
@@ -90,7 +100,7 @@ def main() -> None:
     cam = next(c for c in plan.cameras if c.camera_id == args.camera)
     rec = get_settings().data_dir / "recordings" / args.camera
     img = cv2.imread(args.frame) if args.frame else frame_from_recording(rec)
-    base = {"x": cam.x, "y": cam.y, "height": cam.height, "yaw": cam.yaw,
+    base = {"x": cam.x, "y": cam.y, "height": cam.height, "yaw": cam.yaw, **(cam.model or {}),
             "aspect": img.shape[1] / img.shape[0]}  # fmt: skip
     p = Pose(**{**base, **json.loads(args.pose)})
     out = render(img, p, plan)

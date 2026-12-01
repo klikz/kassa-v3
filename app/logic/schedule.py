@@ -55,7 +55,8 @@ def is_work_time(at: datetime, weekly: list[Interval], holidays: list[HolidayRul
 class AfterHoursConfig:
     min_visible_s: float = 3.0  # bitta kamerada uzluksiz ko'rinish
     staff_grace_s: float = 5.0  # shu vaqt ichida xodim deb tanilmasa ogohlantirish
-    cooldown_s: float = 600.0  # bir xil hodisa uchun takroriy xabar oralig'i
+    # ogohlantirishlar orasidagi eng kam oraliq (0: har odamga alohida xabar, takror yo'q)
+    cooldown_s: float = 0.0
     max_gap_s: float = 1.0  # shundan uzun uzilish "uzluksiz" ko'rinishni buzadi
 
 
@@ -67,6 +68,7 @@ class _Track:
     staff: bool = False
     recorded: bool = False
     alerted: bool = False
+    intruded: bool = False
 
 
 @dataclass
@@ -74,6 +76,7 @@ class Decision:
     record: bool = False  # hodisa sifatida yozish (darhol, tasdiqlangan ko'rinish)
     alert: bool = False  # Telegram ogohlantirish
     reason: str = ""
+    intruder: bool = False  # kutish muddatidan keyin ham xodim emas (trekka bir marta)
 
 
 class AfterHoursGuard:
@@ -81,8 +84,10 @@ class AfterHoursGuard:
 
     Soxta signalni kamaytirish: odam `min_visible_s` uzluksiz ko'rinishi yoki bir vaqtda
     ikki xil kamerada ko'rinishi kerak (soya, chiroq, hasharot filtrlanadi).
-    Tasdiqlangandan keyin `staff_grace_s` ichida xodim deb tanilmasa ogohlantirish beriladi
-    (yuz ko'rinmasa ham). Ogohlantirishlar `cooldown_s` bilan cheklanadi.
+    Tasdiqlangan har odamga `staff_grace_s` dan keyin bitta ogohlantirish beriladi (xodim deb
+    tanilgan bo'lsa ham: ishdan tashqari vaqtdagi hamma narsa yuboriladi, xabarda kimligi
+    ko'rinadi). Xodim deb tanilmagani esa begona (`intruder`): unga sessiya ochiladi.
+    `cooldown_s` > 0 bo'lsa ogohlantirishlar shu oraliq bilan cheklanadi.
     """
 
     def __init__(self, cfg: AfterHoursConfig | None = None) -> None:
@@ -98,6 +103,7 @@ class AfterHoursGuard:
             if track_id in self.tracks:  # uzilishdan keyin: holatni saqlab, vaqtni qayta boshlash
                 old = self.tracks[track_id]
                 tr.staff, tr.recorded, tr.alerted = old.staff, old.recorded, old.alerted
+                tr.intruded = old.intruded
             self.tracks[track_id] = tr
         tr.last_seen = ts
         tr.cameras[camera_id] = ts
@@ -111,14 +117,16 @@ class AfterHoursGuard:
             tr.recorded = True
             d.record = True
             d.reason = "ikki kamerada" if multi else f"{c.min_visible_s:g} s uzluksiz"
-        if tr.staff or tr.alerted:
+        if not tr.staff and not tr.intruded and ts - tr.first_seen >= c.staff_grace_s:
+            tr.intruded = d.intruder = True
+        if tr.alerted:
             return d
         cooled = self._last_alert is None or ts - self._last_alert >= c.cooldown_s
         if ts - tr.first_seen >= c.staff_grace_s and cooled:
             tr.alerted = True
             self._last_alert = ts
             d.alert = True
-            d.reason = d.reason or "xodim deb tanilmadi"
+            d.reason = d.reason or ("xodim" if tr.staff else "xodim deb tanilmadi")
         return d
 
     def forget_older_than(self, ts: float, age_s: float = 60.0) -> None:

@@ -14,6 +14,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from app.capture.cameras import grab_snapshot, source_config
 from app.config import get_settings
@@ -45,6 +46,7 @@ class PersonOut(BaseModel):
     note: str
     face_threshold: float | None
     face_count: int
+    photo_face_id: int | None = None  # ro'yxatda ko'rsatiladigan eng yaxshi yuz rasmi
     merged_into_id: int | None = None
     enrollment_complete: bool | None = None
     first_seen_at: datetime | None
@@ -99,7 +101,22 @@ def _get(db: Db, pid: int) -> Person:
     return p
 
 
-def _out(db: Db, p: Person, count: int | None = None) -> PersonOut:
+def _photos(db: Db, ids: list[int]) -> dict[int, int]:
+    """Har shaxsning eng yaxshi rasmli yuzi: avval old rakurs, keyin sifat bo'yicha."""
+    f = FaceEmbedding
+    rows = db.execute(
+        select(f.person_id, f.id)
+        .ext(distinct_on(f.person_id))
+        .where(f.person_id.in_(ids), f.image_path.is_not(None))
+        .order_by(f.person_id, (f.pose == "old").desc(), f.quality.desc(), f.id)
+    ).all()
+    return dict(rows)
+
+
+def _out(db: Db, p: Person, count: int | None = None,
+         photos: dict[int, int] | None = None) -> PersonOut:  # fmt: skip
+    if photos is None:
+        photos = _photos(db, [p.id])
     if count is None:
         count = db.scalar(select(func.count()).where(FaceEmbedding.person_id == p.id)) or 0
     complete = None
@@ -107,7 +124,8 @@ def _out(db: Db, p: Person, count: int | None = None) -> PersonOut:
         complete = repo.enrollment(db, p.id)["complete"]
     return PersonOut(
         id=p.id, name=p.name, role=p.role, note=p.note, face_threshold=p.face_threshold,
-        face_count=count, merged_into_id=p.merged_into_id, enrollment_complete=complete,
+        face_count=count, photo_face_id=photos.get(p.id), merged_into_id=p.merged_into_id,
+        enrollment_complete=complete,
         first_seen_at=p.first_seen_at,
         last_seen_at=p.last_seen_at, created_at=p.created_at,
     )  # fmt: skip
@@ -161,7 +179,8 @@ def list_persons(
             .group_by(FaceEmbedding.person_id)
         ).all()
     )
-    return [_out(db, p, counts.get(p.id, 0)) for p in rows]
+    photos = _photos(db, [p.id for p in rows])
+    return [_out(db, p, counts.get(p.id, 0), photos) for p in rows]
 
 
 @router.post("", response_model=PersonDetail, status_code=201)
@@ -173,6 +192,29 @@ def create_person(body: PersonIn, p: AdminUser, db: Db) -> PersonDetail:
     db.commit()
     repo.bump_version(get_redis())
     return _detail(db, person)
+
+
+class StaffSuggestion(PersonOut):
+    seat_seconds: float
+    seat_days: int
+
+
+@router.get("/staff-suggestions", response_model=list[StaffSuggestion])
+def staff_suggestions(_: CurrentUser, db: Db) -> list[StaffSuggestion]:
+    """Kassir joyida oxirgi kunlarda uzoq turgan mehmonlar (`app/logic/staffhint.py`)."""
+    from app.logic.staffhint import MIN_SECONDS, totals
+
+    tot = {pid: r for pid, r in totals(get_redis()).items() if r["seconds"] >= MIN_SECONDS}
+    if not tot:
+        return []
+    rows = db.scalars(select(Person).where(
+        Person.id.in_(tot), Person.role == PersonRole.guest, Person.is_deleted.is_(False),
+        Person.merged_into_id.is_(None))).all()  # fmt: skip
+    photos = _photos(db, [p.id for p in rows])
+    out = [StaffSuggestion(**_out(db, p, None, photos).model_dump(),
+                           seat_seconds=round(tot[p.id]["seconds"]),
+                           seat_days=tot[p.id]["days"]) for p in rows]  # fmt: skip
+    return sorted(out, key=lambda s: -s.seat_seconds)
 
 
 @router.get("/{pid}", response_model=PersonDetail)

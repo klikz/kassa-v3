@@ -5,6 +5,7 @@ Kassa xonasidagi hodisalarni kameralar orqali avtomatik aniqlab, yozib boradigan
 
 Kelishilgan talablar:
 - Har bir kirgan odam bazaga qo'shiladi, ismini UI'dan o'zgartirish mumkin. Kassirlar va kassa xodimlari uchun alohida ro'yxat.
+- (2026-11-30) Sessiya faqat tasdiqlangan hodisada (oldi-berdi, stol hodisalari, ishdan tashqari begona) ochiladi va hodisadan 10 s oldin boshlanadi; hodisasiz tashrifning sessiyasi, xabari va videosi bo'lmaydi.
 - Sessiya odam chiqib ketganda yopiladi (qisqa chiqib qaytsa, o'sha sessiya davom etadi).
 - Stoldan narsa olish har kim uchun yoziladi, kim olgani bilan. Begona olsa Telegramga ogohlantirish.
 - Pul berishni oddiy qo'l berib so'rashishdan ajratish.
@@ -46,7 +47,7 @@ Joylashtirish qoidalari:
 
 Talab: IP, RTSP, PoE, kassa kameralari 4 MP, umumiy 8 MP, H.265, WDR, IR tungi ko'rish, 25 fps, qat'iy IP manzil. Kompyuterga simli LAN, PoE switch.
 
-Disk: uzluksiz yozuv saqlanmaydi, faqat xonada odam bo'lgan vaqt (sessiyalar, oldin/keyin 15 s) videosi 7 kun; to'liq yozuv 3 kamera ≈ 65-150 GB/kun bo'lgani uchun hajm xonaning bandligiga bog'liq. Hodisa kliplari 90 kun saqlanadi (sozlanadi).
+Disk: uzluksiz yozuv saqlanmaydi, faqat sessiyalar (hodisali tashriflar, oldin/keyin 15 s) videosi 7 kun; to'liq yozuv 3 kamera ≈ 65-150 GB/kun bo'lgani uchun hajm hodisalar soniga bog'liq. Hodisa kliplari 90 kun saqlanadi (sozlanadi).
 
 GPU: RTX 4090 (24 GB). Bu zaxira aniqlikka sarflanadi:
 - Barcha kameralar 25 kadr/s da tahlil qilinadi (umumiy ham).
@@ -157,7 +158,7 @@ Chizmadan avtomatik olinadi: eshik zonasi va kirish/chiqish chiziqlari, stol zon
 ## Hodisalar mantig'i
 **Umumiy trek.** Har kameradagi odam pol xaritasiga proyeksiya qilinadi va xona bo'yicha bitta umumiy trek yuritiladi. Bir nechta kamera bir odamni ko'rsa, ular birlashtiriladi. Xonada odam kam bo'lgani uchun har yangi ko'rinish ochiq sessiyalarga umumiy optimallash (Hungarian) bilan biriktiriladi. Xarajat: joy, vaqt, harakat yo'nalishi, bo'y (homografiyadan), kiyim, yuz. Har birini alohida chegara bilan solishtirishdan bu aniqroq.
 
-**Sessiya.** Eshik datchigi va eshik kamerasi yo'q, shuning uchun kirish va chiqish umumiy kamerada eshik zonasidan o'tish yo'nalishi bo'yicha aniqlanadi. Kirish → sessiya ochiladi, kiyim va mavjud bo'lsa yuz saqlanadi → yuz bazadan qidiriladi → topilmasa yangi "Mehmon #N". Umumiy kamerada yuz sifati past bo'lsa, sessiya "yuzsiz" ochiladi va odam kassaga kelganda mijoz kamerasidagi sifatli yuz bilan bog'lanadi (shaxs aniqlanadi, kerak bo'lsa mavjud shaxsga birlashtiriladi). Ikki kishi birga kirib bitta trek bo'lib qolsa va keyin ikkiga ajralsa, sessiya ham ikkiga bo'linadi va ajralgan paytgacha bo'lgan hodisalar NOANIQ belgisini oladi. Chiqish chizig'idan tashqariga o'tish → yopiladi. "N daqiqa ko'rinmaslik" faqat zaxira usul va alohida belgi bilan ko'rsatiladi.
+**Sessiya.** Eshik datchigi va eshik kamerasi yo'q, shuning uchun kirish va chiqish umumiy kamerada eshik zonasidan o'tish yo'nalishi bo'yicha aniqlanadi. Kirish → tashrif xotirada boshlanadi (bazaga sessiya bo'lib birinchi tasdiqlangan hodisada yoziladi), kiyim va mavjud bo'lsa yuz saqlanadi → yuz bazadan qidiriladi → topilmasa yangi "Mehmon #N". Umumiy kamerada yuz sifati past bo'lsa, sessiya "yuzsiz" ochiladi va odam kassaga kelganda mijoz kamerasidagi sifatli yuz bilan bog'lanadi (shaxs aniqlanadi, kerak bo'lsa mavjud shaxsga birlashtiriladi). Ikki kishi birga kirib bitta trek bo'lib qolsa va keyin ikkiga ajralsa, sessiya ham ikkiga bo'linadi va ajralgan paytgacha bo'lgan hodisalar NOANIQ belgisini oladi. Chiqish chizig'idan tashqariga o'tish → yopiladi. "N daqiqa ko'rinmaslik" faqat zaxira usul va alohida belgi bilan ko'rsatiladi.
 
 **Kiyim bo'yicha tanish.** Umumiy kamera sessiya ochganda yuz bilan birga tashqi ko'rinishni ham saqlaydi: tana bo'yicha re-ID vektori (tanlangan re-ID modeli, almashtiriladigan interfeys), ustki va pastki kiyim ranglari, bir nechta rakursdagi namuna rasmlar. Kuzatuv davomida har kameradan yangi sifatli namunalar qo'shiladi (orqa, yon ko'rinish, kamera ranglari farqi). Yangi namuna faqat bog'lanish ishonchli bo'lganda qo'shiladi, aks holda xato ko'payib ketadi. Yuzi ko'rinmagan odam boshqa kamerada kiyimi bo'yicha ochiq sessiyalar orasidan topiladi. Kiyim namunasi faqat shu sessiyaga tegishli (ertaga kiyim o'zgaradi), doimiy tanish yuz bo'yicha. Xodimlar ham har xil kiyimda, shuning uchun kiyim bo'yicha tanish ular uchun ham kun davomida ishlaydi. Har kuni xodimning birinchi kirishida kiyimi yuz orqali shu kunga bog'lanadi. Umumiy kamera kirgan odamni boshdan oyoqqacha ko'rishi kerak. Kassa kameralari faqat yuqori tanani ko'radi, shuning uchun ular bilan solishtirishda faqat ustki kiyim ishlatiladi.
 
@@ -195,7 +196,7 @@ UI'da:
 Har bir hodisada: vaqt, kamera, sessiya, shaxs, ishonch darajasi, rasm, klip. Operator UI'da "to'g'ri / noto'g'ri" belgilaydi, bu keyingi o'qitishga ketadi.
 
 ## Aniqlikni sozlash jarayoni
-- **Sahnalashtirilgan yozuvlar ssenariy bilan:** har kassada, har xil odamlar va kiyimlar bilan, har sinfga 200+ namuna: pul berish (bir dona, dasta, buklangan), qo'l berib so'rashish, hujjat yoki telefon berish, shunchaki yaqin turish, stoldan olish, stolga qo'yish. Ssenariy ro'yxati va yozib olish vositasi `tools/` da.
+- **Sahnalashtirilgan yozuvlar ssenariy bilan:** har kassada, har xil odamlar va kiyimlar bilan, har sinfga 200+ namuna: pul berish, qo'l berib so'rashish, boshqa narsa uzatish, shunchaki yaqin turish, stoldan olish, stolga qo'yish. Ssenariy ro'yxati va yozib olish vositasi `tools/` da.
 - **Ovozsiz rejim (kamida 2 hafta):** Telegram o'chiq, hodisalar faqat yoziladi va operator belgilaydi. Shu davrda chegaralar har kamera va har hodisa turi uchun alohida sozlanadi.
 - **Ishonch foizini kalibrlash:** model ko'rsatgan 80% haqiqatda taxminan 80% to'g'ri bo'lishi uchun belgilangan ma'lumotda kalibrlanadi.
 - **Doimiy o'qitish:** operator "noto'g'ri" deb belgilagan hodisalar keyingi o'qitishga qiyin namuna sifatida qo'shiladi. Yangi model eski modeldan yomonroq bo'lmasa (bir xil test to'plamida) ishga tushiriladi.
@@ -214,13 +215,13 @@ Har bir hodisada: vaqt, kamera, sessiya, shaxs, ishonch darajasi, rasm, klip. Op
 | `/events`, `/events/:id` | Hodisalar | admin, kuzatuvchi |
 | `/persons`, `/persons/:id` | Shaxslar bazasi | admin, kuzatuvchi |
 | `/staff`, `/staff/:id` | Kassir va kassa xodimlari | admin, kuzatuvchi |
-| `/floorplan` | Xona chizmasi va kalibrovka | admin (kuzatuvchi faqat ko'radi) |
-| `/cameras`, `/cameras/:id/zones` | Kameralar va zonalar | admin |
+| `/floorplan` | Xona chizmasi va kalibrovka | admin, kuzatuvchi (faqat ko'rish) |
+| `/cameras`, `/cameras/:id/zones` | Kameralar va zonalar | admin, kuzatuvchi (faqat ko'rish) |
 | `/accuracy` | Aniqlik hisoboti | admin, kuzatuvchi |
-| `/schedule` | Ish jadvali | admin |
-| `/settings` | Telegram, saqlash muddati, chegaralar | admin |
-| `/users`, `/users/:id` | Foydalanuvchilar | admin |
-| `/audit` | Amallar jurnali | admin |
+| `/schedule` | Ish jadvali | admin, kuzatuvchi (faqat ko'rish) |
+| `/settings` | Telegram, saqlash muddati, chegaralar | admin, kuzatuvchi (faqat ko'rish) |
+| `/users`, `/users/:id` | Foydalanuvchilar | admin, kuzatuvchi (faqat ko'rish) |
+| `/audit` | Amallar jurnali | admin, kuzatuvchi (faqat ko'rish) |
 | `/profile` | O'z profili | admin, kuzatuvchi (faqat ko'rish) |
 
 **Auth.** Login va parol. Sessiya HttpOnly, SameSite cookie'da (server tomonda bekor qilinadi), CSRF himoyasi, parol argon2 xeshi, noto'g'ri urinishlarni cheklash. Rasm, klip, jonli oqim va WebSocket ham faqat kirgan foydalanuvchiga.
@@ -257,7 +258,7 @@ Tasdiqdan keyin avval 1–2-bosqich yoziladi. 4–6-bosqich real videoga bog'liq
 - Kiyim bo'yicha tanish: ikki kameradan olingan videoda to'g'ri bog'lanish ulushi (maqsad ≥85%, real videoda aniqlashtiriladi) va har bog'lanishda usul to'g'ri ko'rsatilishi.
 - `tools/replay`: yozib olingan videoni qayta o'tkazib, hodisalarni qo'lda belgilangan ro'yxat bilan solishtirish; har hodisa uchun precision/recall.
 - Web panelni brauzerda tekshirish (ism o'zgartirish, birlashtirish, jadval, foydalanuvchi yaratish, har URL to'g'ridan-to'g'ri ochilishi, yorug'/qorong'i mavzu, telefon o'lchami).
-- Auth testlari: kirmagan foydalanuvchi 401; kuzatuvchi barcha o'zgartiruvchi endpointlarda va admin sahifalari API'sida 403; o'chirilgan foydalanuvchi sessiyasi ishlamaydi; oxirgi admin o'chmaydi.
+- Auth testlari: kirmagan foydalanuvchi 401; kuzatuvchi barcha o'zgartiruvchi endpointlarda 403, sahifalarni o'qiy oladi; o'chirilgan foydalanuvchi sessiyasi ishlamaydi; oxirgi admin o'chmaydi.
 - Xona chizmasi: kalibrovka xatosi (chizmadagi ma'lum nuqtalar bo'yicha, maqsad ≤15 sm), bo'sh joylar ko'rsatilishi, chizma versiyasi o'zgarganda eski hodisalar buzilmasligi.
 - Model solishtirish hisoboti: har vazifa uchun nomzodlar aniqligi va kadr tezligi bir jadvalda.
 - Ikki bosqichli tekshiruv: qayta tekshiruvdan keyin soxta hodisalar ulushi qancha kamaygani.

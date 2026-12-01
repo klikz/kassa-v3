@@ -67,7 +67,7 @@ export default function Dashboard() {
       <PageHeader title="Boshqaruv paneli" description={`Bugun, ${new Date(d.now).toLocaleDateString('uz-UZ')}`} />
       {d.system.warnings.map((w) => <Alert key={w} tone="red">{w}</Alert>)}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Hozir xonada" value={d.open_sessions} to="/sessions?status=open" />
+        <Stat label="Ochiq sessiyalar" value={d.open_sessions} to="/sessions?status=open" />
         <Stat label="Bugungi sessiyalar" value={d.sessions_today} to="/sessions" />
         <Stat label="Noaniq sessiyalar (bugun)" value={d.ambiguous_today} to="/sessions?ambiguous=true" tone="amber" />
         <Stat label="Belgilanmagan hodisalar (7 kun)" value={d.unreviewed_events} to="/events?reviewed=false" tone="amber" />
@@ -102,7 +102,7 @@ export default function Dashboard() {
           </ul>
         </Card>
       </div>
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid flex-1 gap-4 lg:grid-cols-3">
         <Card className="p-5">
           <h2 className="mb-3 text-sm font-semibold">Bugungi hodisalar</h2>
           {events.length === 0 ? <p className="text-sm text-zinc-500">Hodisa yo'q.</p> : (

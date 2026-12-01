@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { History, Plus, Save, Trash2 } from 'lucide-react'
-import { api, type Camera, type Coverage, type Floorplan as FP, type FloorplanData } from '@/api/client'
+import { api, ApiError, type Camera, type Coverage, type Floorplan as FP, type FloorplanData } from '@/api/client'
 import PlanCanvas, { type Selection } from '@/components/PlanCanvas'
 import { Alert, Badge, Button, Card, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
 import { useIsAdmin } from '@/hooks/auth'
-import { isDark, useWidth } from '@/hooks/ui'
+import { fitWidth, isDark, useWidth, useWindowHeight } from '@/hooks/ui'
 import { cn, fmtDate } from '@/lib/utils'
 
 const Calibrate = lazy(() => import('./Calibrate'))
@@ -66,6 +66,7 @@ function Editor({ plan }: { plan: FP }) {
   const [coverage, setCoverage] = useState<Coverage | null>(null)
   const [showVersions, setShowVersions] = useState(false)
   const { ref, w } = useWidth<HTMLDivElement>()
+  const winH = useWindowHeight()
   const cams = useQuery({ queryKey: ['cameras'], queryFn: () => api<Camera[]>('/api/cameras'), enabled: admin })
   const [error, setError] = useState('')
 
@@ -84,7 +85,7 @@ function Editor({ plan }: { plan: FP }) {
   }, [data, admin])
 
   const save = useMutation({
-    mutationFn: () => api<FP>('/api/floorplan', { json: { data, comment } }),
+    mutationFn: () => api<FP>('/api/floorplan', { json: { data, comment, base_version: plan.version } }),
     onSuccess: (fp) => {
       qc.setQueryData(['floorplan'], fp)
       qc.invalidateQueries({ queryKey: ['floorplan-versions'] })
@@ -125,8 +126,8 @@ function Editor({ plan }: { plan: FP }) {
   }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[1fr_20rem]">
-      <div className="space-y-3">
+    <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex flex-col gap-3">
         {admin && (
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => add('desk')}><Plus className="size-4" /> Stol</Button>
@@ -141,9 +142,9 @@ function Editor({ plan }: { plan: FP }) {
             )}
           </div>
         )}
-        <Card className="overflow-hidden p-2">
-          <div ref={ref}>
-            <PlanCanvas data={data} width={w} coverage={coverage} selected={sel} onSelect={setSel} onChange={change} editable={admin} dark={isDark()} />
+        <Card className="flex flex-1 flex-col justify-center overflow-hidden p-2">
+          <div ref={ref} className="flex justify-center">
+            <PlanCanvas data={data} width={fitWidth(w, data.room.width / data.room.height, winH, 340)} coverage={coverage} selected={sel} onSelect={setSel} onChange={change} editable={admin} dark={isDark()} />
           </div>
         </Card>
         <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
@@ -162,7 +163,16 @@ function Editor({ plan }: { plan: FP }) {
             <Button className="w-full" onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty && plan.id !== null}>
               <Save className="size-4" /> {plan.id ? 'Yangi versiya sifatida saqlash' : 'Saqlash'}
             </Button>
-            {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+            {save.isError && (
+              <Alert tone="red">
+                {save.error.message}
+                {save.error instanceof ApiError && save.error.status === 409 && (
+                  <Button variant="secondary" className="mt-2 w-full" onClick={() => qc.invalidateQueries({ queryKey: ['floorplan'] })}>
+                    Oxirgi versiyani yuklash (o'zgarishlar yo'qoladi)
+                  </Button>
+                )}
+              </Alert>
+            )}
             {dirty && <p className="text-xs text-amber-600">Saqlanmagan o'zgarishlar bor</p>}
           </Card>
         )}

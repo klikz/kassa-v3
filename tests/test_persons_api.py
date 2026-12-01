@@ -59,6 +59,11 @@ def test_staff_enrollment_flow(client: Client, monkeypatch, tmp_path):
     fid = d["faces"][0]["id"]
     img = client.get(f"/api/persons/{pid}/faces/{fid}/image")
     assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    # ro'yxatdagi rasm: old rakursli yuzlardan biri
+    listed = next(x for x in client.get("/api/persons").json() if x["id"] == pid)
+    old = {f["id"] for f in d["faces"] if f["pose"] == "old" and f["has_image"]}
+    assert listed["photo_face_id"] in (old or {f["id"] for f in d["faces"]})
+    assert d["photo_face_id"] == listed["photo_face_id"]
 
     assert (
         client.post(f"/api/persons/{pid}/faces", files=files[:1], data={"pose": "yoq"}).status_code
@@ -76,10 +81,24 @@ def test_staff_enrollment_flow(client: Client, monkeypatch, tmp_path):
 def test_face_settings_api(client: Client):
     client.login("admin", "admin123")
     s = client.get("/api/settings/face").json()
-    assert s["threshold"] == 0.4
-    r = client.put("/api/settings/face", json={**s, "threshold": 0.45})
-    assert r.json()["threshold"] == 0.45
-    assert client.put("/api/settings/face", json={**s, "threshold": 2}).status_code == 422
+    assert s["vote"] == 0.46
+    r = client.put("/api/settings/face", json={**s, "vote": 0.5})
+    assert r.json()["vote"] == 0.5
+    assert client.put("/api/settings/face", json={**s, "vote": 2}).status_code == 422
+
+
+def test_staff_settings_api_reaches_vision(client: Client):
+    from app.storage.db import SessionLocal
+    from app.vision.staffstage import StaffStage
+
+    client.login("admin", "admin123")
+    s = client.get("/api/settings/staff").json()
+    assert s["reacquire_s"] == 30
+    assert client.put("/api/settings/staff", json={**s, "reacquire_s": 45}).status_code == 200
+    assert client.put("/api/settings/staff", json={**s, "body_ok": 2}).status_code == 422
+    stage = StaffStage(appearance=None, session_factory=SessionLocal)
+    stage.reload(1e9)
+    assert stage.tracker.cfg.reacquire_s == 45
 
 
 def test_appearance_settings_api(client: Client):
@@ -89,7 +108,7 @@ def test_appearance_settings_api(client: Client):
 
     client.login("admin", "admin123")
     s = client.get("/api/settings/appearance").json()
-    assert s["threshold"] == 0.62
+    assert s["threshold"] == 0.75
     assert client.put("/api/settings/appearance", json={**s, "threshold": 0.7}).status_code == 200
     assert client.put("/api/settings/appearance", json={**s, "margin": 1}).status_code == 422
     stage = AppearanceStage.__new__(AppearanceStage)
@@ -141,7 +160,7 @@ def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypat
 
     eng.vec = guest_v
     t2 = track(2)
-    for i in range(4):
+    for i in range(6):  # yangi mehmon uchun 5 ta sifatli kadr
         stage.process("cam-k1-customer", frame, [t2], None, 1000 + i)
     guest = t2.data["person"]
     assert guest["role"] == "mehmon" and guest["name"].startswith("Mehmon #")
@@ -205,3 +224,93 @@ def test_merge_moves_faces_sessions_events_and_delete(client: Client, monkeypatc
         assert db.get(PersonSession, s_id).person_id == a_id
     assert not __import__("pathlib").Path(fb_path).exists()
     assert client.get(f"/api/persons/{a_id}").status_code == 404
+
+
+def test_face_stage_ensemble_backfills_and_toggles(client: Client, monkeypatch, tmp_path):
+    import app.storage.faces as repo
+    from app.logic.faces import SETTINGS_KEY, FaceSettings
+    from app.storage.models import FaceEmbedding
+    from app.storage.settings import put_setting
+    from app.vision.facestage import FaceStage
+
+    monkeypatch.setattr(repo, "faces_dir", lambda: tmp_path / "faces")
+    with SessionLocal() as db:
+        p = Person(name="Ali", role=PersonRole.cashier)
+        db.add(p)
+        db.flush()
+        img = np.zeros((112, 112, 3), np.uint8)
+        repo.add_face(db, p.id, rand_vec(), quality=0.9, pose="old", image=img)
+        db.commit()
+
+    class Eng:
+        def second(self, aligned):
+            return np.ones(512, np.float32) / np.sqrt(512)
+
+    stage = FaceStage(Eng(), SessionLocal)
+    assert stage.ensemble and stage.gallery.vectors.shape == (1, 640)
+    assert stage.identifier.cfg.vote == FaceSettings().vote
+    with SessionLocal() as db:
+        assert db.query(FaceEmbedding).one().vector2 is not None
+        put_setting(db, SETTINGS_KEY, FaceSettings(ensemble=False))
+        db.commit()
+    stage.reload(force=True)
+    assert not stage.ensemble and stage.gallery.vectors.shape == (1, 128)
+    assert stage.identifier.cfg.vote == FaceSettings().for_mode(False).vote
+
+
+def test_seat_tally_counts_continuous_presence():
+    from datetime import date
+
+    from app.logic.staffhint import SeatTally, totals
+
+    class R(dict):
+        def pipeline(self, transaction=False):
+            return self
+
+        def hincrbyfloat(self, key, field, v):
+            self.setdefault(key, {})
+            self[key][field] = self[key].get(field, 0.0) + v
+
+        def expire(self, *_a):
+            pass
+
+        def execute(self):
+            pass
+
+        def hgetall(self, key):
+            return self.get(key, {})
+
+    t = SeatTally()
+    for i in range(21):
+        t.step(i * 0.5, {7})
+    t.step(30.0, {7})  # uzilish: hisoblanmaydi
+    t.step(30.5, set())
+    assert round(t.pending[7], 1) == 10.0
+    r = R()
+    t.flush(r, 100.0, date(2026, 11, 30))
+    assert totals(r, date(2026, 12, 1)) == {7: {"seconds": 10.0, "days": 1}}
+
+
+@requires_db
+def test_staff_suggestions_lists_long_seated_guests(client):
+    from datetime import date
+
+    from app.logic.staffhint import KEY
+    from app.storage.db import SessionLocal
+    from app.storage.models import Person, PersonRole
+
+    with SessionLocal() as db:
+        g, s = Person(name="Mehmon #16"), Person(name="Ali", role=PersonRole.cashier)
+        short = Person(name="Mehmon #3")
+        db.add_all([g, s, short])
+        db.commit()
+        ids = g.id, s.id, short.id
+    key = KEY + date.today().isoformat()
+    r = get_redis()
+    r.delete(key)
+    r.hset(key, mapping={str(ids[0]): 900, str(ids[1]): 5000, str(ids[2]): 60})
+    client.login("admin", "admin123")
+    res = client.get("/api/persons/staff-suggestions")
+    assert res.status_code == 200, res.text
+    assert [(x["id"], x["seat_seconds"]) for x in res.json()] == [(ids[0], 900)]
+    r.delete(key)

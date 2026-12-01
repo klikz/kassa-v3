@@ -10,12 +10,16 @@
   (faqat yangi kamera treklari uchun), yuz: boshqa shaxs = taqiq, o'sha shaxs = chegirma.
 - Biriktirilmagan kuzatuvlar: boshqa kameralarning yaqin turgan kuzatuvlari bilan bitta yangi
   umumiy trek ochiladi.
+- Umumiy trek shaxsi yopishqoq emas: u hozir shu trekka bog'langan kamera treklarining yuz
+  qarorlaridan olinadi. Yuzli kamera treki tugasa yoki boshqa umumiy trekka o'tsa shaxs ham
+  ketadi (aks holda chiqib ketgan odamning umumiy trekiga bog'langan yangi odam uning ismini
+  olardi).
 """
 
 from __future__ import annotations
 
 import itertools
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +45,7 @@ class FusionSettings(BaseModel):
         default_factory=lambda: {"cashier": 0.25, "general": 0.4, "customer": 0.5}
     )
     estimated_foot_factor: float = Field(default=2.0, ge=1, le=5)  # oyoq ko'rinmasa
+    label_min_hits: int = Field(default=5, ge=1, le=100)  # POL ismi uchun trek yoshi (sikl)
 
 
 @dataclass
@@ -51,6 +56,8 @@ class Obs:
     sigma: float
     person_id: int | None = None  # yuz bo'yicha
     extra: Any = None  # masalan kiyim profili
+    revoked: int | None = None  # yuz qarori bekor qilingan shaxs
+    waiting: bool = False  # kutish joyida
 
 
 class Kalman2D:
@@ -170,7 +177,8 @@ class FloorFusion:
 
     def _cost(self, o: Obs, g: GlobalTrack) -> float:
         cfg = self.cfg
-        if o.person_id is not None and g.person_id is not None and o.person_id != g.person_id:
+        known = None if g.person_id == o.revoked else g.person_id
+        if o.person_id is not None and known is not None and o.person_id != known:
             return INF
         # masofa noaniqlik bilan normallanadi: bashorat va o'lchov sigmasi
         d = float(np.linalg.norm(o.xy - g.xy))
@@ -196,14 +204,29 @@ class FloorFusion:
             g.kf.update(z, s)
             g.hits += 1
         g.last_ts = ts
+        g.data["waiting"] = any(o.waiting for o in lst)
         for o in lst:
             prev = self.bindings.get((o.camera_id, o.local_id))
             if prev is not None and prev != g.gid and prev in self.tracks:
                 self.tracks[prev].cameras.pop(o.camera_id, None)
             self.bindings[(o.camera_id, o.local_id)] = g.gid
             g.cameras[o.camera_id] = o.local_id
-            if o.person_id is not None and g.person_id is None:
-                g.person_id = o.person_id
+        self._face(g, lst)
+
+    def _face(self, g: GlobalTrack, lst: list[Obs]) -> None:
+        """Shaxs = hozir bog'langan kamera treklarining yuz qarori (ko'pchiligi)."""
+        faces: dict[tuple[str, int], int] = g.data.setdefault("faces", {})
+        for o in lst:
+            key = (o.camera_id, o.local_id)
+            if o.revoked is not None and faces.get(key) == o.revoked:
+                g.data["revoked"] = o.revoked
+            if o.person_id is not None:
+                faces[key] = o.person_id
+            else:  # kamera trekida yuz qarori yo'q (bekor qilingan yoki hali qilinmagan)
+                faces.pop(key, None)
+        for key in [k for k in faces if g.cameras.get(k[0]) != k[1]]:
+            del faces[key]  # kamera treki boshqa umumiy trekka o'tgan yoki tugagan
+        g.person_id = Counter(faces.values()).most_common(1)[0][0] if faces else None
 
     @staticmethod
     def _fuse(lst: list[Obs]) -> tuple[np.ndarray, float]:
@@ -237,6 +260,9 @@ class FloorFusion:
         g = self.tracks.get(gid) if gid is not None else None
         if g is not None and g.cameras.get(camera_id) == local_id:
             del g.cameras[camera_id]
+            faces = g.data.get("faces", {})
+            if faces.pop((camera_id, local_id), None) is not None:
+                g.person_id = Counter(faces.values()).most_common(1)[0][0] if faces else None
 
     def gid_of(self, camera_id: str, local_id: int) -> int | None:
         return self.bindings.get((camera_id, local_id))

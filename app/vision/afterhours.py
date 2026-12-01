@@ -3,8 +3,10 @@
 Jadval va bayramlar bazadan 60 s da bir o'qiladi. Ish vaqtidan tashqarida har ko'ringan odam
 `AfterHoursGuard` ga beriladi: kalit umumiy trek (bir odamni ko'rgan kameralar birga) yoki
 kamera treki. Tasdiqlangach (3 s uzluksiz yoki 2 kamera) hodisa darhol yoziladi (ramka
-chizilgan kadr bilan); 5 s ichida xodim deb tanilmasa Telegram ogohlantirish. Xodim =
-yuz bo'yicha (yoki sessiyasi orqali) kassir/kassa xodimi deb tanilgan.
+chizilgan kadr bilan); 5 s dan keyin har odamga Telegram ogohlantirish, xodim bo'lsa ham
+(xabarda kimligi). Xodim = yuz bo'yicha (yoki sessiyasi orqali) kassir/kassa xodimi deb
+tanilgan. Xodim deb tanilmagan odamga sessiya yaratiladi (`activator` =
+`SessionStage.activate`): uning zanjiri (rasmlar, video) sessiya tugagach yuboriladi.
 """
 
 from __future__ import annotations
@@ -41,8 +43,11 @@ class AfterHoursStage:
         cfg: AfterHoursConfig | None = None,
         clock: Callable[[], datetime] | None = None,
         models: dict[str, str] | None = None,
+        activator: Callable[[list[int], float], dict[int, int]] | None = None,
     ) -> None:
         self.Session = session_factory
+        self.activator = activator
+        self.seen_at: dict[str, float] = {}  # kalit -> hodisa yozilgan vaqt
         self.models = models or {}
         self.guard = AfterHoursGuard(cfg)
         self.clock = clock or (lambda: datetime.now().astimezone())
@@ -82,6 +87,8 @@ class AfterHoursStage:
                 d = self.guard.observe(key, cam, ts, is_staff(t))
                 if d.record:
                     self._record(key, cam, frame, t, ts, d.reason)
+                if d.intruder:  # xabardan oldin: unda sessiya raqami bo'lsin
+                    self._open_session(key, t, ts)
                 if d.alert:
                     self._alert(key, cam, frame, t, ts, d.reason)
         self.guard.forget_older_than(ts)
@@ -104,6 +111,7 @@ class AfterHoursStage:
     def _record(self, key: str, cam: str, frame, t, ts: float, reason: str) -> None:
         logger.warning("Ishdan tashqari vaqtda odam: {} ({}, {})", key, cam, reason)
         self.stats["recorded"] += 1
+        self.seen_at[key] = ts
         if self.Session is None:
             return
         from app.storage.models import Event, EventType
@@ -125,6 +133,25 @@ class AfterHoursStage:
                 self.events[key] = e.id
         except Exception as e:  # noqa: BLE001 - tahlil to'xtamasin
             logger.exception("hodisa yozilmadi: {}", e)
+
+    def _open_session(self, key: str, t, ts: float) -> None:
+        sid = (t.data.get("session") or {}).get("sid")
+        if self.activator is None or sid is None or self.Session is None:
+            return
+        pk = self.activator([sid], self.seen_at.get(key, ts)).get(sid)
+        event_id = self.events.get(key)
+        if pk is None or not event_id:
+            return
+        from app.storage.models import Event
+
+        try:
+            with self.Session() as db:
+                e = db.get(Event, event_id)
+                if e is not None:
+                    e.session_id = pk
+                    db.commit()
+        except Exception as e:  # noqa: BLE001
+            logger.exception("hodisa sessiyaga bog'lanmadi: {}", e)
 
     def _alert(self, key: str, cam: str, frame, t, ts: float, reason: str) -> None:
         self.stats["alerts"] += 1

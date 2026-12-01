@@ -65,6 +65,11 @@ class CameraPlacement(BaseModel):
     yaw: float = 0.0
     fov: float = Field(default=90.0, gt=5, le=180)  # gorizontal ko'rish burchagi
     range: float = Field(default=8.0, gt=0.5, le=50)  # odamni ishonchli ko'radigan masofa
+    # kalibrovkadan chiqqan to'liq kamera modeli (`camerapose.Pose`: x, y, height, yaw, pitch,
+    # roll, hfov, k1, aspect). Yuqoridagi maydonlar chizma va qamrov uchun (tahrirlanadi), bu esa
+    # kadr -> chizma hisobi uchun: linza egriligini tuzatadi va istalgan balandlikdagi tekislikka
+    # o'tkazadi (o'tirgan odamning yelkasi, stol yuzasi). `tools/calibrate_room` yozadi.
+    model: dict[str, float] | None = None
 
 
 class FloorplanData(BaseModel):
@@ -110,6 +115,32 @@ def desk_sides(d: Desk) -> dict[str, np.ndarray]:
     bottom = np.array([[-hw, hh], [hw, hh], [hw, hh + s], [-hw, hh + s]])
     cashier, customer = (top, bottom) if d.cashier_side == "top" else (bottom, top)
     return {"cashier_side": _transform(cashier, d), "customer_side": _transform(customer, d)}
+
+
+def desk_side(xy: np.ndarray, desks: list[Desk], margin_m: float = 0.6,
+              middle: float = 0.25) -> dict | None:  # fmt: skip
+    """Pol nuqtasi qaysi stolning qaysi tomonida: {"till", "side", "edge_m"} yoki None.
+
+    Stol o'qlari bo'yicha: uzunasiga stol chetidan `margin_m` gacha, eniga tomon zonasi
+    (`side_depth`) va yana `margin_m` gacha. Stol o'rtasiga juda yaqin (`middle` x eni)
+    nuqta noaniq. `edge_m`: stol chetidan masofa (manfiy: stol ustida)."""
+    best = None
+    for d in desks:
+        a = math.radians(d.rotation)
+        v = np.asarray(xy, float) - (d.x, d.y)
+        lx = v[0] * math.cos(a) + v[1] * math.sin(a)  # stol o'qlarida
+        ly = -v[0] * math.sin(a) + v[1] * math.cos(a)
+        hw, hh = d.w / 2, d.h / 2
+        if abs(lx) > hw + margin_m or abs(ly) < d.h * middle:
+            continue
+        edge = abs(ly) - hh
+        if edge > d.side_depth + margin_m:
+            continue
+        top = ly < 0
+        side = "cashier" if top == (d.cashier_side == "top") else "customer"
+        if best is None or edge < best["edge_m"]:
+            best = {"till": d.till, "side": side, "edge_m": round(float(edge), 2)}
+    return best
 
 
 def desk_divider(d: Desk) -> np.ndarray:

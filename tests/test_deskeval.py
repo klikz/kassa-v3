@@ -16,7 +16,7 @@ def ev(i, kind, take_i, sec, status="confirmed", roles=("cashier", "customer"), 
 
 def test_recall_precision_and_stage2():
     takes = [
-        take(0, "money_single"),
+        take(0, "money"),
         take(1, "handshake"),
         take(2, "near_no_contact"),
         take(3, "desk_take", "mijoz oladi"),
@@ -66,7 +66,7 @@ def test_recall_precision_and_stage2():
 
 
 def test_unknown_owner_and_ambiguous():
-    takes = [take(0, "desk_take"), take(1, "money_stack")]
+    takes = [take(0, "desk_take"), take(1, "money")]
     events = [ev(1, "desk_take", 0, 5, roles=(None,)), ev(2, "hand_contact", 1, 5, amb=True)]
     r = evaluate(takes, events)
     assert r["owner"]["desk_take"] == {

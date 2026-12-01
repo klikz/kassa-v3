@@ -15,6 +15,8 @@ from app.logic.faces import SETTINGS_KEY as FACE_KEY
 from app.logic.faces import FaceSettings
 from app.logic.sessions import SETTINGS_KEY as SESSIONS_KEY
 from app.logic.sessions import SessionSettings
+from app.logic.stafftrack import SETTINGS_KEY as STAFF_KEY
+from app.logic.stafftrack import StaffSettings
 from app.notify.telegram import (
     POLL_KEY,
     SETTINGS_KEY,
@@ -29,23 +31,23 @@ from app.notify.telegram import (
 )
 from app.storage.audit import audit
 from app.storage.faces import bump_version, load_face_settings
-from app.storage.models import EventType, TelegramChat, TelegramChatStatus, TelegramMessage
+from app.storage.models import TelegramChat, TelegramChatStatus, TelegramMessage
 from app.storage.retention import SETTINGS_KEY as RETENTION_KEY
 from app.storage.retention import RetentionSettings
 from app.storage.settings import get_setting, put_setting
-from app.web.deps import AdminUser, Db
+from app.web.deps import AdminUser, CurrentUser, Db
 from app.web.security import get_redis
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
-
-EVENT_TYPE_VALUES = {e.value for e in EventType}
 
 
 class TelegramOut(BaseModel):
     enabled: bool
     silent_mode: bool
-    default_event_types: list[str]
     panel_url: str
+    session_feed: bool
+    send_video: bool
+    event_gap_s: float
     has_token: bool
     bot_username: str
     bot_name: str
@@ -56,8 +58,10 @@ class TelegramOut(BaseModel):
 class TelegramIn(BaseModel):
     enabled: bool
     silent_mode: bool = True
-    default_event_types: list[str] = []
     panel_url: str = Field(default="", max_length=200, pattern=r"^(https?://\S+)?$")
+    session_feed: bool = True
+    send_video: bool = True
+    event_gap_s: float = Field(default=120, ge=0, le=3600)
 
 
 class TokenIn(BaseModel):
@@ -73,8 +77,10 @@ def _out(db: Db, cfg: TelegramSettings) -> TelegramOut:
     return TelegramOut(
         enabled=cfg.enabled,
         silent_mode=cfg.silent_mode,
-        default_event_types=cfg.default_event_types,
         panel_url=cfg.panel_url,
+        session_feed=cfg.session_feed,
+        send_video=cfg.send_video,
+        event_gap_s=cfg.event_gap_s,
         has_token=bool(cfg.bot_token),
         bot_username=cfg.bot_username,
         bot_name=cfg.bot_name,
@@ -83,23 +89,16 @@ def _out(db: Db, cfg: TelegramSettings) -> TelegramOut:
     )
 
 
-def _check_types(types: list[str]) -> list[str]:
-    bad = [t for t in types if t not in EVENT_TYPE_VALUES]
-    if bad:
-        raise HTTPException(422, f"Noma'lum hodisa turi: {', '.join(bad)}")
-    return list(dict.fromkeys(types))
-
-
 @router.get("/telegram", response_model=TelegramOut)
-def get_telegram(_: AdminUser, db: Db) -> TelegramOut:
+def get_telegram(_: CurrentUser, db: Db) -> TelegramOut:
     return _out(db, load_settings(db))
 
 
 @router.put("/telegram", response_model=TelegramOut)
 def put_telegram(body: TelegramIn, p: AdminUser, db: Db) -> TelegramOut:
     cfg = load_settings(db)
-    data = body.model_dump()
-    data["default_event_types"] = _check_types(body.default_event_types)
+    data = body.model_dump(exclude_unset=True)
+    data.setdefault("silent_mode", body.silent_mode)
     new = cfg.model_copy(update=data)
     put_setting(db, SETTINGS_KEY, new)
     audit(db, p.user, "settings_telegram", "settings", SETTINGS_KEY, data)
@@ -147,8 +146,6 @@ class ChatOut(BaseModel):
     status: TelegramChatStatus
     member_status: str
     active: bool  # bot hali chatda
-    event_types: list[str]
-    send_images: bool
     added_by: str
     created_at: datetime | None
     last_seen_at: datetime | None
@@ -157,8 +154,6 @@ class ChatOut(BaseModel):
 
 class ChatIn(BaseModel):
     status: TelegramChatStatus | None = None
-    event_types: list[str] | None = None
-    send_images: bool | None = None
 
 
 def _chat_out(c: TelegramChat) -> ChatOut:
@@ -171,8 +166,6 @@ def _chat_out(c: TelegramChat) -> ChatOut:
         status=c.status,
         member_status=c.member_status,
         active=c.member_status not in ("left", "kicked"),
-        event_types=c.event_types or [],
-        send_images=c.send_images,
         added_by=c.added_by,
         created_at=c.created_at,
         last_seen_at=c.last_seen_at,
@@ -188,7 +181,7 @@ def _get_chat(db: Db, chat_id: int) -> TelegramChat:
 
 
 @router.get("/telegram/chats", response_model=list[ChatOut])
-def list_chats(_: AdminUser, db: Db) -> list[ChatOut]:
+def list_chats(_: CurrentUser, db: Db) -> list[ChatOut]:
     rows = db.scalars(select(TelegramChat).order_by(TelegramChat.created_at.desc()))
     return [_chat_out(c) for c in rows]
 
@@ -216,10 +209,6 @@ def update_chat(chat_pk: int, body: ChatIn, p: AdminUser, db: Db) -> ChatOut:
         c.status = body.status
         if body.status == TelegramChatStatus.approved:
             c.approved_by_user_id = p.user.id
-    if body.event_types is not None:
-        c.event_types = _check_types(body.event_types)
-    if body.send_images is not None:
-        c.send_images = body.send_images
     audit(db, p.user, "telegram_chat_update", "telegram_chat", c.chat_id,
           {"title": c.title, **changes})  # fmt: skip
     db.commit()
@@ -260,7 +249,7 @@ def test_chat(chat_pk: int, p: AdminUser, db: Db) -> TestResult:
 
 
 @router.get("/face", response_model=FaceSettings)
-def get_face(_: AdminUser, db: Db) -> FaceSettings:
+def get_face(_: CurrentUser, db: Db) -> FaceSettings:
     return load_face_settings(db)
 
 
@@ -277,7 +266,7 @@ def put_face(body: FaceSettings, p: AdminUser, db: Db) -> FaceSettings:
 
 
 @router.get("/appearance", response_model=AppearanceSettings)
-def get_appearance(_: AdminUser, db: Db) -> AppearanceSettings:
+def get_appearance(_: CurrentUser, db: Db) -> AppearanceSettings:
     return get_setting(db, APPEARANCE_KEY, AppearanceSettings)
 
 
@@ -289,11 +278,27 @@ def put_appearance(body: AppearanceSettings, p: AdminUser, db: Db) -> Appearance
     return body
 
 
+# --- Kassir kuzatuvi (yuzsiz, tana bo'yicha) -----------------------------------
+
+
+@router.get("/staff", response_model=StaffSettings)
+def get_staff(_: CurrentUser, db: Db) -> StaffSettings:
+    return get_setting(db, STAFF_KEY, StaffSettings)
+
+
+@router.put("/staff", response_model=StaffSettings)
+def put_staff(body: StaffSettings, p: AdminUser, db: Db) -> StaffSettings:
+    put_setting(db, STAFF_KEY, body)
+    audit(db, p.user, "settings_staff", "settings", STAFF_KEY, body.model_dump())
+    db.commit()
+    return body
+
+
 # --- Saqlash muddati ----------------------------------------------------------
 
 
 @router.get("/retention", response_model=RetentionSettings)
-def get_retention(_: AdminUser, db: Db) -> RetentionSettings:
+def get_retention(_: CurrentUser, db: Db) -> RetentionSettings:
     return get_setting(db, RETENTION_KEY, RetentionSettings)
 
 
@@ -309,7 +314,7 @@ def put_retention(body: RetentionSettings, p: AdminUser, db: Db) -> RetentionSet
 
 
 @router.get("/sessions", response_model=SessionSettings)
-def get_sessions_cfg(_: AdminUser, db: Db) -> SessionSettings:
+def get_sessions_cfg(_: CurrentUser, db: Db) -> SessionSettings:
     return get_setting(db, SESSIONS_KEY, SessionSettings)
 
 
@@ -325,7 +330,7 @@ def put_sessions_cfg(body: SessionSettings, p: AdminUser, db: Db) -> SessionSett
 
 
 @router.get("/vision")
-def get_vision(_: AdminUser, db: Db) -> dict:
+def get_vision(_: CurrentUser, db: Db) -> dict:
     from app.vision.main import VISION_KEY, VisionSettings
 
     return get_setting(db, VISION_KEY, VisionSettings).model_dump()

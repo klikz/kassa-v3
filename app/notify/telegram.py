@@ -3,6 +3,9 @@
 - Bot biror guruh/kanal/shaxsiy chatga qo'shilsa, `notifier` `getUpdates` orqali buni ko'radi va
   chatni nomi bilan `telegram_chats` ga `pending` holatda yozadi. Admin panelda ruxsat beradi va
   qaysi hodisalar kelishini tanlaydi. Xabar faqat ruxsat berilgan chatlarga ketadi.
+- Sessiya zanjiri (`app/notify/sessionfeed.py`): har chatda bir vaqtda bitta zanjir, xabarlari
+  qat'iy tartibda; video alohida oqimda tayyorlanadi; har chatga daqiqasiga ko'pi bilan
+  `PER_MINUTE` xabar.
 - Navbat PostgreSQL'da (`telegram_queue`). Internet yoki Telegram uzilsa xabar navbatda qoladi va
   keyinroq qayta yuboriladi (15 s dan 10 daqiqagacha). Doimiy xatolar `failed` bo'ladi.
 
@@ -11,6 +14,7 @@ Ishga tushirish:  uv run python -m app.notify.telegram
 
 from __future__ import annotations
 
+import json
 import signal
 import threading
 import time
@@ -21,11 +25,10 @@ from typing import Any
 import httpx
 from loguru import logger
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.storage.models import (
-    EventType,
     TelegramChat,
     TelegramChatStatus,
     TelegramMessage,
@@ -37,19 +40,10 @@ SETTINGS_KEY = "telegram"
 POLL_KEY = "telegram_poll"
 API = "https://api.telegram.org"
 MAX_BACKOFF_S = 600
+PER_MINUTE = 20  # Telegram guruh chegarasi
+UPLOAD_TIMEOUT_S = 180
 POLL_LOCK = 0x4B415353  # pg advisory lock: bir vaqtda faqat bitta getUpdates
 ACTIVE_MEMBER = {"member", "administrator", "creator"}
-
-DEFAULT_EVENT_TYPES = [
-    EventType.after_hours.value,
-    EventType.desk_take.value,
-    EventType.desk_put.value,
-    EventType.desk_cross.value,
-    EventType.money_transfer.value,
-    EventType.camera_offline.value,
-    EventType.camera_blocked.value,
-    EventType.camera_moved.value,
-]
 
 
 class TelegramSettings(BaseModel):
@@ -59,10 +53,12 @@ class TelegramSettings(BaseModel):
     bot_username: str = ""
     bot_name: str = ""
     silent_mode: bool = True  # ovozsiz rejim: hodisalar yoziladi, xabar yuborilmaydi
-    default_event_types: list[str] = DEFAULT_EVENT_TYPES  # yangi chat uchun boshlang'ich
     panel_url: str = (
         ""  # xabardagi "Panelda ochish" havolasi uchun (masalan http://192.168.0.10:8800)
     )
+    session_feed: bool = True  # mijoz sessiyasi zanjiri (session_open oladigan chatlarga)
+    send_video: bool = True
+    event_gap_s: float = 120  # ketma-ket bir xil hodisalar shu tanaffusgacha birlashtiriladi
 
 
 class PollState(BaseModel):
@@ -93,8 +89,9 @@ def _call(
 ) -> Any:
     if not token:
         raise PermanentError("Bot token berilmagan")
+    extra: dict[str, Any] = {"timeout": UPLOAD_TIMEOUT_S} if files else {}
     try:
-        r = client.post(f"{API}/bot{token}/{method}", data=data, files=files)
+        r = client.post(f"{API}/bot{token}/{method}", data=data, files=files, **extra)
     except httpx.HTTPError as e:
         raise ConnectionError(f"Tarmoq xatosi: {type(e).__name__}") from e
     body = r.json() if "json" in r.headers.get("content-type", "") else {}
@@ -113,17 +110,63 @@ def get_me(client: httpx.Client, token: str) -> dict[str, Any]:
     return _call(client, token, "getMe", {})
 
 
-def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str | None) -> None:
+CAPTION_MAX = 1024
+
+
+def _album(client: httpx.Client, token: str, base: dict[str, Any], text: str,
+           photos: list[str]) -> int | None:  # fmt: skip
+    """Rasmlar albomi, matn birinchi rasm izohida; matn izohga sig'masa albomdan keyin alohida."""
+    caption = text if len(text) <= CAPTION_MAX else ""
+    media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(photos))]
+    if caption:
+        media[0] |= {"caption": caption, "parse_mode": "HTML"}
+    handles = [open(p, "rb") for p in photos]  # noqa: SIM115 - quyida yopiladi
+    try:
+        data = {k: v for k, v in base.items() if k != "parse_mode"} | {"media": json.dumps(media)}
+        files = {f"p{i}": h for i, h in enumerate(handles)}
+        res = _call(client, token, "sendMediaGroup", data, files=files)
+    finally:
+        for h in handles:
+            h.close()
+    first = res[0].get("message_id") if isinstance(res, list) and res else None
+    if text and not caption:
+        _call(client, token, "sendMessage", base | {"text": text[:4096]})
+    return first
+
+
+def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str | None,
+         video: str | None = None, reply_to: int | None = None,
+         album: list[str] | None = None) -> int | None:  # fmt: skip
+    """Matn, rasm, albom yoki video yuboradi; Telegram xabar raqamini qaytaradi."""
     if not chat_id:
         raise PermanentError("Chat berilmagan")
-    if image and Path(image).is_file():
+    base: dict[str, Any] = {"chat_id": chat_id, "parse_mode": "HTML"}
+    if reply_to:
+        base |= {"reply_to_message_id": reply_to, "allow_sending_without_reply": True}
+    photos = [p for p in album or [] if Path(p).is_file()]
+    if len(photos) > 1:
+        return _album(client, token, base, text, photos)
+    if photos and len(text) > CAPTION_MAX:  # bitta rasm, matn izohga sig'maydi
+        first = send(client, token, chat_id, "", photos[0], reply_to=reply_to)
+        _call(client, token, "sendMessage", base | {"text": text[:4096]})
+        return first
+    if photos:
+        image = photos[0]
+    if video:
+        if not Path(video).is_file():
+            raise PermanentError("Video fayli topilmadi")
+        with open(video, "rb") as f:
+            data = base | {"caption": text[:1024], "supports_streaming": True}
+            res = _call(client, token, "sendVideo", data, files={"video": f})
+    elif image and Path(image).is_file():
         with open(image, "rb") as f:
-            data = {"chat_id": chat_id, "caption": text[:1024], "parse_mode": "HTML"}
-            _call(client, token, "sendPhoto", data, files={"photo": f})
+            data = base | ({"caption": text[:1024]} if text else {})
+            res = _call(client, token, "sendPhoto", data, files={"photo": f})
+    elif not text:
+        raise PermanentError("Rasm fayli topilmadi")
     else:
-        _call(
-            client, token, "sendMessage", {"chat_id": chat_id, "text": text, "parse_mode": "HTML"}
-        )
+        res = _call(client, token, "sendMessage", base | {"text": text})
+    return res.get("message_id") if isinstance(res, dict) else None
 
 
 # --- Chatlarni aniqlash (getUpdates) ----------------------------------------
@@ -152,8 +195,6 @@ def _upsert_chat(
             chat_id=int(chat["id"]),
             bot_id=cfg.bot_id,
             status=TelegramChatStatus.pending,
-            event_types=list(cfg.default_event_types),
-            send_images=True,
             member_status="member",
             added_by="",
         )
@@ -234,16 +275,12 @@ def poll_updates(db: Session, client: httpx.Client, timeout: int = 0) -> int:
 # --- Navbat -------------------------------------------------------------------
 
 
-def target_chats(db: Session, event_type: str | None = None) -> list[TelegramChat]:
+def target_chats(db: Session) -> list[TelegramChat]:
+    """Ruxsat berilgan va bot turgan chatlar. Ruxsat bitta: chat hamma xabarni oladi."""
     rows = db.scalars(
         select(TelegramChat).where(TelegramChat.status == TelegramChatStatus.approved)
     ).all()
-    return [
-        c
-        for c in rows
-        if c.member_status in ACTIVE_MEMBER | {"restricted"}
-        and (event_type is None or event_type in (c.event_types or []))
-    ]
+    return [c for c in rows if c.member_status in ACTIVE_MEMBER | {"restricted"}]
 
 
 def enqueue(
@@ -252,41 +289,95 @@ def enqueue(
     *,
     image_path: str | None = None,
     event_id: int | None = None,
-    event_type: str | None = None,
     chats: list[TelegramChat] | None = None,
     force: bool = False,
 ) -> list[TelegramMessage]:
-    """Xabarni ruxsat berilgan, shu hodisa turini oladigan har bir chat uchun navbatga qo'yadi
+    """Xabarni ruxsat berilgan har bir chat uchun navbatga qo'yadi
     (commit chaqiruvchida). Ovozsiz rejimda yoki o'chiq bo'lsa hech narsa qo'ymaydi."""
     cfg = load_settings(db)
     if not force and (not cfg.enabled or cfg.silent_mode):
         return []
     out = []
-    for chat in chats if chats is not None else target_chats(db, event_type):
+    for chat in chats if chats is not None else target_chats(db):
         msg = TelegramMessage(
             event_id=event_id,
             chat_id=str(chat.chat_id),
             text=text[:4000],
-            image_path=image_path if chat.send_images else None,
+            image_path=image_path,
         )
         db.add(msg)
         out.append(msg)
     return out
 
 
+def _chain_order(m: TelegramMessage) -> tuple:
+    """Zanjir ichidagi tartib: "Sessiya tugadi" oxirida, video qismlari ketma-ket."""
+    meta = m.meta or {}
+    return (m.kind == "close", meta.get("origin", m.id), meta.get("part", 0))
+
+
+def _unsent_before_close(db: Session, close: TelegramMessage) -> bool:
+    """Zanjirda yopilishdan oldin ketishi kerak bo'lgan xabar qolganmi. Qulfsiz o'qiladi:
+    video oqimi tayyorlayotgan qatorini qulflab turadi va u `skip_locked` ro'yxatiga tushmaydi."""
+    return db.scalar(select(TelegramMessage.id).where(
+        TelegramMessage.status == TelegramStatus.queued,
+        TelegramMessage.session_id == close.session_id,
+        TelegramMessage.chat_id == close.chat_id,
+        TelegramMessage.kind != "close").limit(1)) is not None  # fmt: skip
+
+
 def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[str, int]:
     """Navbatdagi vaqti kelgan xabarlarni yuboradi."""
     cfg = load_settings(db)
     now = datetime.now(UTC)
-    rows = db.scalars(
-        select(TelegramMessage)
-        .where(TelegramMessage.status == TelegramStatus.queued, TelegramMessage.next_try_at <= now)
+    # har chatda faqat eng eski tugamagan zanjir yuboriladi (zanjir kaliti: ildiz xabar id si)
+    chain = func.coalesce(TelegramMessage.reply_to_id, TelegramMessage.id)
+    heads = (
+        select(func.min(chain))
+        .where(TelegramMessage.status == TelegramStatus.queued,
+               TelegramMessage.session_id.is_not(None))
+        .group_by(TelegramMessage.chat_id)
+    )  # fmt: skip
+    queued = select(TelegramMessage).where(TelegramMessage.status == TelegramStatus.queued)
+    singles = db.scalars(
+        queued.where(
+            TelegramMessage.session_id.is_(None),
+            TelegramMessage.next_try_at <= now,
+        )
         .order_by(TelegramMessage.id)
         .limit(limit)
         .with_for_update(skip_locked=True)
     ).all()
+    chained = db.scalars(
+        queued.where(TelegramMessage.session_id.is_not(None), chain.in_(heads)).with_for_update(
+            skip_locked=True
+        )
+    ).all()
+    # alohida xabarlar (kamera, ishdan tashqari) zanjirni kutmaydi
+    rows = [*singles, *sorted(chained, key=_chain_order)]
     stats = {"sent": 0, "retry": 0, "failed": 0}
+    recent: dict[str | None, int] = {}
+    waiting: set[str | None] = set()  # zanjiri to'xtab turgan chatlar
     for m in rows:
+        in_chain = m.session_id is not None
+        if in_chain:
+            if m.chat_id in waiting:
+                continue
+            if m.media_type == "render" or m.next_try_at > now:
+                waiting.add(m.chat_id)  # keyingilari bundan oldin ketmasin
+                continue
+            if m.kind == "close" and _unsent_before_close(db, m):
+                continue
+        root = db.get(TelegramMessage, m.reply_to_id) if m.reply_to_id else None
+        if root is not None and root.status == TelegramStatus.queued:
+            continue  # javob ildiz xabardan keyin ketadi
+        if m.chat_id not in recent:
+            recent[m.chat_id] = db.scalar(select(func.count()).where(
+                TelegramMessage.chat_id == m.chat_id,
+                TelegramMessage.sent_at > now - timedelta(seconds=60))) or 0  # fmt: skip
+        if recent[m.chat_id] >= PER_MINUTE:
+            waiting.add(m.chat_id)
+            continue
         m.attempts += 1
         chat = (
             db.scalar(select(TelegramChat).where(TelegramChat.chat_id == int(m.chat_id)))
@@ -294,7 +385,12 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
             else None
         )
         try:
-            send(client, cfg.bot_token, m.chat_id or "", m.text, m.image_path)
+            m.tg_message_id = send(
+                client, cfg.bot_token, m.chat_id or "", m.text, m.image_path,
+                video=m.media_path if m.media_type == "video" else None,
+                album=(m.meta or {}).get("album"),
+                reply_to=root.tg_message_id if root is not None else None)  # fmt: skip
+            recent[m.chat_id] += 1
             m.status = TelegramStatus.sent
             m.sent_at = datetime.now(UTC)
             m.last_error = None
@@ -310,6 +406,7 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
                 chat.kind = "supergroup"
             m.last_error = str(e)
             stats["retry"] += 1
+            waiting.add(m.chat_id)
         except PermanentError as e:
             m.status = TelegramStatus.failed
             m.last_error = str(e)
@@ -356,6 +453,22 @@ def check_disk(db: Session, min_ratio: float = 0.10) -> int:
     return 1
 
 
+def _video_worker(stop: threading.Event) -> None:  # pragma: no cover
+    """Video tayyorlash uzoq davom etadi: matnli xabarlar kutib qolmasligi uchun alohida oqim."""
+    from app.notify import sessionfeed
+    from app.storage.db import SessionLocal
+
+    while not stop.is_set():
+        try:
+            with SessionLocal() as db:
+                busy = sessionfeed.render_one(db)
+        except Exception as e:  # noqa: BLE001
+            logger.error("video xatosi: {}", e)
+            busy = False
+        if not busy:
+            stop.wait(5)
+
+
 def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     from app.log import setup_logging
     from app.storage.db import SessionLocal
@@ -365,6 +478,7 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     last_check = 0.0
+    threading.Thread(target=_video_worker, args=(stop,), daemon=True, name="video").start()
     with httpx.Client(timeout=40) as client:
         while not stop.is_set():
             try:
@@ -375,6 +489,13 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                     with SessionLocal() as db:
                         if check_drops(db) + check_disk(db):
                             db.commit()
+                try:
+                    from app.notify import sessionfeed
+
+                    with SessionLocal() as db:
+                        sessionfeed.plan(db)
+                except Exception as e:  # noqa: BLE001 - zanjir xatosi boshqa xabarlarni to'smasin
+                    logger.error("sessiya zanjiri xatosi: {}", e)
                 with SessionLocal() as db:
                     st = process_queue(db, client)
                 if any(st.values()):

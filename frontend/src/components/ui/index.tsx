@@ -89,7 +89,7 @@ export function Badge({ children, tone = 'zinc' }: { children: ReactNode; tone?:
 
 export function Loading({ label = 'Yuklanmoqda...' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500">
+    <div className="flex flex-1 items-center justify-center gap-2 py-16 text-sm text-zinc-500">
       <Loader2 className="size-4 animate-spin" /> {label}
     </div>
   )
@@ -97,7 +97,7 @@ export function Loading({ label = 'Yuklanmoqda...' }: { label?: string }) {
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-sm text-zinc-500">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center text-sm text-zinc-500">
       <Inbox className="size-8 text-zinc-300 dark:text-zinc-700" />
       <div className="font-medium text-zinc-700 dark:text-zinc-300">{title}</div>
       {children}
@@ -107,7 +107,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center text-sm">
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center text-sm">
       <AlertTriangle className="size-8 text-red-500" />
       <div className="text-zinc-700 dark:text-zinc-300">{error instanceof Error ? error.message : 'Xatolik yuz berdi'}</div>
       {onRetry && (

@@ -92,3 +92,23 @@ def test_invalid_floorplan_rejected(admin: Client):
     data = _plan_json()
     data["cameras"].append(data["cameras"][0])
     assert admin.post("/api/floorplan", json={"data": data}).status_code == 422
+
+
+def test_stale_editor_cannot_overwrite_newer_version(admin: Client):
+    r = admin.post("/api/floorplan", json={"data": _plan_json()})
+    v = r.json()["version"]
+    r = admin.post("/api/floorplan", json={"data": _plan_json(), "base_version": v})
+    assert r.status_code == 201
+    # eski oyna (v dan boshlangan tahrir) endi saqlay olmaydi
+    r = admin.post("/api/floorplan", json={"data": _plan_json(), "base_version": v})
+    assert r.status_code == 409 and "boshqa joyda" in r.json()["detail"]
+    assert admin.get("/api/floorplan").json()["version"] == v + 1
+
+
+def test_camera_model_kept_in_plan(admin: Client):
+    data = _plan_json()
+    model = {"x": 0.1, "y": 0.2, "height": 2.5, "yaw": 10, "pitch": 30, "roll": 1, "hfov": 80,
+             "k1": -0.1, "aspect": 1.78}  # fmt: skip
+    data["cameras"] = [{"camera_id": "cam-a", "x": 0.1, "y": 0.2, "model": model}]
+    admin.post("/api/floorplan", json={"data": data})
+    assert admin.get("/api/floorplan").json()["data"]["cameras"][0]["model"] == model

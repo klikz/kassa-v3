@@ -3,7 +3,7 @@
 Sahnalashtirilgan yozuv (T3.6) paytida `vision` jonli ishlaydi va stol hodisalarini bazaga
 yozadi. Har yozuv ssenariysi qaysi hodisa kutilishini bildiradi:
 
-- pul berish, qo'l berish, hujjat, telefon -> `hand_contact` (T4.3: hammasi topilishi kerak);
+- pul berish, qo'l berish, boshqa narsa -> `hand_contact` (T4.3: hammasi topilishi kerak);
 - `near_no_contact` (kontaktsiz yaqin turish) -> hech qanday hodisa kutilmaydi (soxta signal);
 - `desk_take` -> `desk_take`, `desk_put` -> `desk_put` (T4.2, faqat mijoz),
   `desk_cross` -> `desk_cross` (T4.4).
@@ -27,12 +27,9 @@ from typing import Any
 
 KINDS = ("hand_contact", "desk_take", "desk_put", "desk_cross")
 EXPECTED: dict[str, str | None] = {
-    "money_single": "hand_contact",
-    "money_stack": "hand_contact",
-    "money_folded": "hand_contact",
+    "money": "hand_contact",
     "handshake": "hand_contact",
-    "document": "hand_contact",
-    "phone": "hand_contact",
+    "other_item": "hand_contact",
     "near_no_contact": None,
     "desk_take": "desk_take",
     "desk_put": "desk_put",
@@ -42,9 +39,8 @@ EXPECTED: dict[str, str | None] = {
 
 # qo'l kontakti 2-bosqichda aniq turga o'zgaradi; ssenariy bo'yicha kutilgan tur
 HAND_TYPES = ("money_transfer", "handshake", "item_transfer")
-EXPECTED_HAND_TYPE = {"money_single": "money_transfer", "money_stack": "money_transfer",
-                      "money_folded": "money_transfer", "handshake": "handshake",
-                      "document": "item_transfer", "phone": "item_transfer"}  # fmt: skip
+EXPECTED_HAND_TYPE = {"money": "money_transfer", "handshake": "handshake",
+                      "other_item": "item_transfer"}  # fmt: skip
 
 
 @dataclass

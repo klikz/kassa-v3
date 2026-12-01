@@ -26,6 +26,7 @@ from app.storage.models import (
     Track,
     User,
 )
+from app.storage.reviews import apply_review
 from app.web.deps import AdminUser, CurrentUser, Db
 
 router = APIRouter(prefix="/api", tags=["sessions"])
@@ -374,12 +375,7 @@ class ReviewIn(BaseModel):
 def review_event(eid: int, body: ReviewIn, p: AdminUser, db: Db) -> EventDetail:
     """To'g'ri / noto'g'ri belgisi (aniqlik hisoboti va qayta o'qitish uchun)."""
     e = _get_event(db, eid)
-    db.add(EventReview(event_id=eid, user_id=p.user.id, correct=body.correct,
-                       comment=body.comment))  # fmt: skip
-    if not body.correct and e.status is EventStatus.confirmed:
-        e.status = EventStatus.rejected
-    elif body.correct and e.status is EventStatus.rejected:
-        e.status = EventStatus.confirmed
+    apply_review(db, e, p.user.id, body.correct, body.comment)
     audit(db, p.user, "event_review", "event", eid, body.model_dump())
     db.commit()
     return get_event(eid, p, db)

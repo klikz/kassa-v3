@@ -108,11 +108,28 @@ def test_viewer_gets_403_on_every_mutating_endpoint(client: Client):
         assert r.status_code == 403, f"{method} {path} -> {r.status_code}"
 
 
-def test_viewer_cannot_read_admin_pages(client: Client):
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/auth/me",
+        "/api/users",
+        "/api/audit",
+        "/api/cameras",
+        "/api/schedule",
+        "/api/settings/telegram",
+        "/api/settings/telegram/chats",
+        "/api/settings/face",
+        "/api/settings/appearance",
+        "/api/settings/staff",
+        "/api/settings/retention",
+        "/api/settings/sessions",
+        "/api/settings/vision",
+    ],
+)
+def test_viewer_can_read_admin_pages(client: Client, url):
     make_user("kuz", UserRole.viewer)
     client.login("kuz")
-    assert client.get("/api/users").status_code == 403
-    assert client.get("/api/auth/me").status_code == 200
+    assert client.get(url).status_code == 200
 
 
 @pytest.mark.parametrize("pw", ["short"])

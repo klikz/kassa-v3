@@ -74,7 +74,7 @@ def test_permanent_error_marks_failed(client: Client):
         assert "chat not found" in m.last_error
 
 
-def test_silent_mode_and_event_filter(client: Client):
+def test_silent_mode_and_single_permission(client: Client):
     _configure(event_types=["after_hours"])
     with SessionLocal() as db:
         db.add(TelegramChat(chat_id=7, title="Kutilmoqda", kind="group"))  # pending
@@ -89,13 +89,13 @@ def test_silent_mode_and_event_filter(client: Client):
             )
         )
         db.commit()
-        assert enqueue(db, "x", event_type="handshake") == []
-        msgs = enqueue(db, "x", event_type="after_hours")
-        assert [m.chat_id for m in msgs] == ["42"]  # faqat ruxsatli va bot chatda
+        msgs = enqueue(db, "x", image_path="a.jpg")
+        # ruxsatli va bot turgan chatga hamma xabar rasmi bilan (hodisa turi tanlanmaydi)
+        assert [(m.chat_id, m.image_path) for m in msgs] == [("42", "a.jpg")]
     with SessionLocal() as db:
         put_setting(db, "telegram", TelegramSettings(enabled=True, silent_mode=True))
         db.commit()
-        assert enqueue(db, "x", event_type="after_hours") == []
+        assert enqueue(db, "x") == []
 
 
 def _updates_server(updates, calls):
@@ -190,17 +190,9 @@ def test_chat_api_flow(client: Client, monkeypatch):
         ("Kassa nazorat", "pending", True)
     ]
     pk = chats[0]["id"]
-    r = client.patch(
-        f"/api/settings/telegram/chats/{pk}",
-        json={"status": "approved", "event_types": ["after_hours"]},
-    )
+    r = client.patch(f"/api/settings/telegram/chats/{pk}", json={"status": "approved"})
     assert r.status_code == 200 and r.json()["status"] == "approved"
-    assert (
-        client.patch(
-            f"/api/settings/telegram/chats/{pk}", json={"event_types": ["yoq"]}
-        ).status_code
-        == 422
-    )
+    assert "event_types" not in r.json()
 
     r = client.post(f"/api/settings/telegram/chats/{pk}/test")
     assert r.json() == {"status": "sent", "error": None}

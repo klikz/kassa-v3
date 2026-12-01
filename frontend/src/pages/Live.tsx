@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Maximize2 } from 'lucide-react'
 import { api, cameraRoleLabel, eventTypeLabel, type CameraRole, type EventType, type Floorplan } from '@/api/client'
 
 interface Camera { id: string; name: string; role: CameraRole; till: number | null }
+import { LiveStream as Stream } from '@/components/LiveStream'
 import { isDark, useWidth } from '@/hooks/ui'
 import { Badge, Card, Empty, ErrorState, Loading, PageHeader } from '@/components/ui'
 
@@ -15,8 +16,9 @@ interface LiveTrack {
   id: number
   box: number[]
   seen: boolean
+  waiting?: boolean
   person?: LivePerson
-  session?: { id: number; method: string; conf: number; ambiguous: boolean }
+  session?: { id: number | null; method: string; conf: number; ambiguous: boolean }
   floor?: { gid: number; x: number; y: number }
   app?: { upper: string; lower: string; n: number }
 }
@@ -35,10 +37,10 @@ interface LiveState {
 
 // vision/live.py dagi ranglar bilan bir xil
 const METHOD_TONE: Record<string, 'green' | 'blue' | 'zinc' | 'amber'> = {
-  YUZ: 'green', KIYIM: 'blue', KUZATUV: 'zinc', JOY: 'zinc', "QO'LDA": 'amber', NOANIQ: 'amber',
+  YUZ: 'green', KIYIM: 'blue', SESSIYA: 'blue', POL: 'blue', TANA: 'blue', KUZATUV: 'zinc', JOY: 'zinc', "QO'LDA": 'amber', NOANIQ: 'amber',
 }
 const METHOD_COLOR: Record<string, string> = {
-  YUZ: '#28b450', KIYIM: '#1e8ce6', KUZATUV: '#a1a1aa', JOY: '#dc78c8', "QO'LDA": '#e6c83c', NOANIQ: '#ffaa00',
+  YUZ: '#28b450', KIYIM: '#1e8ce6', SESSIYA: '#3c96aa', POL: '#28aac8', TANA: '#5a78dc', KUZATUV: '#a1a1aa', JOY: '#dc78c8', "QO'LDA": '#e6c83c', NOANIQ: '#ffaa00',
 }
 
 function useLive() {
@@ -70,29 +72,15 @@ export default function Live() {
     <>
       <PageHeader title="Jonli kuzatuv" description="Ramka rangi tanish usulini bildiradi: yashil YUZ, ko'k KIYIM, kulrang KUZATUV, sariq NOANIQ. S12 — sessiya raqami." />
       {live.isError && <ErrorState error={live.error} onRetry={() => live.refetch()} />}
-      <div className="grid gap-4 xl:grid-cols-3">
-        <div className="grid gap-4 md:grid-cols-2 xl:col-span-2">
+      <div className="grid flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        {/* kameralar va chizma teng kataklarda */}
+        <div className="grid auto-rows-fr gap-4 md:grid-cols-2">
           {enabled.map((c) => <CameraTile key={c.id} cam={c} state={live.data} />)}
-        </div>
-        <div className="space-y-4">
           <PlanLive state={live.data} />
-          <People state={live.data} />
         </div>
+        <People state={live.data} />
       </div>
     </>
-  )
-}
-
-function Stream({ camId }: { camId: string }) {
-  const [broken, setBroken] = useState(0)
-  return (
-    <img
-      key={broken}
-      src={`/api/live/${encodeURIComponent(camId)}/mjpeg?r=${broken}`}
-      alt={camId}
-      className="aspect-video w-full rounded-md bg-zinc-900 object-contain"
-      onError={() => setTimeout(() => setBroken((n) => n + 1), 3000)}
-    />
   )
 }
 
@@ -111,14 +99,14 @@ function CamStatus({ c, now }: { c: LiveCamera | undefined; now: number }) {
 function CameraTile({ cam, state }: { cam: Camera; state?: LiveState }) {
   const c = state?.cameras[cam.id]
   return (
-    <Card className="p-3">
+    <Card className="flex flex-col p-3">
       <div className="mb-2 flex items-center justify-between text-sm">
         <Link to={`/live/${cam.id}`} className="flex items-center gap-1 font-medium hover:underline">
           {cam.name} <span className="text-zinc-500">({cameraRoleLabel[cam.role]})</span> <Maximize2 className="size-3.5" />
         </Link>
         <CamStatus c={c} now={state?.now ?? 0} />
       </div>
-      <Stream camId={cam.id} />
+      <Stream camId={cam.id} className="aspect-auto min-h-48 flex-1 basis-0" />
     </Card>
   )
 }
@@ -127,10 +115,10 @@ function Single({ cam, state }: { cam: Camera; state?: LiveState }) {
   const c = state?.cameras[cam.id]
   return (
     <>
-      <Link to="/live" className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Barcha kameralar</Link>
+      <Link to="/live" className="self-start mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Barcha kameralar</Link>
       <PageHeader title={cam.name} description={cameraRoleLabel[cam.role]} actions={<CamStatus c={c} now={state?.now ?? 0} />} />
-      <div className="grid gap-4 xl:grid-cols-4">
-        <Card className="p-3 xl:col-span-3"><Stream camId={cam.id} /></Card>
+      <div className="grid flex-1 gap-4 xl:grid-cols-4">
+        <Card className="p-3 xl:col-span-3"><Stream camId={cam.id} className="xl:aspect-auto xl:h-full xl:max-h-[calc(100svh-12rem)] xl:min-h-80" /></Card>
         <People state={state} only={cam.id} />
       </div>
     </>
@@ -138,12 +126,15 @@ function Single({ cam, state }: { cam: Camera; state?: LiveState }) {
 }
 
 function Label({ t }: { t: LiveTrack }) {
-  const method = t.person?.method ?? t.session?.method
+  // YUZ foizi faqat shu trekning yuzi tanilganda; sessiyadan olingani SESSIYA
+  const own = t.person?.method
+  const method = own ?? (t.session?.method === 'YUZ' ? 'SESSIYA' : t.session?.method)
   const conf = t.person?.method ? t.person.conf : t.session?.conf
   return (
     <span className="flex flex-wrap items-center gap-1">
+      {t.waiting && <Badge>Kutmoqda</Badge>}
       {method && <Badge tone={METHOD_TONE[method] ?? 'zinc'}>{method} {Math.round((conf ?? 0) * 100)}%</Badge>}
-      {t.session && <Link className="text-xs text-sky-600 hover:underline" to={`/sessions/${t.session.id}`}>S{t.session.id}{t.session.ambiguous ? '?' : ''}</Link>}
+      {t.session?.id && <Link className="text-xs text-sky-600 hover:underline" to={`/sessions/${t.session.id}`}>S{t.session.id}{t.session.ambiguous ? '?' : ''}</Link>}
       {t.app && (
         <span className="flex gap-0.5" title="Ustki va pastki kiyim rangi">
           <i className="inline-block size-3 rounded-sm border border-zinc-300" style={{ background: t.app.upper }} />
@@ -159,7 +150,7 @@ function People({ state, only }: { state?: LiveState; only?: string }) {
     .filter(([id, c]) => (!only || id === only) && online(c, state!.now))
     .flatMap(([id, c]) => c.tracks.map((t) => ({ cam: id, t })))
   return (
-    <Card className="h-fit p-4">
+    <Card className={only ? 'h-fit p-4' : 'p-4'}>
       <h2 className="mb-2 text-sm font-semibold">Hozir ko'rinayotganlar ({rows.length})</h2>
       {rows.length === 0 ? (
         <p className="text-sm text-zinc-500">Hech kim yo'q.</p>
@@ -185,6 +176,9 @@ function People({ state, only }: { state?: LiveState; only?: string }) {
 function PlanLive({ state }: { state?: LiveState }) {
   const fp = useQuery({ queryKey: ['floorplan'], queryFn: () => api<Floorplan>('/api/floorplan') })
   const { ref, w } = useWidth<HTMLDivElement>()
+  // chizma kamera katagi bo'yiga (16:9) sig'adi
+  const room = fp.data?.data.room
+  const planW = room ? Math.min(w, Math.floor((w * 9 * room.width) / (16 * room.height))) : w
   const fresh = state?.floor && state.now - state.floor.ts < 5 ? state.floor.tracks : []
   // umumiy trek -> sessiya va usul (kamera treklaridan)
   const info = new Map<number, LiveTrack>()
@@ -195,12 +189,12 @@ function PlanLive({ state }: { state?: LiveState }) {
     return { pt: [g.x, g.y] as [number, number], label: String(t?.session?.id ?? ''), color: METHOD_COLOR[method] ?? '#71717a' }
   })
   return (
-    <Card className="p-3">
+    <Card className="flex flex-col p-3">
       <h2 className="mb-2 text-sm font-semibold">Xona chizmasi</h2>
-      <div ref={ref}>
+      <div ref={ref} className="flex flex-1 items-center justify-center">
         {fp.data && w > 0 ? (
           <Suspense fallback={<Loading />}>
-            <PlanCanvas data={fp.data.data} width={w} markers={markers} dark={isDark()} />
+            <PlanCanvas data={fp.data.data} width={planW} markers={markers} dark={isDark()} />
           </Suspense>
         ) : (
           <Loading />

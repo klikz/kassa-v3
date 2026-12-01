@@ -43,6 +43,12 @@ SOURCES = {
         "0ba9fbfa01b5270c",
         None,
     ),
+    "face_auraface_v1.onnx": (
+        "https://huggingface.co/fal/AuraFace-v1/resolve/"
+        "af6d057c9b0ec4071d4c49c80e3539258798b609/glintr100.onnx",
+        "a7933ea5330113b0",
+        None,
+    ),
     "reid_youtu_2021nov.onnx": (
         f"{ZOO}/person_reid_youtureid/person_reid_youtu_2021nov.onnx",
         "0579683334d4b944",

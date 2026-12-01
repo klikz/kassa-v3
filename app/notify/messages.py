@@ -24,8 +24,8 @@ TITLES: dict[str, tuple[str, str]] = {
     "money_transfer": ("💵", "Pul uzatildi"),
     "handshake": ("🤝", "Qo'l berib ko'rishish"),
     "item_transfer": ("📦", "Narsa uzatildi"),
-    "session_open": ("➡️", "Xonaga kirdi"),
-    "session_close": ("⬅️", "Xonadan chiqdi"),
+    "session_open": ("➡️", "Sessiya ochildi"),
+    "session_close": ("⬅️", "Sessiya tugadi"),
     "camera_offline": ("📵", "Kamera uzildi"),
     "camera_blocked": ("🚫", "Kamera to'silgan yoki yopilgan"),
     "camera_frozen": ("🧊", "Kamera kadri qotib qoldi"),
@@ -37,8 +37,8 @@ RECOVERED = {
     "camera_frozen": "Kamera kadri yana yangilanyapti",
     "camera_moved": "Kamera joyiga qaytdi",
 }
-METHODS = {"YUZ": "yuz", "KIYIM": "kiyim", "KUZATUV": "kuzatuv", "JOY": "joy va vaqt",
-           "QO'LDA": "qo'lda", "NOANIQ": "noaniq"}  # fmt: skip
+METHODS = {"YUZ": "yuz", "KIYIM": "kiyim", "POL": "joylashuv", "KUZATUV": "kuzatuv",
+           "JOY": "joy va vaqt", "QO'LDA": "qo'lda", "NOANIQ": "noaniq"}  # fmt: skip
 ROLES = {PersonRole.cashier: "kassir", PersonRole.staff: "kassa xodimi", PersonRole.guest: "mehmon"}
 CLOSE = {"exit_line": "eshikdan chiqdi", "timeout": "ko'rinmay qoldi", "manual": "to'xtatildi",
          "split": "bo'lindi", "merged": "birlashtirildi"}  # fmt: skip
@@ -74,6 +74,15 @@ def person_line(person: Person | None, session: PersonSession | None, methods, c
         m = ", ".join(METHODS.get(x, x) for x in methods)
         line += f"\n🔎 Tanish usuli: {m}" + (f", ishonch {round(conf * 100)}%" if conf else "")
     return line
+
+
+def direction_unclear(e: Event) -> bool:
+    """Stoldan olish/qo'yish yo'nalishi na kameralar, na 2-bosqich bilan aniqlanmagan."""
+    if e.type.value not in ("desk_take", "desk_put") or not (e.data or {}).get(
+            "direction_uncertain"):  # fmt: skip
+        return False
+    check = (e.stage2_result or {}).get("direction_check")
+    return check is None or abs(check) < 0.15
 
 
 def event_text(
@@ -132,13 +141,17 @@ def event_text(
         )
         lines.append(f"👥 Ishtirokchilar: {who}" + (" — NOANIQ" if data.get("ambiguous") else ""))
     s2 = e.stage2_result or {}
+    if t == "desk_cross" and s2.get("item_taken"):
+        lines.append("❗ Kassir tomonidan narsa olingan")
+    if direction_unclear(e):
+        lines.append("↔️ Olindimi yoki qo'yildimi, aniq emas (videoni ko'ring)")
     if s2.get("direction") and s2.get("direction") != "aniq emas" and t != "handshake":
         lines.append(f"↪️ Yo'nalish: {escape(str(s2['direction']))}")
     if t == "after_hours" and data.get("reason"):
         lines.append(f"ℹ️ Tasdiq: {escape(str(data['reason']))}")
     if t == "session_close":
         if data.get("duration_s") is not None:
-            lines.append(f"⏱ Xonada: {_dur(data['duration_s'])}")
+            lines.append(f"⏱ Davomiyligi: {_dur(data['duration_s'])}")
         if data.get("reason"):
             lines.append(f"ℹ️ {CLOSE.get(data['reason'], data['reason'])}")
     elif t not in ("session_open", "after_hours") and not t.startswith("camera_") and e.confidence:
@@ -150,8 +163,9 @@ def event_text(
 
 
 def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
-    """Hodisani shu turni oladigan chatlarga navbatga qo'yadi (commit chaqiruvchida).
+    """Hodisani ruxsat berilgan chatlarga navbatga qo'yadi (commit chaqiruvchida).
     Qaytaradi: navbatga qo'yilgan xabarlar soni."""
+    from app.notify.sessionfeed import FEED_TYPES
     from app.notify.telegram import enqueue, load_settings
 
     cfg = load_settings(db)
@@ -163,9 +177,21 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
     camera = db.get(Camera, e.camera_id) if e.camera_id else None
     text = event_text(e, person=person, session=session, camera=camera,
                       panel_url=cfg.panel_url, recovered=recovered)  # fmt: skip
-    msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id,
-                   event_type=e.type.value)  # fmt: skip
+    # zanjir yoqilgan bo'lsa sessiya va stol hodisalari alohida takror yuborilmaydi; faqat
+    # sessiyasi aniqlanmagan hodisa (zanjirga tushmaydi) alohida xabar bo'lib ketadi
+    if cfg.session_feed and e.type.value in (*FEED_TYPES, "session_open", "session_close"):
+        if not orphan(e):
+            return 0
+        text += "\nℹ️ Mijoz sessiyasi aniqlanmadi: alohida xabar"
+    msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id)
     return len(msgs)
+
+
+def orphan(e: Event) -> bool:
+    """Zanjirga tushmaydigan, lekin ko'rsatiladigan hodisa: sessiyasi yo'q."""
+    from app.notify.sessionfeed import FEED_TYPES, shown
+
+    return e.session_id is None and e.type.value in FEED_TYPES and shown(e)
 
 
 __all__ = ["EventType", "event_text", "notify_event"]

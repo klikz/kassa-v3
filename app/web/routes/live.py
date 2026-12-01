@@ -24,6 +24,7 @@ router = APIRouter(prefix="/api/live", tags=["live"])
 
 BOUNDARY = "kassaframe"
 MAX_STREAM_S = 3600  # bitta oqim eng ko'pi 1 soat (brauzer qayta ulanadi)
+IDLE_PING_S = 2.0  # kadr kelmasa ham yozib turiladi: uzilgan brauzer shunda aniqlanadi
 
 
 def _json(raw) -> Any:
@@ -55,8 +56,8 @@ def live_state(_: CurrentUser, db: Db) -> dict[str, Any]:
     out = {}
     for i, c in enumerate(cams):
         v = _json(vals[i]) or {}
-        tracks = [{k: t.get(k) for k in ("id", "box", "person", "session", "floor", "app", "seen")}
-                  for t in v.get("tracks", [])]  # fmt: skip
+        fields = ("id", "box", "person", "session", "floor", "app", "seen", "waiting")
+        tracks = [{k: t.get(k) for k in fields} for t in v.get("tracks", [])]
         health = _json(vals[2 * len(cams) + i]) or {}
         out[c] = {
             "status": _json(vals[len(cams) + i]), "size": v.get("size"), "ts": v.get("ts"),
@@ -70,6 +71,7 @@ def _frames(camera_id: str) -> Iterator[bytes]:
     last = None
     last_watch = 0.0
     start = time.monotonic()
+    sent = start
     while time.monotonic() - start < MAX_STREAM_S:
         now = time.monotonic()
         if now - last_watch > 1.0:
@@ -77,9 +79,12 @@ def _frames(camera_id: str) -> Iterator[bytes]:
             last_watch = now
         jpg = r.get(FRAME + camera_id)
         if jpg and jpg != last:
-            last = jpg
+            last, sent = jpg, now
             yield (f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\n"
                    f"Content-Length: {len(jpg)}\r\n\r\n").encode() + jpg + b"\r\n"  # fmt: skip
+        elif now - sent > IDLE_PING_S:
+            sent = now
+            yield b"\r\n"  # qismlar orasidagi bo'sh qator: multipart uchun zararsiz
         time.sleep(0.04)
 
 
@@ -87,6 +92,7 @@ def _frames(camera_id: str) -> Iterator[bytes]:
 def mjpeg(camera_id: str, _: CurrentUser, db: Db) -> StreamingResponse:
     if db.get(Camera, camera_id) is None:
         raise HTTPException(404, "Kamera topilmadi")
+    db.close()  # oqim soatlab davom etadi: baza ulanishi band turmasin
     return StreamingResponse(
         _frames(camera_id),
         media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}",

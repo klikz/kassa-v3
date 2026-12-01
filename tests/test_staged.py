@@ -20,11 +20,12 @@ def test_staged_flow(client: Client, tmp_path, monkeypatch):
     from app.web.routes import staged
 
     monkeypatch.setattr(staged, "get_settings", lambda: type("S", (), {"data_dir": tmp_path})())
+    monkeypatch.setattr(staged, "EXPORT_DELAY_S", 0)
     client.login("admin", "admin123")
     sc = {s["id"]: s for s in client.get("/api/staged/scenarios").json()}
-    assert sc["money_single"]["done"] == 0 and sc["money_single"]["target"] == 200
+    assert sc["money"]["done"] == 0 and sc["money"]["target"] == 200
     assert client.post("/api/staged/start", json={"scenario": "nope"}).status_code == 422
-    t = client.post("/api/staged/start", json={"scenario": "money_single", "note": "1"}).json()
+    t = client.post("/api/staged/start", json={"scenario": "money", "note": "1"}).json()
     assert client.post("/api/staged/start", json={"scenario": "handshake"}).status_code == 409
     # yozuv fayllari: hozirgi vaqtni qamraydigan segment har kamerada
     now = datetime.now().replace(microsecond=0)
@@ -33,9 +34,22 @@ def test_staged_flow(client: Client, tmp_path, monkeypatch):
     r = client.post(f"/api/staged/{t['id']}/stop").json()
     assert r["ended_at"] and r["duration_s"] >= 0
     assert client.get("/api/staged/scenarios").json()[0]["done"] == 1
+    # to'xtatilgach kliplar o'zi kesiladi
+    assert len(client.get("/api/staged/takes").json()[0]["clips"]) == 3
     res = client.post(f"/api/staged/{t['id']}/export").json()
     assert res["errors"] == {} and len(res["take"]["clips"]) == 3
     assert client.get(f"/api/staged/{t['id']}/clip/cam-general").status_code == 200
+    # brauzer uchun ko'rinish: H.264, asl klip o'zgarmaydi
+    for _ in range(2):  # ikkinchisi keshdan
+        r = client.get(f"/api/staged/{t['id']}/clip/cam-general/preview")
+        assert r.status_code == 200
+    (tmp_path / "p.mp4").write_bytes(r.content)
+    codec = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=codec_name", "-of", "csv=p=0", str(tmp_path / "p.mp4")],
+                           capture_output=True, text=True, check=True).stdout.strip()  # fmt: skip
+    assert codec == "h264"
+    assert not list((tmp_path / "staged").rglob("*.part.mp4"))
+    assert client.get(f"/api/staged/{t['id']}/clip/nope/preview").status_code == 404
     # xato yozuv: sanoqdan chiqadi
     client.patch(f"/api/staged/{t['id']}", json={"valid": False})
     assert client.get("/api/staged/scenarios").json()[0]["done"] == 0

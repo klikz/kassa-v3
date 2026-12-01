@@ -4,17 +4,19 @@ import { Link } from 'react-router-dom'
 import { Pencil, Plus, RefreshCw, Shapes } from 'lucide-react'
 import { api, cameraRoleLabel, type Camera, type CameraIn, type CameraRole, type SourceKind } from '@/api/client'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
+import { useIsAdmin } from '@/hooks/auth'
 
 export default function Cameras() {
   const cams = useQuery({ queryKey: ['cameras'], queryFn: () => api<Camera[]>('/api/cameras') })
   const [editing, setEditing] = useState<Camera | 'new' | null>(null)
+  const isAdmin = useIsAdmin()
 
   return (
     <>
       <PageHeader
         title="Kameralar"
         description="Login va parol serverdagi .env faylida saqlanadi, bu yerda ko'rsatilmaydi"
-        actions={
+        actions={isAdmin &&
           <Button onClick={() => setEditing('new')}>
             <Plus className="size-4" /> Kamera qo'shish
           </Button>
@@ -25,11 +27,11 @@ export default function Cameras() {
       ) : cams.isError ? (
         <ErrorState error={cams.error} onRetry={() => cams.refetch()} />
       ) : cams.data.length === 0 ? (
-        <Card>
+        <Card className="flex flex-1 flex-col">
           <Empty title="Kamera yo'q" />
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid flex-1 auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {cams.data.map((c) => (
             <CameraCard key={c.id} cam={c} onEdit={() => setEditing(c)} />
           ))}
@@ -42,19 +44,20 @@ export default function Cameras() {
 
 function CameraCard({ cam, onEdit }: { cam: Camera; onEdit: () => void }) {
   const qc = useQueryClient()
+  const isAdmin = useIsAdmin()
   const [stamp, setStamp] = useState(0)
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
   const src = `/api/cameras/${cam.id}/snapshot${stamp ? `?refresh=1&t=${stamp}` : ''}`
   const st = cam.status
 
   return (
-    <Card className="overflow-hidden">
-      <div className="relative aspect-video bg-zinc-100 dark:bg-zinc-800">
+    <Card className="flex flex-col overflow-hidden">
+      <div className="relative min-h-52 flex-1 bg-zinc-100 dark:bg-zinc-800">
         {cam.enabled && (
           <img
             src={src}
             alt={cam.name}
-            className="size-full object-cover"
+            className="absolute inset-0 size-full object-contain"
             onLoad={() => setState('ok')}
             onError={() => {
               setState('error')
@@ -107,9 +110,11 @@ function CameraCard({ cam, onEdit }: { cam: Camera; onEdit: () => void }) {
               <Shapes className="size-4" /> Zonalar
             </Button>
           </Link>
-          <Button variant="ghost" onClick={onEdit}>
-            <Pencil className="size-4" /> Tahrirlash
-          </Button>
+          {isAdmin && (
+            <Button variant="ghost" onClick={onEdit}>
+              <Pencil className="size-4" /> Tahrirlash
+            </Button>
+          )}
         </div>
         {cam.source_kind === 'rtsp' && <DeviceInfo cam={cam} />}
       </div>
@@ -131,6 +136,7 @@ interface ProbeInfo {
 
 function DeviceInfo({ cam }: { cam: Camera }) {
   const qc = useQueryClient()
+  const isAdmin = useIsAdmin()
   const info = (cam.info ?? {}) as ProbeInfo
   const probe = useMutation({
     mutationFn: () => api<Camera>(`/api/cameras/${cam.id}/probe`, { method: 'POST' }),
@@ -142,9 +148,11 @@ function DeviceInfo({ cam }: { cam: Camera }) {
     <div className="space-y-2 border-t border-zinc-100 pt-2 text-xs dark:border-zinc-800">
       <div className="flex items-center justify-between">
         <span className="font-medium">Qurilma</span>
-        <Button variant="ghost" onClick={() => probe.mutate()} loading={probe.isPending}>
-          <RefreshCw className="size-3.5" /> Ma'lumotni yangilash
-        </Button>
+        {isAdmin && (
+          <Button variant="ghost" onClick={() => probe.mutate()} loading={probe.isPending}>
+            <RefreshCw className="size-3.5" /> Ma'lumotni yangilash
+          </Button>
+        )}
       </div>
       {!info.probed_at ? (
         <p className="text-zinc-500">Hali tekshirilmagan.</p>

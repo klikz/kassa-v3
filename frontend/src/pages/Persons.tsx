@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Merge } from 'lucide-react'
-import { api, personPath, personRoleLabel, type Person, type PersonDetail, type PersonRole } from '@/api/client'
+import { api, faceUrl, personPath, personRoleLabel, type Person, type PersonDetail, type PersonRole } from '@/api/client'
+import { FaceThumb } from '@/components/FaceThumb'
 import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
@@ -20,6 +21,7 @@ export default function Persons() {
   const q = params.get('q') ?? ''
   const [selected, setSelected] = useState<number[]>([])
   const [merging, setMerging] = useState(false)
+  const [preview, setPreview] = useState<Person | null>(null)
   const roles = ROLE_FILTERS.find((r) => r.value === role)?.roles ?? []
   const query = new URLSearchParams()
   roles.forEach((r) => query.append('role', r))
@@ -52,7 +54,7 @@ export default function Persons() {
         <Input className="w-64" placeholder="Ism yoki izoh bo'yicha qidirish" defaultValue={q}
           onChange={(e) => set('q', e.target.value.trim())} />
       </div>
-      <Card className="overflow-x-auto">
+      <Card className="flex flex-1 flex-col overflow-x-auto">
         {list.isPending ? (
           <Loading />
         ) : list.isError ? (
@@ -64,6 +66,7 @@ export default function Persons() {
             <thead className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
               <tr>
                 {isAdmin && <th className="w-8 px-4 py-2" />}
+                <th className="px-4 py-2 font-medium">Rasm</th>
                 <th className="px-4 py-2 font-medium">Ism</th>
                 <th className="px-4 py-2 font-medium">Rol</th>
                 <th className="px-4 py-2 font-medium">Yuzlar</th>
@@ -79,6 +82,13 @@ export default function Persons() {
                       <input type="checkbox" aria-label={`${p.name} tanlash`} checked={selected.includes(p.id)} onChange={() => toggle(p.id)} />
                     </td>
                   )}
+                  <td className="px-4 py-2">
+                    {p.photo_face_id ? (
+                      <button type="button" className="block cursor-zoom-in" aria-label={`${p.name} rasmini ko'rish`} onClick={() => setPreview(p)}>
+                        <FaceThumb person={p} />
+                      </button>
+                    ) : <FaceThumb person={p} />}
+                  </td>
                   <td className="px-4 py-2 font-medium"><Link className="hover:underline" to={personPath(p)}>{p.name}</Link></td>
                   <td className="px-4 py-2">{p.role === 'mehmon' ? <Badge>{personRoleLabel[p.role]}</Badge> : <Badge tone="blue">{personRoleLabel[p.role]}</Badge>}</td>
                   <td className="px-4 py-2">{p.face_count}</td>
@@ -90,8 +100,38 @@ export default function Persons() {
           </table>
         )}
       </Card>
+      {preview && <PhotoModal person={preview} onClose={() => setPreview(null)} />}
       {merging && <MergeModal persons={chosen} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setSelected([]) }} />}
     </>
+  )
+}
+
+// Katta rasm; shaxsning boshqa yuzlari pastda, bosib almashtiriladi.
+function PhotoModal({ person, onClose }: { person: Person; onClose: () => void }) {
+  const [face, setFace] = useState(person.photo_face_id!)
+  const detail = useQuery({ queryKey: ['person', person.id], queryFn: () => api<PersonDetail>(`/api/persons/${person.id}`) })
+  const faces = detail.data?.faces.filter((f) => f.has_image) ?? []
+  return (
+    <Modal open onClose={onClose} title={person.name}>
+      <div className="space-y-3">
+        <img src={faceUrl(person.id, face)} alt={person.name} className="aspect-square w-full rounded-md bg-zinc-100 object-contain dark:bg-zinc-800" />
+        {detail.isError && <Alert tone="red">{detail.error.message}</Alert>}
+        {faces.length > 1 && (
+          <div className="grid max-h-40 grid-cols-6 gap-2 overflow-y-auto p-1">
+            {faces.map((f) => (
+              <button key={f.id} type="button" aria-label={`Yuz #${f.id}`} onClick={() => setFace(f.id)}
+                className={`rounded-md ${f.id === face ? 'ring-2 ring-sky-600' : ''}`}>
+                <img src={faceUrl(person.id, f.id)} alt="" loading="lazy" className="aspect-square w-full rounded-md object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Link className="inline-flex h-9 items-center px-3 text-sm text-sky-600 hover:underline" to={personPath(person)}>Batafsil</Link>
+          <Button variant="secondary" onClick={onClose}>Yopish</Button>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

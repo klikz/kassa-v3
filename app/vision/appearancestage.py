@@ -5,8 +5,11 @@
 - Trek profili boshqa kameralardagi faol va yaqinda tugagan treklar bilan solishtiriladi
   (kassa kamerasi ishtirok etsa faqat ustki kiyim). Shu kameradagi bir vaqtda faol treklar
   nomzod emas (ular boshqa odamlar).
-- Moslik qabul qilinsa va nomzod yuz bo'yicha tanilgan bo'lsa, trekka o'sha shaxs `KIYIM`
-  usuli bilan biriktiriladi; yuz bo'yicha qaror har doim ustun (yuz bosqichi qayta yozadi).
+- Moslik qabul qilinsa va nomzod hozir ko'rinib turgan, yuz bo'yicha tasdiqlangan trek bo'lsa,
+  trekka o'sha shaxs `KIYIM` usuli bilan beriladi (tugagan trekdan ism o'tmaydi: chiqib ketgan
+  odam o'rnida kelgan, kiyimi o'xshash odam uning ismini olardi). Belgi har siklda qayta
+  qo'yiladi: manba bekor bo'lsa, moslik yo'qolsa yoki shaxs shu kamerada yuz bo'yicha boshqa
+  trekda bo'lsa o'chadi. Yuz har doim ustun.
   Sessiyalarga bog'lash T2.5 da shu moslikdan foydalanadi.
 """
 
@@ -50,6 +53,7 @@ class TrackApp:
     last_link: float = -1e9
     ended_at: float | None = None
     person: dict[str, Any] | None = None  # yuz bo'yicha tanilgan bo'lsa
+    waiting: bool = False  # kutish joyida
     link: dict[str, Any] | None = None
     colors: dict[str, str] = field(default_factory=dict)
 
@@ -129,8 +133,13 @@ class AppearanceStage:
                 if ta is None:
                     ta = self.tracks[(cam, t.id)] = TrackApp(cam, t.id, t.first_ts)
                 p = t.data.get("person")
-                if p and p.get("method") == "YUZ":
-                    ta.person = p
+                if p and p.get("method") == METHOD:
+                    del t.data["person"]
+                    p = None
+                # manba faqat hozir yuz bilan tasdiqlangan trek; tugagan trekda oxirgisi qoladi
+                fresh = p and p.get("method") == "YUZ" and p.get("fresh", True)
+                ta.person = p if fresh else None
+                ta.waiting = bool(t.data.get("waiting"))
                 if t.det_index < 0 or ts - ta.last_try < self.scfg.interval_s:
                     continue
                 k = kps[t.det_index] if kps is not None and t.det_index < len(kps) else None
@@ -155,13 +164,17 @@ class AppearanceStage:
                     ta.colors = {"upper": ob.upper_hex, "lower": ob.lower_hex}
             self._save_center(time.monotonic())
         for cam, _frame, tracks, _k, _d in items:
+            # shu kamerada yuz bo'yicha band shaxslar
+            busy = {p["person_id"]: t.id for t in tracks
+                    if (p := t.data.get("person")) and p.get("method") == "YUZ"}  # fmt: skip
             for t in tracks:
                 ta = self.tracks[(cam, t.id)]
-                self._link(ta, t, ts)
+                self._link(ta, ts, busy)
+                self._label(ta, t, busy)
                 if ta.colors:
                     t.data["app"] = {**ta.colors, "n": len(ta.profile)}
 
-    def _link(self, ta: TrackApp, t, ts: float) -> None:
+    def _link(self, ta: TrackApp, ts: float, busy: dict[int, int]) -> None:
         cfg = self.cfg
         if len(ta.profile) < cfg.samples_to_decide or ts - ta.last_link < self.scfg.link_interval_s:
             return
@@ -175,32 +188,58 @@ class AppearanceStage:
                 other.ended_at is None or other.ended_at > ta.started
             ):
                 continue  # bir vaqtda bir kamerada = boshqa odam
+            pid = other.person["person_id"] if other.person else None
+            if pid is not None and busy.get(pid, ta.track_id) != ta.track_id:
+                continue  # bu shaxs shu kamerada boshqa trekda
             upper = upper_only_for(role, self.role(other.camera_id))
             cands[key] = (other.profile, upper)
-        if not cands:
+        d = rank(ta.profile, cands, cfg) if cands else None
+        if d is None or d.key is None or d.score < cfg.threshold:
+            ta.link = None
             return
-        d = rank(ta.profile, cands, cfg)
-        if not d.accepted or d.key is None:
+
+        def who(key) -> object:
+            p = self.tracks[key].person
+            return p["person_id"] if p else key
+
+        # farq boshqa odamlarga nisbatan (bitta shaxsning bir nechta treki raqib emas)
+        second = next((r.score.total for r in d.ranked[1:] if who(r.key) != who(d.key)), 0.0)
+        if len(ta.profile) < cfg.samples_to_decide or d.score - second < cfg.margin:
+            ta.link = None
             return
         other = self.tracks[d.key]  # type: ignore[index]
         if not ta.link or (ta.link["camera_id"], ta.link["track_id"]) != d.key:
             logger.info(
                 "{} trek {} = {} trek {} (kiyim {:.2f}, keyingisi {:.2f})",
-                ta.camera_id, ta.track_id, other.camera_id, other.track_id, d.score, d.second,
+                ta.camera_id, ta.track_id, other.camera_id, other.track_id, d.score, second,
             )  # fmt: skip
         ta.link = {
             "camera_id": other.camera_id, "track_id": other.track_id,
-            "score": round(d.score, 3), "second": round(d.second, 3),
+            "score": round(d.score, 3), "second": round(second, 3),
         }  # fmt: skip
-        t.data["app_link"] = ta.link
         self.stats["links"] += 1
+
+    def _label(self, ta: TrackApp, t, busy: dict[int, int]) -> None:
+        link = ta.link
+        if not link:
+            t.data.pop("app_link", None)
+            return
+        t.data["app_link"] = link
+        other = self.tracks.get((link["camera_id"], link["track_id"]))
         cur = t.data.get("person")
-        if other.person and (cur is None or cur.get("method") != "YUZ"):
-            t.data["person"] = {
-                **other.person, "method": METHOD, "conf": round(d.score, 3),
-                "via": f"{other.camera_id}:{other.track_id}",
-            }  # fmt: skip
-            self.stats["labels"] += 1
+        if other is None or not other.person or (cur is not None and cur.get("method") != "POL"):
+            return
+        if other.ended_at is not None:
+            return  # tugagan trekning ismi kiyim bo'yicha yangi odamga o'tmaydi (s420)
+        if busy.get(other.person["person_id"], ta.track_id) != ta.track_id:
+            return
+        if other.waiting != ta.waiting:  # kutayotgandan kassadagiga (va aksincha) ism o'tmaydi
+            return
+        t.data["person"] = {
+            **other.person, "method": METHOD, "conf": link["score"],
+            "via": f"{other.camera_id}:{other.track_id}",
+        }  # fmt: skip
+        self.stats["labels"] += 1
 
     def ended(self, camera_id: str, track_id: int, ts: float) -> None:
         ta = self.tracks.get((camera_id, track_id))

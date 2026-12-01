@@ -1,5 +1,9 @@
 """Rasm orqali belgilash (o'qitish uchun): qo'l kontaktida avtomatik olingan rasmlar.
 
+Hodisa videolari (`kind="video"`, `/staged`) ham shu yerda: qo'l hodisasida sinf tanlanadi
+(shu hodisaning belgilanmagan rasmlariga ham qo'yiladi), stol hodisasida to'g'ri/noto'g'ri
+(hodisa belgisi sifatida aniqlik hisobotiga kiradi).
+
 Admin har rasmni ko'rib (qo'llar va e'tibor beriladigan joy kontur bilan belgilangan) sinfini
 tanlaydi: pul berdi, so'rashdi, boshqa narsa, hodisa emas yoki yaroqsiz. Belgilangan rasmlar
 bilan model o'qitiladi (`train.hand_image`).
@@ -8,6 +12,7 @@ bilan model o'qitiladi (`train.hand_image`).
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
@@ -16,9 +21,12 @@ from sqlalchemy import func, select
 
 from app.logic.handfeat import HAND_CLASSES, LABEL_UZ, LABELS
 from app.storage.audit import audit
-from app.storage.models import LabelSample, User
+from app.storage.models import Event, LabelSample, User
+from app.storage.reviews import apply_review
+from app.storage.videosamples import HAND_EVENTS, KIND, video_root
 from app.web.deps import AdminUser, CurrentUser, Db
 from app.web.routes.sessions import _file
+from app.web.routes.staged import make_preview
 
 router = APIRouter(prefix="/api/labeling", tags=["labeling"])
 TARGET = 200  # har sinfga maqsad
@@ -37,6 +45,7 @@ class SampleOut(BaseModel):
     labeled_at: datetime | None
     labeled_by: str | None
     split: str
+    source: str | None = None  # tashqaridan import qilingan namuna manbasi
 
 
 class SamplePage(BaseModel):
@@ -64,7 +73,7 @@ def _out(s: LabelSample, users: dict[int, str]) -> SampleOut:
         suggestion=s.suggestion, suggestion_source=s.suggestion_source,
         suggestion_score=s.suggestion_score, label=s.label, labeled_at=s.labeled_at,
         labeled_by=users.get(s.labeled_by_user_id) if s.labeled_by_user_id else None,
-        split=s.split,
+        split=s.split, source=(s.meta or {}).get("source"),
     )  # fmt: skip
 
 
@@ -129,3 +138,130 @@ def set_label(sid: int, body: LabelIn, p: AdminUser, db: Db) -> SampleOut:
     audit(db, p.user, "label_sample", "label_sample", sid, {"label": body.label, "old": old})
     db.commit()
     return _out(s, {p.user.id: p.user.username})
+
+
+# --- Hodisa videolari ---------------------------------------------------------
+
+DESK_LABELS = ("togri", "notogri", "yaroqsiz")
+
+
+class VideoOut(BaseModel):
+    id: int
+    at: datetime
+    event_id: int | None
+    event_type: str
+    event_status: str
+    group: str  # hand | desk
+    cameras: list[str]
+    label: str | None
+    labeled_at: datetime | None
+    labeled_by: str | None
+
+
+class VideoPage(BaseModel):
+    items: list[VideoOut]
+    total: int
+    unlabeled: dict[str, int]  # guruh -> belgilanmaganlar
+    counts: dict[str, dict[str, int]]  # guruh -> belgi -> soni
+
+
+def _group(event_type: str) -> str:
+    return "hand" if event_type in HAND_EVENTS else "desk"
+
+
+def _video_out(s: LabelSample, events: dict[int, Event], users: dict[int, str]) -> VideoOut:
+    meta = s.meta or {}
+    e = events.get(s.event_id) if s.event_id else None
+    kind = e.type.value if e else meta.get("event_type", "")
+    return VideoOut(
+        id=s.id, at=s.at, event_id=s.event_id, event_type=kind,
+        event_status=e.status.value if e else meta.get("status", ""), group=_group(kind),
+        cameras=sorted(meta.get("clips", {})), label=s.label, labeled_at=s.labeled_at,
+        labeled_by=users.get(s.labeled_by_user_id) if s.labeled_by_user_id else None,
+    )  # fmt: skip
+
+
+def _video(db: Db, sid: int) -> LabelSample:
+    s = db.get(LabelSample, sid)
+    if s is None or s.kind != KIND:
+        raise HTTPException(404, "Video topilmadi")
+    return s
+
+
+def _lookups(db: Db, rows: list[LabelSample]) -> tuple[dict[int, Event], dict[int, str]]:
+    eids = {r.event_id for r in rows if r.event_id}
+    uids = {r.labeled_by_user_id for r in rows if r.labeled_by_user_id}
+    events = {e.id: e for e in db.scalars(select(Event).where(Event.id.in_(eids)))}
+    users = dict(db.execute(select(User.id, User.username).where(User.id.in_(uids))).all())
+    return events, users
+
+
+@router.get("/videos", response_model=VideoPage)
+def videos(_: CurrentUser, db: Db, state: str = "unlabeled", group: str = "",
+           limit: int = 30, offset: int = 0) -> VideoPage:  # fmt: skip
+    rows = db.execute(select(LabelSample.id, LabelSample.label, LabelSample.meta)
+                      .where(LabelSample.kind == KIND)).all()  # fmt: skip
+    unlabeled = {"hand": 0, "desk": 0}
+    counts: dict[str, dict[str, int]] = {"hand": {}, "desk": {}}
+    ids = []
+    for sid, label, meta in rows:
+        g = _group((meta or {}).get("event_type", ""))
+        if label is None:
+            unlabeled[g] += 1
+        else:
+            counts[g][label] = counts[g].get(label, 0) + 1
+        if (label is None) == (state == "unlabeled") and (not group or g == group):
+            ids.append(sid)
+    q = select(LabelSample).where(LabelSample.id.in_(ids))
+    # navbat: eng yangisi birinchi (esda qolgan voqea, eskilari muddat bilan o'chadi)
+    order = LabelSample.at.desc() if state == "unlabeled" else LabelSample.labeled_at.desc()
+    page = db.scalars(q.order_by(order, LabelSample.id.desc())
+                      .limit(min(limit, 100)).offset(offset)).all()  # fmt: skip
+    events, users = _lookups(db, list(page))
+    return VideoPage(items=[_video_out(r, events, users) for r in page], total=len(ids),
+                     unlabeled=unlabeled, counts=counts)  # fmt: skip
+
+
+@router.get("/videos/{sid}/{camera_id}", response_class=FileResponse)
+def video_file(sid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse:
+    s = _video(db, sid)
+    path = (s.meta or {}).get("clips", {}).get(camera_id)
+    root = video_root().resolve()
+    if not path or root not in Path(path).resolve().parents or not Path(path).is_file():
+        raise HTTPException(404, "Video yo'q")
+    db.close()  # qayta kodlash paytida baza ulanishi band turmasin
+    try:
+        out = make_preview(Path(path))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, "Videoni ko'rishga tayyorlab bo'lmadi") from e
+    return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "private"})
+
+
+@router.put("/videos/{sid}", response_model=VideoOut)
+def label_video(sid: int, body: LabelIn, p: AdminUser, db: Db) -> VideoOut:
+    s = _video(db, sid)
+    e = db.get(Event, s.event_id) if s.event_id else None
+    group = _group(e.type.value if e else (s.meta or {}).get("event_type", ""))
+    allowed = LABELS if group == "hand" else DESK_LABELS
+    if body.label is not None and body.label not in allowed:
+        raise HTTPException(422, "Bu video turi uchun noma'lum belgi")
+    old = s.label
+    now = datetime.now(UTC) if body.label else None
+    s.label, s.labeled_at = body.label, now
+    s.labeled_by_user_id = p.user.id if body.label else None
+    if group == "desk" and e is not None and body.label in ("togri", "notogri"):
+        apply_review(db, e, p.user.id, body.label == "togri", "video baholash")
+    if group == "hand" and s.event_id:
+        # shu hodisaning rasmlari: belgilanmagan yoki avval videodan belgilanganlari
+        images = db.scalars(select(LabelSample).where(
+            LabelSample.kind == "hand", LabelSample.event_id == s.event_id))  # fmt: skip
+        for img in images:
+            if img.label is not None and not (img.meta or {}).get("from_video"):
+                continue
+            img.label, img.labeled_at = body.label, now
+            img.labeled_by_user_id = s.labeled_by_user_id
+            img.meta = {**(img.meta or {}), "from_video": body.label is not None}
+    audit(db, p.user, "label_video", "label_sample", sid, {"label": body.label, "old": old})
+    db.commit()
+    events, users = _lookups(db, [s])
+    return _video_out(s, events, users)

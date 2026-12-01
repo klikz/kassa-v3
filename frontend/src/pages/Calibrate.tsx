@@ -8,7 +8,7 @@ import PlanCanvas from '@/components/PlanCanvas'
 import { Alert, Badge, Button, Card, Empty, Input, Loading, Select } from '@/components/ui'
 import { useIsAdmin } from '@/hooks/auth'
 import { deskCorners, type Pt } from '@/lib/plan'
-import { isDark, useWidth } from '@/hooks/ui'
+import { isDark, useWidth, useWindowHeight, fitWidth } from '@/hooks/ui'
 
 interface Pair { img?: Pt; plan?: Pt }
 
@@ -32,9 +32,9 @@ function project(H: number[][], [x, y]: Pt): Pt | null {
 export default function Calibrate({ plan }: { plan: Floorplan }) {
   const admin = useIsAdmin()
   const [params, setParams] = useSearchParams()
-  const cams = useQuery({ queryKey: ['cameras'], queryFn: () => api<Camera[]>('/api/cameras'), enabled: admin })
+  const cams = useQuery({ queryKey: ['cameras'], queryFn: () => api<Camera[]>('/api/cameras') })
   const cals = useQuery({ queryKey: ['calibrations'], queryFn: () => api<Calibration[]>('/api/calibrations') })
-  const cameraIds = admin ? (cams.data ?? []).map((c) => c.id) : plan.data.cameras.map((c) => c.camera_id)
+  const cameraIds = (cams.data ?? []).map((c) => c.id)
   const camera = params.get('camera') ?? cameraIds[0] ?? ''
   const plane = (params.get('plane') ?? 'floor') as 'floor' | 'desk'
   const setParam = (k: string, v: string) => {
@@ -45,14 +45,14 @@ export default function Calibrate({ plan }: { plan: Floorplan }) {
 
   if (!plan.id) {
     return (
-      <Card>
+      <Card className="flex flex-1 flex-col">
         <Empty title="Avval xona chizmasini saqlang">
           <Link className="underline" to="/floorplan">Chizma</Link> yorlig'ida chizmani saqlagandan keyin kalibrovka qilish mumkin.
         </Empty>
       </Card>
     )
   }
-  if (cals.isPending || (admin && cams.isPending)) return <Loading />
+  if (cals.isPending || cams.isPending) return <Loading />
 
   return (
     <div className="space-y-4">
@@ -93,16 +93,16 @@ function Workspace({ camera, plane, plan, existing, admin, till }: { camera: str
   const [imgErr, setImgErr] = useState(false)
   const left = useWidth<HTMLDivElement>()
   const right = useWidth<HTMLDivElement>()
+  const winH = useWindowHeight()
   const desk = plan.data.desks.find((d) => d.till === till) ?? plan.data.desks[0]
   const planeHeight = plane === 'desk' ? (desk?.height ?? 0.75) : 0
 
   useEffect(() => {
-    if (!admin) return
     const i = new window.Image()
     i.onload = () => { setImg(i); setImgErr(false) }
     i.onerror = () => setImgErr(true)
     i.src = `/api/cameras/${camera}/snapshot${stamp ? `?refresh=1&t=${stamp}` : ''}`
-  }, [camera, stamp, admin])
+  }, [camera, stamp])
 
   const complete = pairs.filter((p): p is Required<Pair> => !!p.img && !!p.plan)
   const body = { image_points: complete.map((p) => p.img), plan_points: complete.map((p) => p.plan), plane_height_m: planeHeight, image_size: img ? [img.width, img.height] : null }
@@ -140,8 +140,9 @@ function Workspace({ camera, plane, plan, existing, admin, till }: { camera: str
   }
 
   // Kadr ustiga chizmani proyeksiya qilish: 1 m to'r va stol burchaklari (tekshirish uchun)
-  const iw = left.w
-  const ih = img ? (iw * img.height) / img.width : (iw * 9) / 16
+  const aspect = img ? img.width / img.height : 16 / 9
+  const iw = fitWidth(left.w, aspect, winH, 300)
+  const ih = iw / aspect
   const overlay: number[][] = []
   if (Hinv) {
     const { width: W, height: Hh } = plan.data.room
@@ -172,8 +173,7 @@ function Workspace({ camera, plane, plan, existing, admin, till }: { camera: str
             <span>Kamera kadri</span>
             {admin && <Button variant="ghost" className="h-7 px-2" onClick={() => setStamp(Date.now())}><RefreshCw className="size-4" /></Button>}
           </div>
-          <div ref={left.ref} className="relative bg-zinc-100 dark:bg-zinc-800" style={{ height: ih }}>
-            {!admin && <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-500">Kadr faqat admin uchun</div>}
+          <div ref={left.ref} className="relative flex justify-center bg-zinc-100 dark:bg-zinc-800" style={{ height: ih }}>
             {imgErr && <div className="absolute inset-0 flex items-center justify-center text-xs text-red-600">Kadr olinmadi</div>}
             <Stage
               width={iw}
@@ -204,10 +204,10 @@ function Workspace({ camera, plane, plan, existing, admin, till }: { camera: str
         </Card>
         <Card className="overflow-hidden">
           <div className="border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">Chizma (metr)</div>
-          <div ref={right.ref} className="p-2">
+          <div ref={right.ref} className="flex justify-center p-2">
             <PlanCanvas
               data={plan.data}
-              width={right.w - 16}
+              width={fitWidth(right.w - 16, plan.data.room.width / plan.data.room.height, winH, 300)}
               dark={isDark()}
               highlightCamera={camera}
               onPlanClick={admin ? (pt) => addPoint('plan', pt) : undefined}

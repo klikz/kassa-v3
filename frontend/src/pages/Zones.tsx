@@ -5,7 +5,8 @@ import { Circle, Image as KImage, Layer, Line, Stage, Text } from 'react-konva'
 import { ArrowLeft, Check, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react'
 import { api, zonePurposes, type Camera, type Zone } from '@/api/client'
 import { Alert, Badge, Button, Card, ErrorState, Input, Loading, PageHeader, Select } from '@/components/ui'
-import { useWidth } from '@/hooks/ui'
+import { useIsAdmin } from '@/hooks/auth'
+import { useWidth, useWindowHeight, fitWidth } from '@/hooks/ui'
 import { cn } from '@/lib/utils'
 
 const purposeOf = (v: string) => zonePurposes.find((p) => p.value === v) ?? zonePurposes[zonePurposes.length - 1]
@@ -37,9 +38,11 @@ export default function Zones() {
 
 function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
   const qc = useQueryClient()
+  const isAdmin = useIsAdmin()
   const [stamp, setStamp] = useState(0)
   const { img, error } = useImage(`/api/cameras/${cam.id}/snapshot${stamp ? `?refresh=1&t=${stamp}` : ''}`)
-  const { ref, w } = useWidth<HTMLDivElement>()
+  const { ref, w: boxW } = useWidth<HTMLDivElement>()
+  const winH = useWindowHeight()
   const [zones, setZones] = useState<Zone[]>(initial.filter((z) => !z.auto))
   const autoZones = initial.filter((z) => z.auto)
   const [selected, setSelected] = useState<number | null>(null)
@@ -49,7 +52,9 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
   const [saved, setSaved] = useState(false)
 
   const kind = purposeOf(purpose).kind
-  const h = img ? (w * img.height) / img.width : (w * 9) / 16
+  const aspect = img ? img.width / img.height : 16 / 9
+  const w = fitWidth(boxW, aspect, winH, 260)
+  const h = w / aspect
   const toPx = (p: [number, number]) => [p[0] * w, p[1] * h]
   const flat = (pts: [number, number][]) => pts.flatMap(toPx)
 
@@ -71,7 +76,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
 
   function onStageClick(e: { target: { getStage: () => { getPointerPosition: () => { x: number; y: number } | null } | null } }) {
     const pos = e.target.getStage()?.getPointerPosition()
-    if (!pos) return
+    if (!isAdmin || !pos) return
     const pt: [number, number] = [Math.min(1, Math.max(0, pos.x / w)), Math.min(1, Math.max(0, pos.y / h))]
     const next = [...draft, pt]
     if (kind === 'line' && next.length === 2) finishDraft(next)
@@ -102,28 +107,30 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
 
   return (
     <>
-      <Link to="/cameras" className="mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline">
+      <Link to="/cameras" className="self-start mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline">
         <ArrowLeft className="size-4" /> Kameralar
       </Link>
       <PageHeader
         title={`Zonalar: ${cam.name}`}
-        description="Zona turini tanlang va kadr ustida nuqtalarni bosing. Ko'pburchak: Enter yoki «Yakunlash». Chiziq: 2 nuqta. Nuqtalarni sudrab tuzatish mumkin."
+        description={isAdmin ? "Zona turini tanlang va kadr ustida nuqtalarni bosing. Ko'pburchak: Enter yoki «Yakunlash». Chiziq: 2 nuqta. Nuqtalarni sudrab tuzatish mumkin." : "Kadr ustida belgilangan zonalar"}
         actions={
           <>
             <Button variant="secondary" onClick={() => setStamp(Date.now())} title="Kadrni yangilash">
               <RefreshCw className="size-4" />
             </Button>
-            <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
-              <Save className="size-4" /> Saqlash
-            </Button>
+            {isAdmin && (
+              <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!dirty}>
+                <Save className="size-4" /> Saqlash
+              </Button>
+            )}
           </>
         }
       />
       {save.isError && <div className="mb-3"><Alert tone="red">{save.error.message}</Alert></div>}
       {saved && <div className="mb-3 text-sm text-emerald-600">Zonalar saqlandi</div>}
-      <div className="grid gap-4 lg:grid-cols-[1fr_18rem]">
+      <div className="grid flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <Card className="overflow-hidden">
-          <div ref={ref} className="relative w-full bg-zinc-100 dark:bg-zinc-800" style={{ height: h }}>
+          <div ref={ref} className="relative flex w-full justify-center bg-zinc-100 dark:bg-zinc-800" style={{ height: h }}>
             {error && !img && (
               <div className="absolute inset-0 flex items-center justify-center text-sm text-red-600">Kadr olinmadi</div>
             )}
@@ -173,7 +180,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
                         fill="#fff"
                         stroke={purposeOf(zones[selected].purpose).color}
                         strokeWidth={3}
-                        draggable
+                        draggable={isAdmin}
                         onClick={(e) => (e.cancelBubble = true)}
                         onDragMove={(e) => {
                           const nx = Math.min(1, Math.max(0, e.target.x() / w))
@@ -201,7 +208,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
           </div>
         </Card>
         <div className="space-y-4">
-          <Card className="space-y-3 p-4">
+          {isAdmin && <Card className="space-y-3 p-4">
             <div className="text-sm font-medium">Yangi zona</div>
             <Select value={purpose} onChange={(e) => { setPurpose(e.target.value); setDraft([]) }}>
               {zonePurposes.filter((p) => p.value !== 'desk_divider').map((p) => (
@@ -223,7 +230,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
                 </Button>
               )}
             </div>
-          </Card>
+          </Card>}
           <Card className="p-2">
             {zones.length === 0 && <div className="p-3 text-sm text-zinc-500">Hali zona chizilmagan</div>}
             {zones.map((z, i) => (
@@ -236,9 +243,10 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
                 <Input
                   className="h-8"
                   value={z.name}
+                  readOnly={!isAdmin}
                   onChange={(e) => update((zs) => zs.map((q, k) => (k === i ? { ...q, name: e.target.value } : q)))}
                 />
-                <Button
+                {isAdmin && <Button
                   variant="ghost"
                   className="h-8 px-2"
                   title="O'chirish"
@@ -249,7 +257,7 @@ function Editor({ cam, initial }: { cam: Camera; initial: Zone[] }) {
                   }}
                 >
                   <Trash2 className="size-4" />
-                </Button>
+                </Button>}
               </div>
             ))}
             {autoZones.length > 0 && (

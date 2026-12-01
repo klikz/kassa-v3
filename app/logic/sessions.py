@@ -3,19 +3,36 @@
 Kirish ma'lumoti: pol xaritasidagi umumiy treklar (`app/logic/fusion.py`), har birida joy,
 yuz bo'yicha shaxs (bo'lsa) va kiyim profili (tashqi o'xshashlik funksiyasi orqali).
 
-Qoidalar:
-- Kirish: umumiy trek eshik zonasida paydo bo'ladi yoki eshik chizig'ini ichkariga kesib o'tadi
-  -> yangi sessiya (`KUZATUV`). Birga kirgan odamlar alohida treklar bo'lsa, alohida sessiyalar.
+Bu yerdagi "sessiya" xotiradagi tashrif: hamma kuzatiladi (shaxsni bog'lash uchun). Bazaga u
+faqat tasdiqlangan hodisa bo'lgandagina yoziladi (`app/storage/sessions.py`).
+
+Qoidalar (bitta tashrif = bitta sessiya):
+- Yangi sessiya faqat ikki holda: umumiy trek eshik zonasida paydo bo'lsa yoki eshik chizig'ini
+  ichkariga kesib o'tsa (`KUZATUV`); yoki eshikda o'tkazib yuborilgan, yuzi tanilgan **mijozning**
+  ochiq sessiyasi bo'lmasa (`YUZ`). Birga kirganlar alohida treklar bo'lsa, alohida sessiyalar.
 - Chiqish: eshik chizig'ini tashqariga kesib o'tadi yoki eshik zonasida yo'qoladi. Sessiya
   darhol yopilmaydi: `return_s` ichida qaytib kirsa va yuz yoki kiyim mos kelsa o'sha sessiya
-  davom etadi; aks holda chiqish vaqti bilan yopiladi.
-- Trek xona o'rtasida yo'qolsa sessiya "egasiz" qoladi; yangi paydo bo'lgan trek egasiz
-  sessiyalarga Hungarian bilan biriktiriladi: yuz (`YUZ`), kiyim (`KIYIM`), joy va vaqt (`JOY`).
-  Nomzodlar farqi kichik bo'lsa (o'xshash kiyim) eng yaxshisiga `NOANIQ` bilan bog'lanadi.
-- Faol trek yonida yangi trek paydo bo'lsa va egasiz sessiya mos kelmasa: birga kirib keyin
-  ajralgan odamlar -> sessiya bo'linadi, ikkalasi `NOANIQ`.
-- Yuz har doim ustun: trek yuzi sessiya yuzidan boshqa shaxs bo'lsa, kiyim/joy bo'yicha qilingan
-  bog'lanish bekor qilinadi va trek qaytadan biriktiriladi (tarix saqlanadi).
+  davom etadi; aks holda chiqish vaqti bilan yopiladi. Kutish paytida kassa oldiga (stolning
+  mijoz tomoni, chetidan `desk_front_m` gacha) boshqa odam kelsa sessiya darhol chiqish vaqti
+  bilan yopiladi: navbatdagi mijoz keldi, oldingisi qaytmaydi.
+- Xona o'rtasida paydo bo'lgan trek yangi sessiya ochmaydi, u mavjudiga ulanadi: o'sha yuzli
+  ochiq sessiyaga; "egasiz" (treki yo'qolgan) sessiyaga Hungarian bilan (`KIYIM`, `JOY`,
+  nomzodlar farqi kichik bo'lsa `NOANIQ`); yonidagi faol sessiyaga qo'shimcha trek sifatida
+  (bir odam ikki marta kuzatilgan). Mos kelmasa sessiyasiz qoladi va keyin qayta uriniladi.
+- Sessiya shaxsi (mijoz) birinchi ko'ringan yuz bilan emas, ovoz bilan aniqlanadi: sessiyadagi
+  har trek yuz bo'yicha tanilgan shaxsiga ko'ringan vaqti bilan ovoz beradi (eshikdan kirgan
+  yoki yuz bilan qo'shilgan trek to'liq, kiyim bo'yicha qo'shilgani yarim, joy bo'yicha
+  qo'shilgani chorak og'irlikda, noaniq qo'shilgani bermaydi). Shaxs: eng ko'p ovozli,
+  ikkinchisidan `person_dominance` marta ko'p bo'lsa. Trekning yuz qarori bekor qilinsa uning
+  o'sha shaxsga ovozlari o'chiriladi.
+- Bitta shaxsda bitta ochiq sessiya: ikkinchisida o'sha shaxs aniqlansa yangisi eskisiga
+  qo'shiladi.
+- Yuz har doim ustun: trek yuzi sessiya shaxsidan boshqa bo'lsa, trek qanday bog'langanidan
+  qat'i nazar sessiyadan ajratiladi va qaytadan biriktiriladi (tarix saqlanadi). Bu umumiy trek
+  boshqa odamga o'tib ketganda (chiqib ketgan odam o'rnida kelgan yangi mijoz) ham ishlaydi.
+- Kutish joyidagi trek: yangi sessiya ochmaydi va boshqa sessiyaga biriktirilmaydi. Sessiyasi
+  bor odam kutish joyiga o'tsa sessiya o'zida qoladi; u yerda yo'qolsa keyin faqat yuz yoki
+  kiyim bo'yicha davom ettiriladi (joy bo'yicha emas).
 - Zaxira: sessiya `timeout_s` davomida hech qayerda ko'rinmasa, oxirgi ko'ringan vaqt bilan
   yopiladi.
 """
@@ -34,6 +51,7 @@ from scipy.optimize import linear_sum_assignment
 SETTINGS_KEY = "sessions"
 
 YUZ, KIYIM, KUZATUV, JOY, NOANIQ = "YUZ", "KIYIM", "KUZATUV", "JOY", "NOANIQ"
+GUEST = "mehmon"  # shaxs roli (PersonRole.guest): faqat mijozga eshiksiz sessiya ochiladi
 
 
 class SessionSettings(BaseModel):
@@ -45,8 +63,18 @@ class SessionSettings(BaseModel):
     loc_scale_m: float = Field(default=1.5, gt=0, le=10)
     loc_scale_s: float = Field(default=30, gt=0, le=3600)
     loc_threshold: float = Field(default=0.35, ge=0, le=1)  # yagona nomzod joy bo'yicha
-    split_m: float = Field(default=1.0, gt=0, le=5)
+    split_m: float = Field(default=1.0, gt=0, le=5)  # yonidagi faol sessiyaga qo'shish
+    door_rejoin_s: float = Field(default=5, ge=0, le=60)  # eshikda uzilgan trekni qayta ulash
     door_line_ext_m: float = Field(default=0.3, ge=0, le=2)
+    pre_event_s: float = Field(default=10, ge=0, le=120)  # sessiya boshi: hodisadan oldin
+    post_exit_s: float = Field(default=10, ge=0, le=120)  # video oxiri: chiqib ketgandan keyin
+    person_min_s: float = Field(default=0.2, ge=0, le=60)  # shaxs uchun kamida shuncha ovoz (s)
+    person_dominance: float = Field(default=2.0, ge=1, le=10)  # ikkinchisidan shuncha marta ko'p
+    desk_front_m: float = Field(default=0.8, ge=0, le=3)  # kassa oldi: stol chetidan mijoz tomon
+
+
+# sessiya shaxsiga ovoz og'irligi: trek sessiyaga qanday bog'langan (NOANIQ ovoz bermaydi)
+VOTE_WEIGHT = {KUZATUV: 1.0, YUZ: 1.0, KIYIM: 0.5, JOY: 0.25}
 
 
 @dataclass
@@ -63,6 +91,16 @@ class TrackState:
     person_id: int | None = None  # yuz bo'yicha
     face_conf: float = 0.0
     extra: Any = None
+    revoked: int | None = None  # yuz qarori bekor qilingan shaxs
+    waiting: bool = False  # kutish joyida
+    role: str | None = None  # tanilgan shaxsning roli
+    behind_desk: bool = False  # pol xaritasida kassa stolining kassir tomonida (stol chetidan nari)
+    desk_till: Any = None  # kassa oldida (stolning mijoz tomonida) turibdi: qaysi kassa
+
+    @property
+    def staff(self) -> bool:
+        """Yuzidan xodim deb tanilgan (kassir va h.k.): mijoz sessiyasiga kirmaydi."""
+        return self.person_id is not None and self.role not in (None, GUEST)
 
 
 @dataclass
@@ -84,14 +122,24 @@ class Session:
     person_id: int | None = None
     person_conf: float = 0.0
     ambiguous: bool = False
-    split_from: int | None = None
+    waiting: bool = False  # oxirgi marta kutish joyida ko'ringan
     entered_at_door: bool = True
     last_seen: float = 0.0
     last_xy: np.ndarray | None = None
     exit_at: float | None = None  # chiqdi, qaytishi kutilmoqda
+    crossed_out: bool = False  # eshik chizig'ini tashqariga kesib o'tgan
     closed_at: float | None = None
     close_reason: str | None = None
     links: list[Link] = field(default_factory=list)
+    votes: dict[int, dict[int, float]] = field(default_factory=dict)  # gid -> {shaxs: ovoz}
+    desk_till: Any = None  # oxirgi marta qaysi kassa oldida turgan
+
+    def tally(self) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for by in self.votes.values():
+            for pid, v in by.items():
+                out[pid] = out.get(pid, 0.0) + v
+        return out
 
     @property
     def open(self) -> bool:
@@ -110,7 +158,7 @@ class Session:
 
 @dataclass
 class SessionEvent:
-    kind: str  # open | close | link | unlink | person | split | resume | exit
+    kind: str  # open | close | link | unlink | person | merge | resume | exit
     sid: int
     ts: float
     gid: int | None = None
@@ -158,6 +206,7 @@ class SessionManager:
         self.prev_xy: dict[int, np.ndarray] = {}
         self.ids = itertools.count(1)
         self.events: list[SessionEvent] = []
+        self.ts: float | None = None
 
     # --- geometriya ------------------------------------------------------------
 
@@ -177,6 +226,8 @@ class SessionManager:
 
     def update(self, tracks: list[TrackState], ended: list[int], ts: float) -> list[SessionEvent]:
         self.events = []
+        dt = 0.2 if self.ts is None else float(np.clip(ts - self.ts, 0.2, 1.0))
+        self.ts = ts
         for gid in ended:
             self._track_ended(gid, ts)
         new_door: list[TrackState] = []
@@ -185,6 +236,8 @@ class SessionManager:
             prev = self.prev_xy.get(t.gid)
             self.prev_xy[t.gid] = np.asarray(t.xy, float)
             sid = self.by_gid.get(t.gid)
+            if sid is None and (t.waiting or t.staff):
+                continue  # xodimga sessiya ochilmaydi va u mijoz sessiyasiga qo'shilmaydi
             if sid is None:
                 cross = self.crossing(prev, t.xy) if prev is not None else 0
                 if cross > 0 or (prev is None and self.in_door(t.xy)):
@@ -196,17 +249,28 @@ class SessionManager:
                 continue
             s = self.sessions[sid]
             s.last_seen, s.last_xy = ts, np.asarray(t.xy, float)
+            s.waiting = t.waiting
             if prev is not None:
                 c = self.crossing(prev, t.xy)
+                if c != 0:
+                    s.crossed_out = c < 0
                 if c < 0 and s.exit_at is None:
                     s.exit_at = ts
                     self._emit("exit", s, ts, t.gid)
                 elif c > 0 and s.exit_at is not None:
                     s.exit_at = None  # eshikdan qaytdi
+            if t.revoked is not None:  # bekor qilingan yuz qarori ovozlari ham bekor
+                s.votes.get(t.gid, {}).pop(t.revoked, None)
+                self._decide_person(s, ts, t.gid)
+            if t.staff:
+                self._staff_check(s, t, ts)
+                continue
             if self._face_check(s, t, ts):
                 new_mid.append(t)  # bog'lanish bekor qilindi, qaytadan biriktiriladi
         self._assign_returning(new_door, ts)
         self._assign_mid(new_mid, ts)
+        self._next_at_desk(tracks, ts)
+        self._vote(tracks, dt, ts)
         self._finalize(ts)
         return self.events
 
@@ -217,13 +281,14 @@ class SessionManager:
         s = Session(next(self.ids), ts, last_seen=ts, last_xy=np.asarray(t.xy, float),
                     entered_at_door=at_door, **kw)  # fmt: skip
         self.sessions[s.sid] = s
-        self._emit("open", s, ts, t.gid, at_door=at_door, split_from=s.split_from)
-        self._link(s, t, [method], 1.0 if method == KUZATUV else 0.5, ts)
+        self._emit("open", s, ts, t.gid, at_door=at_door)
+        self._link(s, t, [method], 1.0, ts)
         return s
 
     def _link(self, s: Session, t: TrackState, methods: list[str], conf: float, ts: float,
               candidates: list[dict] | None = None) -> None:  # fmt: skip
         s.gids.add(t.gid)
+        s.waiting = t.waiting
         self.by_gid[t.gid] = s.sid
         s.links.append(Link(t.gid, methods, round(conf, 3), ts, candidates))
         s.last_seen, s.last_xy = ts, np.asarray(t.xy, float)
@@ -231,12 +296,89 @@ class SessionManager:
             s.ambiguous = True
         self._emit("link", s, ts, t.gid, methods=methods, confidence=round(conf, 3),
                    candidates=candidates)  # fmt: skip
-        if t.person_id is not None and s.person_id is None:
-            self._set_person(s, t, ts)
 
-    def _set_person(self, s: Session, t: TrackState, ts: float) -> None:
-        s.person_id, s.person_conf = t.person_id, t.face_conf
-        self._emit("person", s, ts, t.gid, person_id=t.person_id, confidence=t.face_conf)
+    # --- sessiya shaxsi (ovoz bilan) ----------------------------------------------
+
+    def _vote(self, tracks: list[TrackState], dt: float, ts: float) -> None:
+        """Sessiyadagi treklar yuz bo'yicha tanilgan shaxsiga ovoz beradi."""
+        touched: dict[int, tuple[Session, int]] = {}
+        for t in tracks:
+            sid = self.by_gid.get(t.gid)
+            if sid is None or t.person_id is None or t.staff:
+                continue
+            s = self.sessions[sid]
+            lk = s.link_of(t.gid)
+            w = VOTE_WEIGHT.get(lk.methods[0], 0.0) if lk else 0.0
+            if w <= 0 or not s.open:
+                continue
+            by = s.votes.setdefault(t.gid, {})
+            by[t.person_id] = by.get(t.person_id, 0.0) + w * dt
+            touched[s.sid] = (s, t.gid)
+        for s, gid in touched.values():
+            self._decide_person(s, ts, gid)
+
+    def _decide_person(self, s: Session, ts: float, gid: int | None = None) -> None:
+        if not s.open:
+            return
+        cfg = self.cfg
+        tally = s.tally()
+        ranked = sorted(tally.items(), key=lambda kv: -kv[1])
+        best = None
+        if ranked:
+            pid, v = ranked[0]
+            second = ranked[1][1] if len(ranked) > 1 else 0.0
+            if v >= cfg.person_min_s and v >= cfg.person_dominance * second:
+                best = pid
+        if best is None and s.person_id is not None and tally.get(s.person_id, 0.0) > 0:
+            return  # hozirgisi hali ovozga ega, yangisi aniq emas: o'zgarmaydi
+        if best == s.person_id:
+            if best is not None:
+                s.person_conf = round(tally[best] / sum(tally.values()), 3)
+            return
+        if s.person_id is not None:
+            old, s.person_id, s.person_conf = s.person_id, None, 0.0
+            self._emit("person_revoked", s, ts, gid, person_id=old)
+        if best is None:
+            return
+        s.person_id, s.person_conf = best, round(tally[best] / sum(tally.values()), 3)
+        self._emit("person", s, ts, gid, person_id=best, confidence=s.person_conf)
+        for other in list(self.sessions.values()):
+            if other is not s and other.open and other.person_id == best:
+                keep, drop = sorted((s, other), key=lambda x: (x.opened_at, x.sid))
+                self._merge(keep, drop, ts)
+                s = keep
+
+    def _merge(self, keep: Session, drop: Session, ts: float) -> None:
+        """Bir shaxsning ikki sessiyasi: yangisi eskisiga qo'shiladi."""
+        for gid in drop.gids:
+            self.by_gid[gid] = keep.sid
+        keep.gids |= drop.gids
+        keep.links += drop.links
+        for gid, by in drop.votes.items():
+            mine = keep.votes.setdefault(gid, {})
+            for pid, v in by.items():
+                mine[pid] = mine.get(pid, 0.0) + v
+        drop.gids, drop.links, drop.votes = set(), [], {}
+        keep.ambiguous |= drop.ambiguous
+        if drop.last_seen >= keep.last_seen:
+            keep.last_seen, keep.last_xy, keep.waiting = drop.last_seen, drop.last_xy, drop.waiting
+            keep.exit_at = drop.exit_at
+        if keep.gids:
+            keep.exit_at = None
+        drop.closed_at, drop.close_reason = ts, "merged"
+        self._emit("merge", keep, ts, None, merged=drop.sid)
+
+    def _session_of(self, person_id: int | None) -> Session | None:
+        if person_id is None:
+            return None
+        return next((s for s in self.sessions.values()
+                     if s.open and s.person_id == person_id), None)  # fmt: skip
+
+    def _join(self, t: TrackState, s: Session, ts: float, method: str, conf: float) -> None:
+        if s.exit_at is not None:
+            s.exit_at = None
+            self._emit("resume", s, ts, t.gid)
+        self._link(s, t, [method], conf, ts)
 
     def _unlink(self, s: Session, gid: int, ts: float, reason: str) -> None:
         lk = s.link_of(gid)
@@ -247,25 +389,33 @@ class SessionManager:
         self._emit("unlink", s, ts, gid, reason=reason)
 
     def _face_check(self, s: Session, t: TrackState, ts: float) -> bool:
-        """Yuz ustunligi. True: trek sessiyadan ajratildi."""
-        if t.person_id is None:
+        """Yuz ustunligi. True: trek sessiyadan ajratildi (yuzi sessiya shaxsi emas).
+
+        Eshikdan kirib sessiyani ochgan trek ham ajratiladi: umumiy trek chiqib ketgan odamdan
+        uning o'rnida kelgan boshqa odamga o'tib ketgan bo'ladi (s420)."""
+        if t.person_id is None or s.person_id is None or s.person_id == t.person_id:
             return False
-        if s.person_id is None:
-            self._set_person(s, t, ts)
-            return False
-        if s.person_id == t.person_id:
-            return False
+        self._unlink(s, t.gid, ts, "yuz boshqa shaxs")
+        return True
+
+    def _staff_check(self, s: Session, t: TrackState, ts: float) -> None:
+        """Sessiyadagi trek xodim bo'lib chiqdi. Sessiyani shu trek o'zi ochgan bo'lsa (eshikdan
+        kirgan, yuzi keyin tanilgan) bu xodimning tashrifi: shaxsi yoziladi (bazadagisi
+        o'chiriladi) va yopiladi. Aks holda (joy, kiyim bo'yicha qo'shilgan) trek mijoz
+        sessiyasidan ajratiladi, sessiya egasi o'zgarmaydi."""
         lk = s.link_of(t.gid)
-        if lk is not None and lk.methods[0] in (KIYIM, JOY, NOANIQ):
-            self._unlink(s, t.gid, ts, "yuz boshqa shaxs")
-            if not s.gids:
-                s.ambiguous = True
-            return True
-        if not s.ambiguous:
-            s.ambiguous = True
-            self._emit("ambiguous", s, ts, t.gid, reason="yuz boshqa shaxs",
-                       person_id=t.person_id)  # fmt: skip
-        return False
+        own = (s.gids == {t.gid} and lk is not None and lk.methods[0] in (KUZATUV, YUZ)
+               and all(x.gid == t.gid for x in s.links))  # fmt: skip
+        if own and s.person_id in (None, t.person_id):
+            if s.person_id is None:
+                s.person_id, s.person_conf = t.person_id, 1.0
+                self._emit("person", s, ts, t.gid, person_id=t.person_id,
+                           confidence=t.face_conf)  # fmt: skip
+            s.gids.discard(t.gid)
+            self.by_gid.pop(t.gid, None)
+            self._close(s, ts, "staff")
+            return
+        self._unlink(s, t.gid, ts, "xodim")
 
     def _track_ended(self, gid: int, ts: float) -> None:
         self.prev_xy.pop(gid, None)
@@ -308,8 +458,35 @@ class SessionManager:
                     self._link(s, tracks[i], [meth[(i, j)], KUZATUV], S[i, j], ts)
                     matched.add(i)
         for i, t in enumerate(tracks):
-            if i not in matched:
-                self._open(t, ts, True, KUZATUV)
+            if i in matched:
+                continue
+            same = self._session_of(t.person_id)
+            if same is not None:
+                self._join(t, same, ts, YUZ, 1.0)
+                continue
+            lost = self._lost_nearby(t, ts)
+            if lost is not None:
+                self._join(t, lost, ts, JOY, 0.5)
+                continue
+            self._open(t, ts, True, KUZATUV)
+
+    def _lost_nearby(self, t: TrackState, ts: float) -> Session | None:
+        """Hozirgina shu yerda treki uzilgan sessiya: eshik yonida turgan odam qayta paydo
+        bo'ldi (chiziqni tashqariga kesib chiqib ketganlar bunga kirmaydi)."""
+        best, best_d = None, self.cfg.split_m / 2
+        for s in self.sessions.values():
+            if not s.open or s.gids or s.crossed_out or s.last_xy is None:
+                continue
+            if ts - s.last_seen > self.cfg.door_rejoin_s:
+                continue
+            if t.person_id is not None and s.person_id not in (None, t.person_id):
+                continue
+            if t.behind_desk:
+                continue
+            d = float(np.linalg.norm(np.asarray(t.xy) - s.last_xy))
+            if d < best_d:
+                best, best_d = s, d
+        return best
 
     def _scores(self, t: TrackState, s: Session, ts: float) -> tuple[float, str, dict] | None:
         """Egasiz sessiya uchun ball va usul; None = mumkin emas."""
@@ -319,25 +496,36 @@ class SessionManager:
                 return None
             info["face"] = 1.0
             return 2.0, YUZ, info  # yuz har doim ustun
+        if t.behind_desk:
+            return None  # stol ortida (kassir joyida): mijoz sessiyasiga faqat yuz bilan
         gap = max(ts - s.last_seen, 0.0)
         dist = float(np.linalg.norm(np.asarray(t.xy) - s.last_xy)) if s.last_xy is not None else 9
         loc = float(np.exp(-dist / self.cfg.loc_scale_m) * np.exp(-gap / self.cfg.loc_scale_s))
         app = self.app_sim(t, s) if self.app_sim else None
         info.update(loc=round(loc, 3), app=None if app is None else round(app, 3))
         if app is None:
-            return loc, JOY, info
+            return None if s.waiting else (loc, JOY, info)
+        if s.waiting and app < self.cfg.app_threshold:
+            return None  # kutish joyida yo'qolgan: joy bo'yicha davom ettirilmaydi
         score = 0.75 * app + 0.25 * loc
         return score, (KIYIM if app >= self.cfg.app_threshold else JOY), info
 
     def _assign_mid(self, tracks: list[TrackState], ts: float) -> None:
-        if not tracks:
-            return
+        """Xona o'rtasidagi sessiyasiz treklar: mavjud sessiyaga ulanadi; yangi sessiya faqat
+        eshikda o'tkazib yuborilgan, yuzi tanilgan mijozga."""
+        rest = []
+        for t in tracks:
+            same = self._session_of(t.person_id)
+            if same is not None:
+                self._join(t, same, ts, YUZ, 1.0)
+            else:
+                rest.append(t)
         cands = [s for s in self.sessions.values() if s.open and not s.gids and s.exit_at is None]
         assigned: set[int] = set()
-        if cands:
-            S = np.full((len(tracks), len(cands)), -1.0)
+        if cands and rest:
+            S = np.full((len(rest), len(cands)), -1.0)
             info: dict[tuple[int, int], tuple[str, dict]] = {}
-            for i, t in enumerate(tracks):
+            for i, t in enumerate(rest):
                 for j, s in enumerate(cands):
                     r = self._scores(t, s, ts)
                     if r is not None:
@@ -345,7 +533,7 @@ class SessionManager:
                         info[(i, j)] = (r[1], r[2])
             rows, cols = linear_sum_assignment(-S)
             for i, j in zip(rows, cols, strict=True):
-                if S[i, j] < 0:
+                if S[i, j] < 0 or not cands[j].open:
                     continue
                 method, inf = info[(i, j)]
                 row = sorted((x for x in S[i] if x >= 0), reverse=True)
@@ -353,20 +541,21 @@ class SessionManager:
                 cand_list = [info[(i, k)][1] for k in range(len(cands)) if (i, k) in info]
                 ok = self._accept(method, S[i, j], second, inf)
                 if ok is None:
-                    continue  # mos emas: yangi sessiya yoki bo'linish
-                self._link(cands[j], tracks[i], [ok], min(S[i, j], 1.0), ts, cand_list)
+                    continue
+                self._link(cands[j], rest[i], [ok], min(S[i, j], 1.0), ts, cand_list)
                 assigned.add(i)
-        for i, t in enumerate(tracks):
+        for i, t in enumerate(rest):
             if i in assigned:
                 continue
-            near = self._near_active(t)
-            if near is not None:
-                parent = self.sessions[near]
-                parent.ambiguous = True
-                s = self._open(t, ts, False, NOANIQ, split_from=parent.sid)
-                self._emit("split", parent, ts, t.gid, new_sid=s.sid)
+            same = self._session_of(t.person_id)  # shu siklda ochilgan bo'lishi mumkin
+            if same is not None:
+                self._join(t, same, ts, YUZ, 1.0)
+            elif t.person_id is not None and t.role == GUEST:
+                self._open(t, ts, False, YUZ)
             else:
-                self._open(t, ts, False, NOANIQ)  # kirishi ko'rilmagan
+                near = self._near_active(t)
+                if near is not None:
+                    self._link(self.sessions[near], t, [JOY], 0.4, ts)
 
     def _accept(self, method: str, score: float, second: float, inf: dict) -> str | None:
         cfg = self.cfg
@@ -383,9 +572,13 @@ class SessionManager:
         return None
 
     def _near_active(self, t: TrackState) -> int | None:
+        if t.behind_desk:
+            return None
         best, best_d = None, self.cfg.split_m
         for s in self.sessions.values():
-            if not s.open or not s.gids or s.last_xy is None:
+            if not s.open or not s.gids or s.last_xy is None or s.waiting:
+                continue
+            if t.person_id is not None and s.person_id not in (None, t.person_id):
                 continue
             d = float(np.linalg.norm(np.asarray(t.xy) - s.last_xy))
             if d < best_d:
@@ -393,6 +586,23 @@ class SessionManager:
         return best
 
     # --- yopish -----------------------------------------------------------------
+
+    def _next_at_desk(self, tracks: list[TrackState], ts: float) -> None:
+        """Kassa oldiga boshqa odam keldi: chiqib, qaytishi kutilayotgan sessiya (o'sha kassada
+        turgan yoki kassasi noma'lum) chiqish vaqti bilan darhol yopiladi."""
+        front = [t for t in tracks if t.desk_till is not None and not t.staff and not t.waiting]
+        for t in front:
+            sid = self.by_gid.get(t.gid)
+            if sid is not None:
+                self.sessions[sid].desk_till = t.desk_till
+        if not front:
+            return
+        for s in list(self.sessions.values()):
+            if not s.open or s.exit_at is None or s.gids:
+                continue
+            if any(self.by_gid.get(t.gid) != s.sid and s.desk_till in (None, t.desk_till)
+                   for t in front):  # fmt: skip
+                self._close(s, s.exit_at, "exit_line", next_at_desk=True)
 
     def _finalize(self, ts: float) -> None:
         cfg = self.cfg
@@ -407,9 +617,9 @@ class SessionManager:
         for sid in [k for k, s in self.sessions.items() if s.closed_at and ts - s.closed_at > 3600]:
             del self.sessions[sid]
 
-    def _close(self, s: Session, at: float, reason: str) -> None:
+    def _close(self, s: Session, at: float, reason: str, **data) -> None:
         s.closed_at, s.close_reason = at, reason
-        self._emit("close", s, at, None, reason=reason)
+        self._emit("close", s, at, None, reason=reason, **data)
 
     def close_all(self, ts: float, reason: str = "manual") -> list[SessionEvent]:
         self.events = []

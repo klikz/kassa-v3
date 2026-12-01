@@ -32,7 +32,7 @@ function Detail({ p }: { p: PersonDetail }) {
   const staff = p.role !== 'mehmon'
   return (
     <>
-      <Link to={staff ? '/staff' : '/persons'} className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline">
+      <Link to={staff ? '/staff' : '/persons'} className="self-start mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline">
         <ArrowLeft className="size-4" /> {staff ? 'Xodimlar' : 'Shaxslar bazasi'}
       </Link>
       <PageHeader
@@ -42,7 +42,7 @@ function Detail({ p }: { p: PersonDetail }) {
       {p.merged_into_id && (
         <Alert>Bu yozuv boshqa shaxsga birlashtirilgan: <Link className="underline" to={`/persons/${p.merged_into_id}`}>asosiy yozuvni ochish</Link>.</Alert>
       )}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid flex-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           {staff && <Enrollment p={p} />}
           {isAdmin && <AddFaces p={p} onDone={() => refresh()} />}
@@ -215,7 +215,7 @@ function Info({ p, onSaved }: { p: PersonDetail; onSaved: (d: PersonDetail) => v
       </label>
       <label className="block"><Label>Izoh</Label><Input value={note} onChange={(e) => setNote(e.target.value)} /></label>
       <label className="block">
-        <Label hint="(bo'sh: umumiy chegara)">Yuz chegarasi</Label>
+        <Label hint="(bo'sh: umumiy ovoz chegarasi)">Yuz chegarasi</Label>
         <Input type="number" step="0.01" min="0.2" max="0.9" value={thr} onChange={(e) => setThr(e.target.value)} />
       </label>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}

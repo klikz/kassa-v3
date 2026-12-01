@@ -21,7 +21,10 @@ FRAME = "kassa:live_frame:"
 COLORS = {
     "YUZ": (80, 180, 40),
     "KIYIM": (230, 140, 30),
+    "SESSIYA": (170, 150, 60),
+    "POL": (200, 170, 40),
     "KUZATUV": (200, 200, 200),
+    "KUTISH": (150, 150, 150),
     "JOY": (200, 120, 220),
     "QO'LDA": (60, 200, 230),
     "NOANIQ": (0, 170, 255),
@@ -38,8 +41,14 @@ def track_label(t) -> tuple[str, str]:
         parts.append(f"S{s['id']}" + ("?" if s.get("ambiguous") else ""))
     method = p.get("method") or s.get("method") or ""
     conf = p.get("conf") if p.get("method") else s.get("conf")
+    if not p.get("method") and method == "YUZ":
+        method = "SESSIYA"  # YUZ foizi faqat shu trekning yuzi tanilganda
     if method:
         parts.append(f"{method} {round((conf or 0) * 100)}%")
+    if t.data.get("waiting"):
+        parts = [parts[0], "Kutmoqda"] + ([f"YUZ {round((conf or 0) * 100)}%"]
+                                          if p.get("method") == "YUZ" else [])  # fmt: skip
+        method = "KUTISH"
     return " · ".join(parts), method
 
 

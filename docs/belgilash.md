@@ -29,6 +29,12 @@ Bo'linish (train 70% / val 15% / test 15%) rasm yaratilganda hodisa bo'yicha qot
 hodisaning ikkala rasmi bitta to'plamda); test to'plami o'zgarmaydi, yangi modellar shu to'plamda
 solishtiriladi (`tools.models activate`). O'qitish: [oqitish.md](oqitish.md).
 
+### cv_grok rasmlaridan import
+`uv run python -m tools.import_cvgrok_hands <cv_grok>/recordings/kassa` eski loyihadagi qo'l
+uchrashuvi rasmlaridan namuna qo'shadi (faqat ikki odamning qo'li yaqin kelganlari, belgisiz,
+`manba: cv_grok`). Sinov: `--limit 30 --preview <papka>` (bazaga yozmaydi). Qayta ishga tushirilsa
+takror qo'shilmaydi.
+
 ## Pul va buyum detektori (T5.2)
 To'rtburchak bilan belgilash kerak, shuning uchun Label Studio'da (serverda, alohida muhit:
 `deploy/labelstudio.sh`): `uv run python -m tools.build_datasets money-frames` hodisa va

@@ -37,7 +37,8 @@ def test_session_close_and_camera_recovered_text():
     e = Event(id=2, type=EventType.session_close, at=AT, data={"duration_s": 754,
               "reason": "exit_line"})  # fmt: skip
     txt = event_text(e, person=Person(name="Dilshod", role=PersonRole.cashier))
-    assert "Xonadan chiqdi" in txt and "Xonada: 12 daq 34 s" in txt and "eshikdan chiqdi" in txt
+    assert "Sessiya tugadi" in txt and "Davomiyligi: 12 daq 34 s" in txt
+    assert "eshikdan chiqdi" in txt
     c = Event(id=3, type=EventType.camera_offline, at=AT, ended_at=AT + timedelta(minutes=2))
     txt = event_text(c, recovered=True)
     assert txt.startswith("✅ <b>Kamera qayta ulandi</b>") and "davomiyligi: 2 daq 0 s" in txt
@@ -81,11 +82,15 @@ def test_after_hours_stage_records_and_alerts(client):
         db.commit()
         staff_id = staff.id
     now = {"t": datetime(2026, 11, 30, 23, 0)}  # dushanba 23:00 (ishdan tashqari)
-    st = AfterHoursStage(SessionLocal, clock=lambda: now["t"])
+    asked = []
+    st = AfterHoursStage(SessionLocal, clock=lambda: now["t"],
+                         activator=lambda sids, at: asked.append((sids, at)) or {})  # fmt: skip
     frame = np.zeros((360, 640, 3), np.uint8)
     stranger = _track(1, gid=5)
     worker = _track(2, person={"person_id": staff_id, "name": "Ali", "role": "kassir",
                                "method": "YUZ", "conf": 0.9})  # fmt: skip
+    stranger.data["session"] = {"sid": 7, "id": None}
+    worker.data["session"] = {"sid": 8, "id": None}
     for i in range(80):  # 8 s
         st.process([("cam-general", frame, [stranger, worker])], 1000 + i * 0.1)
     with SessionLocal() as db:
@@ -94,10 +99,14 @@ def test_after_hours_stage_records_and_alerts(client):
         unknown = next(e for e in evs if e.person_id is None)
         known = next(e for e in evs if e.person_id == staff_id)
         assert unknown.data["alerted"] and unknown.data["track"] == "g5" and unknown.image_path
-        assert not (known.data or {}).get("alerted")  # xodim: yoziladi, ogohlantirilmaydi
-        (msg,) = db.query(TelegramMessage).all()
-        assert "Ishdan tashqari" in msg.text and msg.event_id == unknown.id
-    assert st.stats == {"recorded": 2, "alerts": 1}
+        assert known.data["alerted"]  # ishdan tashqari: xodim haqida ham xabar
+        msgs = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
+        assert {m.event_id for m in msgs} == {unknown.id, known.id}
+        assert all("Ishdan tashqari" in m.text for m in msgs)
+        assert any("Ali" in m.text for m in msgs if m.event_id == known.id)
+    assert st.stats == {"recorded": 2, "alerts": 2}
+    (call,) = asked  # xodimga sessiya ochilmaydi; vaqt - hodisa yozilgan payt
+    assert call[0] == [7] and 1002.9 < call[1] < 1003.2
     # ish vaqtida hech narsa yozilmaydi
     now["t"] = datetime(2026, 11, 30, 10, 0)
     st2 = AfterHoursStage(SessionLocal, clock=lambda: now["t"])

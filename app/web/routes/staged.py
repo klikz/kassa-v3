@@ -2,22 +2,31 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import tempfile
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import FileResponse
+from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.logic.scenarios import BY_ID, SCENARIOS
 from app.storage.audit import audit
+from app.storage.db import SessionLocal
 from app.storage.models import Camera, StagedTake
 from app.web.deps import AdminUser, CurrentUser, Db
 
 router = APIRouter(prefix="/api/staged", tags=["staged"])
 PAD_S = 1.0  # klip boshi va oxiriga zaxira
+# to'xtatilgandan keyin kutish: oxiridagi zaxira va segment diskka yozilib ulgurishi uchun
+EXPORT_DELAY_S = PAD_S + 3.0
+PREVIEW_WIDTH = 1280
 
 
 class ScenarioOut(BaseModel):
@@ -94,10 +103,11 @@ def _get(db: Db, tid: int) -> StagedTake:
 
 
 @router.post("/{tid}/stop", response_model=TakeOut)
-def stop(tid: int, p: AdminUser, db: Db) -> TakeOut:
+def stop(tid: int, p: AdminUser, db: Db, tasks: BackgroundTasks) -> TakeOut:
     t = _get(db, tid)
     if t.ended_at is None:
         t.ended_at = datetime.now(UTC)
+        tasks.add_task(_export_later, tid)
     audit(db, p.user, "staged_stop", "staged_take", tid,
           {"duration_s": round((t.ended_at - t.started_at).total_seconds(), 1)})  # fmt: skip
     db.commit()
@@ -142,6 +152,22 @@ def export_take(db, t: StagedTake) -> dict[str, str]:
     return errors
 
 
+def _export_later(tid: int) -> None:
+    """To'xtatilgan yozuv kliplarini o'zi kesadi (xato bo'lsa panelda qayta kesish mumkin)."""
+    time.sleep(EXPORT_DELAY_S)
+    try:
+        with SessionLocal() as db:
+            t = db.get(StagedTake, tid)
+            if t is None:
+                return
+            errors = export_take(db, t)
+            db.commit()
+        if errors:
+            logger.warning("Yozuv #{}: klip kesilmadi: {}", tid, errors)
+    except Exception as e:  # noqa: BLE001
+        logger.error("Yozuv #{}: klip kesishda xato: {}", tid, e)
+
+
 @router.post("/{tid}/export")
 def export(tid: int, p: AdminUser, db: Db) -> dict:
     t = _get(db, tid)
@@ -154,11 +180,51 @@ def export(tid: int, p: AdminUser, db: Db) -> dict:
     return {"take": _take_out(t), "errors": errors}
 
 
-@router.get("/{tid}/clip/{camera_id}", response_class=FileResponse)
-def clip(tid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse:
+def _clip_path(db: Db, tid: int, camera_id: str) -> Path:
     t = _get(db, tid)
     path = (t.clips or {}).get(camera_id)
     root = (get_settings().data_dir / "staged").resolve()
     if not path or root not in Path(path).resolve().parents or not Path(path).is_file():
         raise HTTPException(404, "Klip yo'q")
-    return FileResponse(path, media_type="video/mp4")
+    return Path(path)
+
+
+def make_preview(src: Path) -> Path:
+    """Brauzerda ko'rish uchun H.264 nusxa (kamera klipi HEVC, o'qitish uchun o'zgarmaydi)."""
+    out = src.with_name(src.stem + ".preview.mp4")
+    if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
+        return out
+    fd, name = tempfile.mkstemp(suffix=".part.mp4", dir=src.parent)
+    os.close(fd)
+    tmp = Path(name)
+    try:
+        cmd = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
+            "-vf", f"scale='min({PREVIEW_WIDTH},iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "26", "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(tmp),
+        ]  # fmt: skip
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        if r.returncode != 0 or not tmp.stat().st_size:
+            raise RuntimeError(r.stderr.strip()[-300:] or "ko'rinish tayyorlanmadi")
+        tmp.replace(out)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return out
+
+
+@router.get("/{tid}/clip/{camera_id}", response_class=FileResponse)
+def clip(tid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse:
+    path = _clip_path(db, tid, camera_id)
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
+
+
+@router.get("/{tid}/clip/{camera_id}/preview", response_class=FileResponse)
+def clip_preview(tid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse:
+    src = _clip_path(db, tid, camera_id)
+    db.close()  # qayta kodlash paytida baza ulanishi band turmasin
+    try:
+        out = make_preview(src)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        logger.error("Yozuv #{} {}: {}", tid, camera_id, e)
+        raise HTTPException(500, "Klipni ko'rishga tayyorlab bo'lmadi") from e
+    return FileResponse(out, media_type="video/mp4")

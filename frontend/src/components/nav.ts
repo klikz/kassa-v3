@@ -14,7 +14,6 @@ export interface NavItem {
 }
 
 const all: Role[] = ['admin', 'kuzatuvchi']
-const admin: Role[] = ['admin']
 
 export const navItems: NavItem[] = [
   { to: '/', label: 'Boshqaruv paneli', icon: LayoutDashboard, roles: all, group: 'Kuzatuv' },
@@ -25,13 +24,13 @@ export const navItems: NavItem[] = [
   { to: '/staff', label: 'Xodimlar', icon: ClipboardList, roles: all, group: 'Odamlar' },
   { to: '/accuracy', label: 'Aniqlik', icon: BarChart3, roles: all, group: 'Odamlar' },
   { to: '/floorplan', label: 'Xona chizmasi', icon: Map, roles: all, group: 'Sozlash' },
-  { to: '/cameras', label: 'Kameralar', icon: Camera, roles: admin, group: 'Sozlash' },
-  { to: '/schedule', label: 'Ish jadvali', icon: CalendarClock, roles: admin, group: 'Sozlash' },
-  { to: '/staged', label: 'Sahnalashtirish', icon: Clapperboard, roles: admin, group: 'Sozlash' },
-  { to: '/labeling', label: 'Rasm belgilash', icon: Images, roles: admin, group: 'Sozlash' },
-  { to: '/settings', label: 'Sozlamalar', icon: Settings, roles: admin, group: 'Sozlash' },
-  { to: '/users', label: 'Foydalanuvchilar', icon: UserCog, roles: admin, group: 'Tizim' },
-  { to: '/audit', label: 'Amallar jurnali', icon: ScrollText, roles: admin, group: 'Tizim' },
+  { to: '/cameras', label: 'Kameralar', icon: Camera, roles: all, group: 'Sozlash' },
+  { to: '/schedule', label: 'Ish jadvali', icon: CalendarClock, roles: all, group: 'Sozlash' },
+  { to: '/staged', label: 'Sahnalashtirish', icon: Clapperboard, roles: all, group: 'Sozlash' },
+  { to: '/labeling', label: 'Rasm belgilash', icon: Images, roles: all, group: 'Sozlash' },
+  { to: '/settings', label: 'Sozlamalar', icon: Settings, roles: all, group: 'Sozlash' },
+  { to: '/users', label: 'Foydalanuvchilar', icon: UserCog, roles: all, group: 'Tizim' },
+  { to: '/audit', label: 'Amallar jurnali', icon: ScrollText, roles: all, group: 'Tizim' },
   { to: '/profile', label: 'Profil', icon: ShieldCheck, roles: all, group: 'Tizim' },
 ]
 

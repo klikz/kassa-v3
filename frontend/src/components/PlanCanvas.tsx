@@ -54,6 +54,14 @@ export default function PlanCanvas({
     if (e.target === e.target.getStage() || e.target.name() === 'bg') onSelect?.(null)
   }
 
+  // nuqta qo'yish rejimida (kalibrovka) obyektlar bosishni ushlab qolmaydi: stol, kassir va
+  // mijoz joyi ustidagi bosish ham sahnaga yetib boradi
+  const pick = (sel: Selection) => (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (onPlanClick) return
+    e.cancelBubble = true
+    onSelect?.(sel)
+  }
+
   const grid: number[][] = []
   for (let x = 0; x <= data.room.width; x++) grid.push([...P(x, 0), ...P(x, data.room.height)])
   for (let y = 0; y <= data.room.height; y++) grid.push([...P(0, y), ...P(data.room.width, y)])
@@ -93,7 +101,7 @@ export default function PlanCanvas({
         })}
 
         {data.walls.map((w, i) => (
-          <Line key={`w${i}`} points={[...P(w.x1, w.y1), ...P(w.x2, w.y2)]} stroke={isSel('wall', i) ? '#0ea5e9' : ink} strokeWidth={5} hitStrokeWidth={14} onClick={(e) => { e.cancelBubble = true; onSelect?.({ kind: 'wall', index: i }) }} />
+          <Line key={`w${i}`} points={[...P(w.x1, w.y1), ...P(w.x2, w.y2)]} stroke={isSel('wall', i) ? '#0ea5e9' : ink} strokeWidth={5} hitStrokeWidth={14} onClick={pick({ kind: 'wall', index: i })} />
         ))}
 
         {data.columns.map((c, i) => {
@@ -103,14 +111,14 @@ export default function PlanCanvas({
               key={`c${i}`} x={x} y={y} width={c.w * s} height={c.h * s}
               fill={dark ? '#52525b' : '#a1a1aa'} stroke={isSel('column', i) ? '#0ea5e9' : undefined} strokeWidth={3}
               draggable={editable}
-              onClick={(e) => { e.cancelBubble = true; onSelect?.({ kind: 'column', index: i }) }}
+              onClick={pick({ kind: 'column', index: i })}
               onDragEnd={(e) => update((d) => { const [mx, my] = toM(e.target.x(), e.target.y()); d.columns[i].x = mx; d.columns[i].y = my })}
             />
           )
         })}
 
         {data.doors.map((door, i) => (
-          <Group key={`d${i}`} onClick={(e) => { e.cancelBubble = true; onSelect?.({ kind: 'door', index: i }) }}>
+          <Group key={`d${i}`} onClick={pick({ kind: 'door', index: i })}>
             <Line points={flat(doorZone(door, data.room))} closed fill="rgba(139,92,246,0.15)" stroke="rgba(139,92,246,0.5)" dash={[4, 3]} />
             <Line points={[...P(door.x1, door.y1), ...P(door.x2, door.y2)]} stroke={isSel('door', i) ? '#0ea5e9' : door.kind === 'customer' ? '#8b5cf6' : '#a855f7'} strokeWidth={8} hitStrokeWidth={16} />
             <Text x={P(door.x1, door.y1)[0] + 4} y={P(door.x1, door.y1)[1] + 6} text={door.kind === 'customer' ? 'Mijoz eshigi' : 'Xodim eshigi'} fontSize={11} fill="#8b5cf6" listening={false} />
@@ -123,7 +131,7 @@ export default function PlanCanvas({
             <Group
               key={`k${i}`}
               draggable={editable}
-              onClick={(e) => { e.cancelBubble = true; onSelect?.({ kind: 'desk', index: i }) }}
+              onClick={pick({ kind: 'desk', index: i })}
               onDragEnd={(e) => {
                 const dx = e.target.x() / s
                 const dy = e.target.y() / s
@@ -150,7 +158,7 @@ export default function PlanCanvas({
               <Group
                 x={x} y={y}
                 draggable={editable}
-                onClick={(e) => { e.cancelBubble = true; onSelect?.({ kind: 'camera', index: i }) }}
+                onClick={pick({ kind: 'camera', index: i })}
                 onDragEnd={(e) => update((d) => { const [mx, my] = toM(e.target.x(), e.target.y()); d.cameras[i].x = mx; d.cameras[i].y = my })}
               >
                 <Line points={[0, 0, Math.cos(a) * 22, Math.sin(a) * 22]} stroke="#0ea5e9" strokeWidth={3} />

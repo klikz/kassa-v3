@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.storage.models import AppearanceSample, FaceEmbedding, Person, PersonRole, Track
+from app.storage.videosamples import purge_videos
 
 SETTINGS_KEY = "retention"
 
@@ -20,6 +21,7 @@ SETTINGS_KEY = "retention"
 class RetentionSettings(BaseModel):
     segments_days: float = Field(default=7, ge=1, le=365)  # sessiyalar videosi
     clips_days: float = Field(default=90, ge=1, le=3650)  # hodisa kliplari
+    video_days: float = Field(default=14, ge=1, le=3650)  # belgilanmagan baholash videolari
     samples_days: float = Field(default=30, ge=1, le=3650)  # kiyim namunalari (rasm)
     tracks_days: float = Field(default=30, ge=1, le=3650)
     guest_faces_days: float = Field(default=180, ge=7, le=3650)  # ko'rinmagan mehmon yuzlari
@@ -53,5 +55,6 @@ def purge_db(db: Session, cfg: RetentionSettings, now: datetime | None = None) -
         _unlink(f.image_path)
         db.delete(f)
     out["guest_faces"] = len(faces)
+    out["videos"] = purge_videos(db, cfg.video_days, now)
     db.commit()
     return out

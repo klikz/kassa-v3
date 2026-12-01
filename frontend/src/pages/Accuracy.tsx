@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
 import { api, eventTypeLabel, type EventType } from '@/api/client'
 import { useIsAdmin } from '@/hooks/auth'
+import { useWidth } from '@/hooks/ui'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
 
 interface WeekPoint { week: string; correct: number; total: number; ratio: number | null }
@@ -51,7 +52,7 @@ export default function Accuracy() {
               Aniqlik pasaydi: {eventTypeLabel[d.type] ?? d.type}, {d.camera}: {pct(d.was)} → {pct(d.now)} ({d.week} haftasi)
             </Alert>
           ))}
-          <Card className="overflow-x-auto">
+          <Card className="flex flex-1 flex-col overflow-x-auto">
             {q.data.rows.length === 0 ? (
               <Empty title="Belgilangan hodisa yo'q">Hodisalar sahifasida "to'g'ri / noto'g'ri" belgilang: hisobot shundan tuziladi.</Empty>
             ) : (
@@ -90,7 +91,8 @@ export default function Accuracy() {
 
 function CurveChart({ data, threshold }: { data: CurvePoint[]; threshold: number }) {
   const [hover, setHover] = useState<CurvePoint | null>(null)
-  const W = 560, H = 220, L = 40, R = 90, T = 12, B = 28
+  const { ref, w } = useWidth<HTMLDivElement>()
+  const W = Math.max(320, w), H = 280, L = 40, R = 90, T = 12, B = 28
   const x = (t: number) => L + t * (W - L - R)
   const y = (v: number) => T + (1 - v) * (H - T - B)
   const line = (key: 'precision' | 'recall') =>
@@ -98,7 +100,8 @@ function CurveChart({ data, threshold }: { data: CurvePoint[]; threshold: number
   const last = (key: 'precision' | 'recall') => [...data].reverse().find((p) => p[key] != null)
   const lp = last('precision'), lr = last('recall')
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full max-w-2xl" role="img" aria-label="Chegara bo'yicha precision va saqlanadigan to'g'ri ulush"
+    <div ref={ref} className="w-full">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Chegara bo'yicha precision va saqlanadigan to'g'ri ulush"
       onMouseLeave={() => setHover(null)}
       onMouseMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect()
@@ -129,6 +132,7 @@ function CurveChart({ data, threshold }: { data: CurvePoint[]; threshold: number
         </g>
       )}
     </svg>
+    </div>
   )
 }
 

@@ -21,7 +21,7 @@ CASH_ROLES = frozenset({"customer", "cashier"})
 
 
 class AppearanceSettings(BaseModel):
-    threshold: float = Field(default=0.62, ge=0.3, le=0.95)  # umumiy ball (0..1)
+    threshold: float = Field(default=0.75, ge=0.3, le=0.95)  # umumiy ball (0..1)
     margin: float = Field(default=0.06, ge=0, le=0.3)
     reid_weight: float = Field(default=0.7, ge=0, le=1)  # qolgani rang
     color_veto: float = Field(default=0.35, ge=0, le=1)  # rang shundan past = boshqa kiyim

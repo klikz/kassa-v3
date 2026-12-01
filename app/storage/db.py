@@ -51,8 +51,33 @@ class DryRunSession(Session):
     flush bo'ladi, shuning uchun yangi yozuvlar id oladi va kod odatdagidek ishlaydi."""
 
     def commit(self) -> None:
+        self._drop_dangling()
         self.flush()
         self.rollback()
+
+    def _drop_dangling(self) -> None:
+        """Oldingi "commit"da yozilib bekor qilingan qatorga havola (masalan, sessiya id) bo'lsa
+        havola tozalanadi; havolasiz bo'lmaydigan yangi yozuv esa umuman yozilmaydi."""
+        from sqlalchemy import inspect, select
+
+        with self.no_autoflush:
+            for obj in list(self.new) + list(self.dirty):
+                mapper = inspect(obj).mapper
+                for col in mapper.columns:
+                    if not col.foreign_keys:
+                        continue
+                    key = mapper.get_property_by_column(col).key
+                    v = getattr(obj, key, None)
+                    if not isinstance(v, int):
+                        continue
+                    ref = next(iter(col.foreign_keys)).column
+                    if self.execute(select(ref).where(ref == v).limit(1)).first() is not None:
+                        continue
+                    if col.nullable:
+                        setattr(obj, key, None)
+                    elif obj in self.new:
+                        self.expunge(obj)
+                        break
 
 
 def DryRunSessionLocal() -> Session:  # noqa: N802

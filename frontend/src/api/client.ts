@@ -114,6 +114,7 @@ export const zonePurposes: { value: string; label: string; kind: ZoneKind; color
   { value: 'cashier_side', label: 'Kassir tomoni', kind: 'polygon', color: '#0ea5e9' },
   { value: 'customer_side', label: 'Mijoz tomoni', kind: 'polygon', color: '#10b981' },
   { value: 'cashier_seat', label: 'Kassir joyi', kind: 'polygon', color: '#6366f1' },
+  { value: 'waiting', label: 'Kutish joyi', kind: 'polygon', color: '#14b8a6' },
   { value: 'ignore', label: "E'tiborsiz joy", kind: 'polygon', color: '#71717a' },
   { value: 'desk_divider', label: "Stol o'rtasi", kind: 'line', color: '#f97316' },
   { value: 'custom', label: 'Boshqa', kind: 'polygon', color: '#ec4899' },
@@ -127,7 +128,7 @@ export interface Desk {
 }
 export interface Column { x: number; y: number; w: number; h: number }
 export interface Wall { x1: number; y1: number; x2: number; y2: number }
-export interface CameraPlacement { camera_id: string; x: number; y: number; height: number; yaw: number; fov: number; range: number }
+export interface CameraPlacement { camera_id: string; x: number; y: number; height: number; yaw: number; fov: number; range: number; model?: Record<string, number> | null }
 export interface FloorplanData {
   room: { width: number; height: number }
   walls: Wall[]
@@ -157,6 +158,7 @@ export interface Person {
   note: string
   face_threshold: number | null
   face_count: number
+  photo_face_id: number | null
   merged_into_id: number | null
   enrollment_complete: boolean | null
   first_seen_at: string | null
@@ -165,6 +167,7 @@ export interface Person {
 }
 export interface Face { id: number; quality: number; pose: string; camera_id: string | null; source: string; has_image: boolean; created_at: string | null }
 export interface Enrollment { count: number; poses: Record<string, number>; required_poses: string[]; missing_poses: string[]; min_faces: number; complete: boolean }
+export const faceUrl = (pid: number, fid: number) => `/api/persons/${pid}/faces/${fid}/image`
 export const personPath = (p: { id: number; role: PersonRole }) => (p.role === 'mehmon' ? `/persons/${p.id}` : `/staff/${p.id}`)
 export interface SessionBrief { id: number; started_at: string; ended_at: string | null; status: 'open' | 'closed'; ambiguous: boolean }
 export interface PersonDetail extends Person {
@@ -175,8 +178,9 @@ export const poseLabel: Record<string, string> = {
   old: 'Old', chap: 'Chap', "o'ng": "O'ng", yuqori: 'Yuqoridan', past: 'Pastdan', "ko'zoynak": "Ko'zoynak",
 }
 export interface FaceSettings {
-  threshold: number; margin: number; unknown_gap: number; min_quality: number; new_person_quality: number
-  samples_to_decide: number; auto_add_quality: number; auto_add_margin: number; auto_add_max_similar: number; max_auto_vectors: number
+  vote: number; vote_margin: number; votes_to_accept: number; dominance: number; unknown: number; new_frames: number
+  revoke_below: number; revoke_frames: number; min_quality: number; min_norm: number; gallery_norm: number
+  sface_shift: number; ensemble: boolean; auto_add: boolean; max_auto_vectors: number
 }
 
 export interface AppearanceSettings {
@@ -189,7 +193,7 @@ export type EventType =
   | 'session_open' | 'session_close' | 'desk_take' | 'desk_put' | 'desk_cross' | 'hand_contact' | 'money_transfer'
   | 'handshake' | 'item_transfer' | 'after_hours' | 'camera_offline' | 'camera_blocked' | 'camera_frozen' | 'camera_moved'
 export const eventTypeLabel: Record<EventType, string> = {
-  session_open: 'Kirdi', session_close: 'Chiqdi', desk_take: 'Mijoz stoldan oldi', desk_put: "Mijoz stolga qo'ydi", desk_cross: 'Stol chegarasidan o\'tish',
+  session_open: 'Sessiya ochildi', session_close: 'Sessiya tugadi', desk_take: 'Mijoz stoldan oldi', desk_put: "Mijoz stolga qo'ydi", desk_cross: 'Stol chegarasidan o\'tish',
   hand_contact: "Qo'l kontakti", money_transfer: "Pul uzatish", handshake: "Qo'l berib ko'rishish", item_transfer: 'Narsa uzatish',
   after_hours: 'Ishdan tashqari vaqtda', camera_offline: 'Kamera uzildi', camera_blocked: 'Kamera to\'sildi',
   camera_frozen: 'Kadr qotdi', camera_moved: 'Kamera surildi',
@@ -202,7 +206,7 @@ export const closeReasonLabel: Record<string, string> = {
   exit_line: 'Eshikdan chiqdi', timeout: "Ko'rinmay qoldi", split: "Bo'lindi", merged: 'Birlashtirildi', manual: "Qo'lda / to'xtatildi",
 }
 export const methodLabel: Record<string, string> = {
-  YUZ: 'Yuz', KIYIM: 'Kiyim', KUZATUV: 'Kuzatuv', JOY: 'Joy va vaqt', "QO'LDA": "Qo'lda", NOANIQ: 'Noaniq',
+  YUZ: 'Yuz', KIYIM: 'Kiyim', POL: 'Joylashuv', TANA: 'Tana', KUZATUV: 'Kuzatuv', JOY: 'Joy va vaqt', "QO'LDA": "Qo'lda", NOANIQ: 'Noaniq',
 }
 export interface SessionRow {
   id: number; status: 'open' | 'closed'; started_at: string; ended_at: string | null; duration_s: number | null

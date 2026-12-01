@@ -1,4 +1,48 @@
-# Kalibrovka holati (2026-11-29, chizma 10-versiya)
+# Kalibrovka holati (2026-12-01, chizma 34-versiya)
+
+**v31 hodisasi.** 30-noyabr 12:09 da chizma brauzerda oldindan (v28 da) ochilgan sahifadan
+saqlandi va kalibrovkadan chiqqan stollar hamda kamera burchaklari eski qiymatlarga qaytdi
+(1-stol ~0.85 m siljidi). Homografiyalar o'zgarmagan edi, lekin stol tomoni (kassir/mijoz),
+sessiyalardagi "stol ortida" va mijoz kamerasidagi stol chizmasi noto'g'ri stoldan hisoblandi.
+v33-v34: v30 dagi stollar, kameralar va eshik (chuqurligi 0.8) tiklandi, oldingi holat
+`data/calib_check/backup-v32.json` da. Endi chizma faqat tahrir boshlangan versiya hali faol
+bo'lsa saqlanadi (`base_version`), aks holda 409 va "oxirgi versiyani yuklash" tugmasi.
+
+**Kamera modeli chizmada.** `cameras[].model` (`camerapose.Pose`: joy, balandlik, yaw, pitch, roll,
+ko'rish burchagi, linza egriligi k1) `tools.calibrate_room` dan yoziladi. Pol xaritasi
+(`app/vision/floor.py`) shu modeldan foydalanadi: linza egriligi tuzatiladi (homografiya qoldig'i
+chetlarda 8-24 sm edi) va nuqta istalgan balandlikdagi tekislikka o'tkaziladi. Model pol
+kalibrovkasiga zid bo'lsa (median farq > 15 sm, masalan kalibrovka panelda qayta qilingan)
+homografiya ishlatiladi. Kadr ustida tekshirish: `uv run python -m tools.pose_overlay <kamera>`
+(poza berilmasa chizmadagi model).
+
+**Oyog'i ko'rinmagan odamning joyi** (`body_point`). To'piqlar ko'rinsa - pol. Aks holda son
+(yoki yelka) o'rtasi o'z balandligidagi tekislikka: o'tirgan (son 0.52, yelka 1.08 m) - kutish
+joyida yoki o'tirgan farazi stolning kassir tomoniga tushsa, aks holda tik turgan (0.92 / 1.42 m).
+Oldin oyoq "son + 1.7 x tors" yoki ramka pastidan taxmin qilinardi: o'tirgan kassirni uch kamera
+0.9 m gacha har xil joyga qo'yardi va ular bitta umumiy trekka birlashmasdi (yuzdan olingan ism
+boshqa kameralarga o'tmasdi). Jonli kadrda yangi usul bilan farq ~0.25 m.
+
+## 2026-11-30, chizma 29-versiya
+
+Uch kamera birga moslandi: `uv run python -m tools.calibrate_room fit data/calib_check/landmarks.json
+--fit-heights` (bazaga tegmaydi), `apply ... --user <admin>` saqlaydi. Xona 5.3 x 6.4 m va kamera
+joyi o'lchangan deb olindi; balandliklar kadrlardan hisoblandi (chizmadagi 2.1 m kadrlarga zid:
+stol 49 sm chiqardi): umumiy 2.53, mijoz 2.28, kassir 2.67 m (stol 0.75 m deb olinganda; ruletka
+bilan tasdiqlanmagan).
+
+| O'lchov | Natija |
+|---|---|
+| Moslashga kirmagan 2 buyum, 6 kamera juftligi | farq median 5 sm, maks 7 sm |
+| Moslashdagi 79 belgi | median 5 sm, 90% 19 sm |
+| Homografiya (linza egriligi qoldig'i) | o'rtacha 3-5 sm, chetlarda 8-17 sm |
+
+Panelda ko'rinadigan 3-6 sm xato modeldan olingan nuqtalardan hisoblanadi; haqiqiy aniqlik
+yuqoridagi jadvalda. Kamera surilsa yoki mebel joyi o'zgarsa `landmarks.json` ni yangilab qayta
+moslang. Stol zonalari qo'lda chizilgani avtomatikdan ustun. Mijoz kamerasida kutish zonasi faqat
+divan balandligigacha (pastroqda tik turgan mijoz bilan ajratib bo'lmaydi).
+
+## Oldingi holat (2026-11-29, 10-versiya)
 
 Tekshirish: `uv run python -m tools.calib_overlay` -> `data/calib_check/<kamera>.jpg` (jonli kadr
 ustida 1 m to'r, xona chegarasi, eshik, stollar va zonalar). To'r pol chiziqlariga, eshik zonasi

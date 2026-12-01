@@ -83,7 +83,11 @@ export default function Layout() {
             <LogOut className="size-4" />
           </Button>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+        {/* flex-col: sahifadagi `flex-1` blok ekranning qolgan balandligini egallaydi */}
+        <main className="flex w-full flex-1 flex-col p-4 sm:p-6">
+          {me && me.role !== 'admin' && (
+            <div className="mb-3"><Alert tone="amber">Faqat ko'rish rejimi: o'zgartirish uchun admin huquqi kerak.</Alert></div>
+          )}
           {me?.must_change_password && me.role === 'admin' && (
             <div className="mb-4">
               <Alert>

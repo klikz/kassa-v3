@@ -107,7 +107,7 @@ def test_retention_purges_old_samples_tracks_and_guest_faces(client, tmp_path):
         ])  # fmt: skip
         db.commit()
         out = purge_db(db, RetentionSettings(), now)
-        assert out == {"samples": 1, "tracks": 1, "guest_faces": 1}
+        assert out == {"samples": 1, "tracks": 1, "guest_faces": 1, "videos": 0}
         assert not img.exists()
         assert db.query(FaceEmbedding).one().person_id == st.id  # xodim yuzi qoladi
         assert db.query(PersonSession).count() == 1

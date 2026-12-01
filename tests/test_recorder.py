@@ -1,12 +1,13 @@
 import os
 import subprocess
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.capture.recorder import CameraRecorder, cleanup, cut_clip, list_segments
 from app.capture.source import SourceConfig, SourceKind
+from tests.conftest import requires_db
 
 
 def _duration(path) -> float:
@@ -107,3 +108,22 @@ def test_prune_idle_keeps_only_activity(tmp_path):
     assert left == ["20261201-100200", "20261201-100300", "20261201-100600",
                     "20261201-100700"]  # fmt: skip
     assert n == 4
+
+
+@requires_db
+def test_activity_ignores_tracks_without_sessions(client):
+    from app.capture.recorder import activity_intervals
+    from app.storage.db import SessionLocal
+    from app.storage.models import Event, EventStatus, EventType, PersonSession, Track
+
+    now = datetime.now(UTC)
+    ago = lambda m: now - timedelta(minutes=m)  # noqa: E731
+    with SessionLocal() as db:
+        db.add(Track(camera_id="cam-general", local_id=1, started_at=ago(50), ended_at=ago(49)))
+        db.add(PersonSession(started_at=ago(40), ended_at=ago(39)))
+        db.add(Event(type=EventType.desk_take, at=ago(30), status=EventStatus.confirmed))
+        db.add(Event(type=EventType.desk_take, at=ago(20), status=EventStatus.rejected))
+        db.add(Event(type=EventType.camera_offline, at=ago(10)))
+        db.commit()
+        got = sorted(a for a, _ in activity_intervals(db, ago(120)))
+    assert got == [t.astimezone().replace(tzinfo=None) for t in (ago(40), ago(30))]

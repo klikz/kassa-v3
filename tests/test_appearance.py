@@ -229,6 +229,50 @@ def test_stage_no_label_for_different_clothes_and_same_camera_concurrent():
     assert ("cam-general", 1) not in stage.tracks
 
 
+def test_stage_label_follows_source():
+    stage = AppearanceStage(AppearanceExtractor(ColorReid()))
+    g_img, g_box, g_k = person_img("red", "blue")
+    c_img, c_box, c_k = person_img("red", "black", x=100)
+    staff = {"person_id": 7, "name": "Ali", "role": "staff", "method": "YUZ", "conf": 0.8}
+    tg, tc, busy = trk(1, g_box, person=staff), trk(1, c_box), trk(2, c_box + 300)
+    cashier = [tc]
+
+    def items():
+        return [
+            ("cam-general", g_img, [tg], g_k[None], g_box[None]),
+            ("cam-k1-cashier", c_img, cashier, c_k[None], c_box[None]),
+        ]
+
+    run_stage(stage, items)
+    assert tc.data["person"]["method"] == "KIYIM"
+    # shu kamerada o'sha shaxs yuz bo'yicha boshqa trekda: kiyim belgisi o'chadi
+    busy.data["person"], busy.det_index = dict(staff), -1
+    cashier.append(busy)
+    run_stage(stage, items, t0=10, n=2)
+    assert "person" not in tc.data
+    cashier.remove(busy)
+    run_stage(stage, items, t0=20, n=3)
+    assert tc.data["person"]["method"] == "KIYIM"
+    del tg.data["person"]  # manbaning yuz qarori bekor qilindi
+    run_stage(stage, items, t0=30, n=2)
+    assert "person" not in tc.data
+
+
+def test_stage_no_name_from_ended_track():
+    """s420: chiqib ketgan odamning (tugagan) trekiga kiyimi o'xshash yangi trek ulansa ham
+    uning ismi yangi odamga o'tmaydi."""
+    stage = AppearanceStage(AppearanceExtractor(ColorReid()))
+    g_img, g_box, g_k = person_img("red", "blue")
+    c_img, c_box, c_k = person_img("red", "black", x=100)
+    guest = {"person_id": 4, "name": "Mehmon #4", "role": "mehmon", "method": "YUZ", "conf": 0.8}
+    tg, tc = trk(1, g_box, person=guest), trk(1, c_box)
+    run_stage(stage, lambda: [("cam-general", g_img, [tg], g_k[None], g_box[None])])
+    stage.ended("cam-general", 1, 5.0)
+    run_stage(stage, lambda: [("cam-k1-cashier", c_img, [tc], c_k[None], c_box[None])], t0=6)
+    assert tc.data["app_link"]["camera_id"] == "cam-general"  # kiyim mosligi qoladi
+    assert "person" not in tc.data
+
+
 def test_stage_skips_occluded_samples():
     stage = AppearanceStage(AppearanceExtractor(ColorReid()))
     img, box, k = person_img()
@@ -244,3 +288,47 @@ def test_infer_role():
     assert infer_role("cam-k1-customer") == "customer"
     assert infer_role("cam-k1-cashier") == "cashier"
     assert infer_role("cam-general") == "general"
+
+
+# --- xodim kiyimi xotirasi ---------------------------------------------------------
+
+
+def _prof(base, up, seeds, views=("old", "yon", "orqa")):
+    p = Profile()
+    for s, v in zip(seeds, views, strict=False):
+        p.samples.append(obs(None, vec(s, base=base, noise=0.15), up=up, lo=None, full=False,
+                             view=v))  # fmt: skip
+    return p
+
+
+def test_staffwear_matches_staff_by_clothes_with_margin():
+    from app.logic.staffwear import StaffWear
+
+    cfg = AppearanceSettings()
+    a, b = vec(1), vec(2)
+    w = StaffWear()
+    w.remember(3, _prof(a, "red", [10, 11, 12]), cfg, 1000.0, "Kassa 1", "kassir")
+    pid, sc, _ = w.match(_prof(a, "red", [20, 21, 22]), cfg)
+    assert pid == 3 and sc >= cfg.threshold
+    assert w.match(_prof(b, "white", [30, 31, 32]), cfg)[0] is None  # boshqa kiyim
+    # ikkinchi xodim xuddi shunday kiyimda: farq yetmaydi, belgi qo'yilmaydi
+    w.remember(23, _prof(a, "red", [40, 41, 42]), cfg, 1000.0, "Xodim 1", "kassa_xodimi")
+    assert w.match(_prof(a, "red", [20, 21, 22]), cfg)[0] is None
+    # kam namuna: qaror yo'q
+    assert w.match(_prof(a, "red", [50], views=("old",)), cfg)[0] is None
+
+
+def test_staffwear_persists_and_expires():
+    from app.logic.staffwear import StaffWear
+
+    cfg = AppearanceSettings()
+    a = vec(1)
+    w = StaffWear()
+    w.remember(3, _prof(a, "red", [10, 11, 12]), cfg, 1000.0, "Kassa 1", "kassir")
+    w.remember(3, _prof(a, "red", [13]), cfg, 1010.0)  # 30 s ichida takror: e'tiborsiz
+    w2 = StaffWear()
+    w2.loads(w.dumps())
+    assert w2.people[3].name == "Kassa 1" and len(w2.people[3].profile) == 3
+    assert w2.match(_prof(a, "red", [20, 21, 22]), cfg)[0] == 3
+    w2.expire(1000.0 + 49 * 3600)
+    assert not w2.people and w2.dirty

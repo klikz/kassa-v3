@@ -14,3 +14,20 @@ export function useWidth<T extends HTMLElement>() {
 }
 
 export const isDark = () => document.documentElement.classList.contains('dark')
+
+/** Oyna balandligi (o'zgarsa yangilanadi). */
+export function useWindowHeight() {
+  const [h, setH] = useState(() => window.innerHeight)
+  useEffect(() => {
+    const on = () => setH(window.innerHeight)
+    window.addEventListener('resize', on)
+    return () => window.removeEventListener('resize', on)
+  }, [])
+  return h
+}
+
+/** `aspect` (en / bo'y) nisbatli rasmning ekranga sig'adigan eni: konteyner enidan va oyna
+ * balandligidan (`reserved` - sarlavha va tugmalar egallagan joy) oshmaydi. */
+export function fitWidth(width: number, aspect: number, windowHeight: number, reserved: number, minHeight = 320) {
+  return Math.min(width, Math.floor(Math.max(minHeight, windowHeight - reserved) * aspect))
+}

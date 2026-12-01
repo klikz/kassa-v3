@@ -11,11 +11,15 @@ boshlanadi, `clear_s` davomida yo'qolsa tugaydi (bir lahzalik shovqin hodisa ber
 - Surilish: tayanch kadr (birinchi yaxshi kadr yoki kalibrovka kadri) bilan ORB nuqtalari
   solishtiriladi; tayanch nuqtalari o'rtacha `move_px` dan ko'p siljigan bo'lsa (kadr eniga
   nisbatan) kalibrovka buzilgan.
+
+E'tiborsiz joylar (ekran, oyna aksi; `ignorezones.py`) hech bir tekshiruvda hisobga olinmaydi:
+ekrandagi harakat kadr qotmaganini ko'rsatmaydi, surilish nuqtalari u yerdan olinmaydi.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import cv2
 import numpy as np
@@ -46,12 +50,30 @@ class FrameStats:
     edges: float  # qirra piksellari ulushi
 
 
-def frame_stats(img: np.ndarray) -> FrameStats:
+def _ignored(ignore: Any, w: int, h: int, grow: int = 0) -> np.ndarray | None:
+    """E'tiborsiz joylar niqobi (bool) shu o'lchamda, `grow` piksel kengaytirilgan."""
+    if not ignore:
+        return None
+    m = ignore.mask(w, h)
+    if grow:
+        m = cv2.dilate(m, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8))
+    return m > 0
+
+
+def frame_stats(img: np.ndarray, ignore: Any = None) -> FrameStats:
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     k = 160 / g.shape[1]
     small = cv2.resize(g, (160, max(round(g.shape[0] * k), 1)), interpolation=cv2.INTER_AREA)
+    m = _ignored(ignore, small.shape[1], small.shape[0])
+    if m is None or not m.any() or m.all():
+        e = cv2.Canny(small, 50, 150)
+        return FrameStats(small, float(small.std()), float((e > 0).mean()))
+    small = small.copy()
+    small[m] = np.uint8(small[~m].mean())  # zona bir tekis: undagi o'zgarish farq bermaydi
     e = cv2.Canny(small, 50, 150)
-    return FrameStats(small, float(small.std()), float((e > 0).mean()))
+    md = _ignored(ignore, small.shape[1], small.shape[0], 1)
+    e[md] = 0
+    return FrameStats(small, float(small[~m].std()), float((e > 0).sum() / max((~md).sum(), 1)))
 
 
 def mean_diff(a: np.ndarray, b: np.ndarray) -> float:
@@ -61,11 +83,18 @@ def mean_diff(a: np.ndarray, b: np.ndarray) -> float:
 class MotionRef:
     """Tayanch kadr bilan solishtirish (ORB + RANSAC)."""
 
-    def __init__(self, ref: np.ndarray, width: int = 640) -> None:
+    def __init__(self, ref: np.ndarray, width: int = 640, ignore: Any = None) -> None:
         self.orb = cv2.ORB_create(1000)
         self.width = width
+        self.ref = ref
+        self.ignore = ignore
         self.ref_g = self._prep(ref)
-        self.kp, self.des = self.orb.detectAndCompute(self.ref_g, None)
+        self.kp, self.des = self.orb.detectAndCompute(self.ref_g, self._mask(self.ref_g))
+
+    def _mask(self, g: np.ndarray) -> np.ndarray | None:
+        """ORB nuqtalari faqat e'tiborsiz joylardan tashqarida."""
+        m = _ignored(self.ignore, g.shape[1], g.shape[0], 8)
+        return None if m is None else np.where(m, 0, 255).astype(np.uint8)
 
     def _prep(self, img: np.ndarray) -> np.ndarray:
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
@@ -81,7 +110,7 @@ class MotionRef:
         if not self.usable:
             return None
         g = self._prep(img)
-        kp, des = self.orb.detectAndCompute(g, None)
+        kp, des = self.orb.detectAndCompute(g, self._mask(g))
         if des is None or len(kp) < 30:
             return None
         m = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True).match(self.des, des)
@@ -125,6 +154,18 @@ class CameraHealth:
     last_check: float = -1e9
     last_move: float = -1e9
     last_frame: float | None = None
+    ignore: Any = None  # e'tiborsiz joylar (`ignorezones.IgnoreMask`)
+
+    def set_ignore(self, ignore: Any) -> None:
+        """Zonalar o'zgarsa tayanch nuqtalari ham qaytadan (zonadan tashqarida) olinadi."""
+        old = [p.tolist() for p in self.ignore.polygons] if self.ignore else []
+        new = [p.tolist() for p in ignore.polygons] if ignore else []
+        if old == new:
+            return
+        self.ignore = ignore
+        self.prev = None
+        if self.ref is not None:
+            self.ref = MotionRef(self.ref.ref, self.ref.width, ignore)
 
     def _set(self, kind: str, bad: bool, now: float, trigger: float, value: float = 0.0):
         c = self.conds[kind]
@@ -163,7 +204,7 @@ class CameraHealth:
         if frame is None or now - self.last_check < cfg.check_every_s:
             return out
         self.last_check = now
-        st = frame_stats(frame)
+        st = frame_stats(frame, self.ignore)
         diff = mean_diff(st.small, self.prev.small) if self.prev is not None else 99.0
         self.prev = st
         for kind, bad, trig, val in (
@@ -181,7 +222,7 @@ class CameraHealth:
         if now - self.last_move >= cfg.move_every_s and "camera_blocked" not in self.active():
             self.last_move = now
             if self.ref is None or not self.ref.usable:
-                self.ref = MotionRef(frame)
+                self.ref = MotionRef(frame, ignore=self.ignore)
             else:
                 shift = self.ref.shift(frame)
                 if shift is not None:
@@ -196,4 +237,4 @@ class CameraHealth:
         return bool(self.edge_base and st.edges < self.edge_base * self.cfg.blocked_edge_ratio)
 
     def set_reference(self, img: np.ndarray) -> None:
-        self.ref = MotionRef(img)
+        self.ref = MotionRef(img, ignore=self.ignore)

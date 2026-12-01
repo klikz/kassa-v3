@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.logic.schedule import HolidayRule, Interval, is_work_time
 from app.storage.audit import audit
 from app.storage.models import Holiday, Schedule
-from app.web.deps import AdminUser, Db
+from app.web.deps import AdminUser, CurrentUser, Db
 
 router = APIRouter(prefix="/api/schedule", tags=["schedule"])
 
@@ -70,7 +70,7 @@ def _out(db: Session) -> ScheduleOut:
 
 
 @router.get("", response_model=ScheduleOut)
-def get_schedule(_: AdminUser, db: Db) -> ScheduleOut:
+def get_schedule(_: CurrentUser, db: Db) -> ScheduleOut:
     return _out(db)
 
 

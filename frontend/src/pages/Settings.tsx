@@ -3,13 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
 import { api, type AppearanceSettings, type FaceSettings } from '@/api/client'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
+import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 
 interface TelegramOut {
   enabled: boolean
   silent_mode: boolean
-  default_event_types: string[]
   panel_url: string
+  session_feed: boolean
+  send_video: boolean
+  event_gap_s: number
   has_token: boolean
   bot_username: string
   bot_name: string
@@ -27,28 +30,12 @@ interface Chat {
   status: ChatStatus
   member_status: string
   active: boolean
-  event_types: string[]
-  send_images: boolean
   added_by: string
   created_at: string | null
   last_seen_at: string | null
   last_error: string | null
 }
 
-const EVENT_TYPES: [string, string][] = [
-  ['after_hours', "Ishdan tashqari begona odam"],
-  ['desk_take', "Mijoz stoldan narsa oldi"],
-  ['desk_put', "Mijoz stolga narsa qo'ydi"],
-  ['desk_cross', "Mijoz kassir tomoniga o'tdi"],
-  ['money_transfer', 'Pul berish'],
-  ['hand_contact', "Qo'l kontakti"],
-  ['handshake', "Qo'l berib so'rashish"],
-  ['item_transfer', 'Boshqa narsa uzatildi'],
-  ['camera_offline', 'Kamera uzildi'],
-  ['camera_blocked', "Kamera to'sildi"],
-  ['camera_frozen', 'Kadr qotdi'],
-  ['camera_moved', 'Kamera surildi'],
-]
 
 const KIND: Record<string, string> = { private: 'Shaxsiy', group: 'Guruh', supergroup: 'Guruh', channel: 'Kanal' }
 const STATUS: Record<ChatStatus, [string, 'amber' | 'green' | 'red']> = {
@@ -61,25 +48,31 @@ const KEY = ['settings', 'telegram']
 
 export default function Settings() {
   const q = useQuery({ queryKey: KEY, queryFn: () => api<TelegramOut>('/api/settings/telegram') })
+  const isAdmin = useIsAdmin()
   return (
     <>
       <PageHeader title="Sozlamalar" />
-      {q.isPending ? (
-        <Loading />
-      ) : q.isError ? (
-        <ErrorState error={q.error} onRetry={() => q.refetch()} />
-      ) : (
-        <div className="max-w-3xl space-y-4">
-          <BotCard data={q.data} />
-          <Notifications key={JSON.stringify(q.data)} data={q.data} />
-          {q.data.has_token && <Chats bot={q.data.bot_username} />}
+      {/* ustunlar: balandligi har xil kartalar bo'sh joy qoldirmay joylashadi */}
+      <fieldset disabled={!isAdmin} className="contents">
+        <div className="flex-1 gap-4 xl:columns-2 min-[1900px]:columns-3 *:mb-4 *:break-inside-avoid">
+        {q.isPending ? (
+          <Loading />
+        ) : q.isError ? (
+          <ErrorState error={q.error} onRetry={() => q.refetch()} />
+        ) : (
+          <>
+            <BotCard data={q.data} />
+            <Notifications key={JSON.stringify(q.data)} data={q.data} />
+            {q.data.has_token && <Chats bot={q.data.bot_username} />}
+          </>
+        )}
+        <FaceCard />
+        <AppearanceCard />
+        <SessionsCard />
+        <VisionCard />
+        <RetentionCard />
         </div>
-      )}
-      <FaceCard />
-      <AppearanceCard />
-      <SessionsCard />
-      <VisionCard />
-      <RetentionCard />
+      </fieldset>
     </>
   )
 }
@@ -138,22 +131,9 @@ function BotCard({ data }: { data: TelegramOut }) {
   )
 }
 
-function EventChecks({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const toggle = (t: string) => onChange(value.includes(t) ? value.filter((x) => x !== t) : [...value, t])
-  return (
-    <div className="grid gap-1 sm:grid-cols-2">
-      {EVENT_TYPES.map(([v, l]) => (
-        <label key={v} className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={value.includes(v)} onChange={() => toggle(v)} /> {l}
-        </label>
-      ))}
-    </div>
-  )
-}
-
 function Notifications({ data }: { data: TelegramOut }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, default_event_types: data.default_event_types, panel_url: data.panel_url })
+  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, panel_url: data.panel_url, session_feed: data.session_feed, send_video: data.send_video, event_gap_s: data.event_gap_s })
   const save = useMutation({
     mutationFn: () => api<TelegramOut>('/api/settings/telegram', { method: 'PUT', json: f }),
     onSuccess: (d) => qc.setQueryData(KEY, d),
@@ -166,9 +146,13 @@ function Notifications({ data }: { data: TelegramOut }) {
       </div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Xabar yuborish yoqilgan</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.silent_mode} onChange={(e) => setF({ ...f, silent_mode: e.target.checked })} /> Ovozsiz rejim (hodisalar faqat yoziladi, xabar ketmaydi)</label>
-      <div>
-        <Label hint="(har chat uchun keyin alohida o'zgartiriladi)">Yangi chat uchun boshlang'ich hodisalar</Label>
-        <EventChecks value={f.default_event_types} onChange={(v) => setF({ ...f, default_event_types: v })} />
+      <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
+        <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={f.session_feed} onChange={(e) => setF({ ...f, session_feed: e.target.checked })} /> Mijoz sessiyasi zanjiri</label>
+        <p className="text-xs text-zinc-500">Ruxsat berilgan chatlarga: ochildi (yuz rasmi), javob sifatida hodisalar, tugadi va mijoz yuzi ko'rinadigan kameradan video. Yuz rasmlari va videolar Telegram serverlariga yuboriladi.</p>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.send_video} onChange={(e) => setF({ ...f, send_video: e.target.checked })} /> Sessiya videosini yuborish</label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block"><Label hint="(bir xil hodisa shu tanaffusgacha bitta xabar)">Takrorni birlashtirish (s)</Label><Input type="number" min="0" value={String(f.event_gap_s)} onChange={(e) => setF({ ...f, event_gap_s: Number(e.target.value) })} /></label>
+        </div>
       </div>
       <label className="block">
         <Label hint="(ixtiyoriy: xabarda &quot;Panelda ochish&quot; havolasi)">Panel manzili</Label>
@@ -183,9 +167,13 @@ function Notifications({ data }: { data: TelegramOut }) {
 function Chats({ bot }: { bot: string }) {
   const qc = useQueryClient()
   // Yangi chat paydo bo'lishini ko'rish uchun har 5 soniyada Telegram'dan o'qiladi.
+  // Kuzatuvchi Telegram'dan o'qishni boshlay olmaydi: saqlangan ro'yxatni oladi.
+  const isAdmin = useIsAdmin()
   const q = useQuery({
     queryKey: ['telegram-chats'],
-    queryFn: () => api<Chat[]>('/api/settings/telegram/chats/refresh', { method: 'POST' }),
+    queryFn: () => isAdmin
+      ? api<Chat[]>('/api/settings/telegram/chats/refresh', { method: 'POST' })
+      : api<Chat[]>('/api/settings/telegram/chats'),
     refetchInterval: 5000,
   })
   return (
@@ -204,7 +192,7 @@ function Chats({ bot }: { bot: string }) {
         <Empty title="Hali chat yo'q">@{bot} ni guruhga qo'shing — u shu yerda paydo bo'ladi.</Empty>
       ) : (
         <div className="space-y-3">
-          {q.data.map((c) => <ChatRow key={`${c.id}-${c.status}-${c.event_types.join()}-${c.send_images}`} chat={c} />)}
+          {q.data.map((c) => <ChatRow key={`${c.id}-${c.status}`} chat={c} />)}
         </div>
       )}
     </Card>
@@ -213,18 +201,16 @@ function Chats({ bot }: { bot: string }) {
 
 function ChatRow({ chat }: { chat: Chat }) {
   const qc = useQueryClient()
-  const [types, setTypes] = useState(chat.event_types)
   const [open, setOpen] = useState(chat.status === 'pending')
   const done = () => qc.invalidateQueries({ queryKey: ['telegram-chats'] })
   const patch = useMutation({
-    mutationFn: (json: Partial<Pick<Chat, 'status' | 'event_types' | 'send_images'>>) =>
+    mutationFn: (json: Pick<Chat, 'status'>) =>
       api<Chat>(`/api/settings/telegram/chats/${chat.id}`, { method: 'PATCH', json }),
     onSuccess: done,
   })
   const del = useMutation({ mutationFn: () => api(`/api/settings/telegram/chats/${chat.id}`, { method: 'DELETE' }), onSuccess: done })
   const test = useMutation({ mutationFn: () => api<{ status: string; error: string | null }>(`/api/settings/telegram/chats/${chat.id}/test`, { method: 'POST' }) })
   const [label, tone] = STATUS[chat.status]
-  const dirty = types.join() !== chat.event_types.join()
 
   return (
     <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
@@ -235,7 +221,7 @@ function ChatRow({ chat }: { chat: Chat }) {
         {!chat.active && <Badge tone="red">Bot chatdan chiqarilgan</Badge>}
         <div className="ml-auto flex gap-1">
           {chat.status !== 'approved' && (
-            <Button onClick={() => patch.mutate({ status: 'approved', event_types: types })} loading={patch.isPending}><Check className="size-4" /> Ruxsat berish</Button>
+            <Button onClick={() => patch.mutate({ status: 'approved' })} loading={patch.isPending}><Check className="size-4" /> Ruxsat berish</Button>
           )}
           {chat.status !== 'blocked' && (
             <Button variant="secondary" onClick={() => patch.mutate({ status: 'blocked' })} loading={patch.isPending}><Ban className="size-4" /> Bloklash</Button>
@@ -251,18 +237,11 @@ function ChatRow({ chat }: { chat: Chat }) {
       {chat.last_error && <div className="mt-1 text-xs text-red-600">Oxirgi xato: {chat.last_error}</div>}
       {open && (
         <div className="mt-3 space-y-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          <div>
-            <Label>Bu chatga qaysi hodisalar yuborilsin</Label>
-            <EventChecks value={types} onChange={setTypes} />
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={chat.send_images} onChange={(e) => patch.mutate({ send_images: e.target.checked })} /> Xabarga rasm qo'shish
-          </label>
+          <p className="text-xs text-zinc-500">Ruxsat bitta: ruxsat berilgan chatga barcha xabarlar (mijoz sessiyalari, hodisalar, kamera ogohlantirishlari) rasm va videolari bilan yuboriladi.</p>
           {patch.isError && <Alert tone="red">{patch.error.message}</Alert>}
           {test.data && (test.data.status === 'sent' ? <div className="text-sm text-emerald-600">Sinov xabari yuborildi</div> : <Alert tone="red">Yuborilmadi: {test.data.error ?? test.data.status}</Alert>)}
           {test.isError && <Alert tone="red">{test.error.message}</Alert>}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => patch.mutate({ event_types: types })} disabled={!dirty} loading={patch.isPending}><Save className="size-4" /> Saqlash</Button>
             <Button variant="secondary" onClick={() => test.mutate()} loading={test.isPending} disabled={!chat.active}><Send className="size-4" /> Sinov xabari</Button>
             <Button variant="secondary" onClick={() => del.mutate()} loading={del.isPending}><Trash2 className="size-4" /> Ro'yxatdan o'chirish</Button>
           </div>
@@ -275,12 +254,17 @@ function ChatRow({ chat }: { chat: Chat }) {
 type Field<T> = [keyof T & string, string, string, number]
 
 const FACE_FIELDS: Field<FaceSettings>[] = [
-  ['threshold', 'Umumiy chegara', "Shundan yuqori o'xshashlik = shu shaxs (SFace kosinus)", 0.01],
-  ['margin', 'Farq', "Ikkinchi eng o'xshash shaxsdan kamida shuncha yuqori bo'lsin", 0.01],
-  ['unknown_gap', "Notanish oralig'i", "Chegaradan shuncha past bo'lsa yangi mehmon ochiladi; oraliqda kutiladi", 0.01],
-  ['min_quality', 'Minimal sifat', 'Undan past sifatli yuz solishtirilmaydi', 0.05],
-  ['new_person_quality', 'Yangi shaxs uchun sifat', 'Yangi mehmon faqat shunday sifatli yuzlardan ochiladi', 0.05],
-  ['samples_to_decide', 'Qaror uchun yuzlar', 'Bir trekda nechta sifatli yuz to\'plangach qaror qilinadi', 1],
+  ['vote', 'Ovoz chegarasi', "Bitta kadr shaxsga ovoz beradi: o'xshashlik (eng yaqin 3 rasm, ikki model o'rtachasi) shundan yuqori", 0.01],
+  ['vote_margin', 'Farq', "Va ikkinchi eng o'xshash shaxsdan kamida shuncha yuqori bo'lsa", 0.01],
+  ['votes_to_accept', 'Qaror uchun ovozlar', "Trek shaxsga shuncha ovoz to'plaganda tanildi deyiladi", 1],
+  ['dominance', 'Ovozlar ulushi', "Va ovozlarning kamida shuncha qismi shu shaxsga bo'lsa (0.8 = 80%)", 0.05],
+  ['unknown', 'Notanish chegarasi', "Hech kim bilan o'xshashlik medianasi shundan past bo'lsa yangi mehmon ochiladi; oraliqda kutiladi", 0.01],
+  ['new_frames', 'Yangi mehmon uchun kadrlar', "Yangi mehmon shuncha sifatli (old tomondan) kadrdan keyin ochiladi", 1],
+  ['revoke_below', 'Bekor qilish chegarasi', "Tanilgan trekda shaxsga o'xshashligi shundan past kadr qarshi hisoblanadi", 0.01],
+  ['revoke_frames', 'Bekor qilish uchun kadrlar', "Ketma-ket shuncha qarshi kadr qarorni bekor qiladi (trek boshqa odamga o'tgan)", 1],
+  ['min_norm', 'Yaroqli yuz chegarasi', "Undan pasti (ensa, quloq, yopilgan yoki xira yuz) solishtirilmaydi; 0 = o'chirilgan", 0.5],
+  ['gallery_norm', 'Bazaga kirish chegarasi', 'Yangi mehmon va yangi namuna faqat shundan yuqori yuzdan', 0.5],
+  ['sface_shift', 'Faqat SFace: chegaralar siljishi', "Ikkinchi model o'chirilgan bo'lsa ovoz, notanish va bekor qilish chegaralari shuncha yuqori", 0.01],
 ]
 
 const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
@@ -293,18 +277,21 @@ const APPEARANCE_FIELDS: Field<AppearanceSettings>[] = [
 ]
 
 interface SessionsSettings { return_s: number; timeout_s: number; app_threshold: number; app_margin: number; split_m: number; [k: string]: number }
-interface RetentionSettings { segments_days: number; clips_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number; max_recordings_gb: number; session_margin_s: number }
+interface RetentionSettings { segments_days: number; clips_days: number; video_days: number; samples_days: number; tracks_days: number; guest_faces_days: number; min_free_ratio: number; max_recordings_gb: number; session_margin_s: number }
 
 const SESSION_FIELDS: Field<SessionsSettings>[] = [
   ['return_s', 'Qaytish muddati (s)', "Chiqib shu vaqt ichida qaytsa o'sha sessiya davom etadi", 10],
   ['timeout_s', "Ko'rinmaslik muddati (s)", "Shuncha ko'rinmasa sessiya zaxira usulda yopiladi", 30],
+  ['pre_event_s', 'Video boshi (s)', 'Sessiya va video birinchi hodisadan shuncha oldin boshlanadi', 1],
+  ['post_exit_s', 'Video oxiri (s)', "Mijoz chiqib ketgach (qaytmasa) video yana shuncha davom etadi", 1],
   ['app_threshold', 'Kiyim chegarasi', 'Egasiz sessiyaga kiyim bo\'yicha bog\'lash uchun', 0.01],
   ['app_margin', 'Kiyim farqi', "Nomzodlar farqi shundan kam bo'lsa NOANIQ", 0.01],
-  ['split_m', "Bo'linish masofasi (m)", "Faol odam yonida shu masofada yangi odam paydo bo'lsa sessiya bo'linadi", 0.1],
+  ['split_m', "Yaqinlik masofasi (m)", "Faol odam yonida shu masofada paydo bo'lgan sessiyasiz kuzatuv o'sha sessiyaga qo'shiladi", 0.1],
 ]
 const RETENTION_FIELDS: Field<RetentionSettings>[] = [
   ['segments_days', 'Sessiyalar videosi (kun)', "Faqat xonada odam bo'lgan vaqt yoziladi; disk to'lsa eng eskisi oldinroq o'chiriladi", 1],
   ['clips_days', 'Hodisa kliplari (kun)', '', 1],
+  ['video_days', 'Belgilanmagan videolar (kun)', 'Baholanmagan hodisa videolari; baholanganlari qoladi', 1],
   ['samples_days', 'Kiyim namunalari (kun)', 'Sessiya rasmlari', 1],
   ['tracks_days', 'Treklar (kun)', '', 1],
   ['guest_faces_days', 'Mehmon yuzlari (kun)', "Shuncha vaqt ko'rinmagan mehmonning yuz ma'lumoti o'chiriladi (sessiyalar qoladi)", 1],
@@ -323,9 +310,9 @@ function VisionCard() {
     mutationFn: () => api<{ widths: Record<string, number> }>('/api/settings/vision', { method: 'PUT', json: { widths: cur } }),
     onSuccess: (d) => { qc.setQueryData(['settings', 'vision'], d); setW(null) },
   })
-  if (q.isPending || cams.isPending) return <Card className="mt-4 max-w-3xl p-5"><Loading /></Card>
+  if (q.isPending || cams.isPending) return <Card className="p-5"><Loading /></Card>
   return (
-    <Card className="mt-4 max-w-3xl space-y-3 p-5">
+    <Card className="space-y-3 p-5">
       <h2 className="font-semibold">Tahlil kadri o'lchami</h2>
       <p className="text-xs text-zinc-500">Kattaroq kadrda uzoqdagi yuz aniqroq, lekin GPU yuklamasi oshadi. Standart 1920. Tahlil jarayoni qayta ishga tushganda kuchga kiradi.</p>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -355,7 +342,8 @@ function RetentionCard() {
 function FaceCard() {
   return (
     <ThresholdCard<FaceSettings> title="Yuz bo'yicha tanish" path="face" fields={FACE_FIELDS}
-      note="Chegaralar o'z videomizda sozlanadi (3-bosqich). Shaxsga xos chegara xodim sahifasida." />
+      toggle={['ensemble', 'Ikkinchi model (AuraFace) bilan birga tanish']}
+      note="Har kadr alohida baholanadi, trek qarori kadrlar ovozidan chiqadi. Shaxsga xos ovoz chegarasi xodim sahifasida." />
   )
 }
 
@@ -366,7 +354,7 @@ function AppearanceCard() {
   )
 }
 
-function ThresholdCard<T extends object>({ title, path, fields, note }: { title: string; path: string; fields: Field<T>[]; note: string }) {
+function ThresholdCard<T extends object>({ title, path, fields, note, toggle }: { title: string; path: string; fields: Field<T>[]; note: string; toggle?: [keyof T & string, string] }) {
   const qc = useQueryClient()
   const key = ['settings', path]
   const q = useQuery({ queryKey: key, queryFn: () => api<T>(`/api/settings/${path}`) })
@@ -376,11 +364,17 @@ function ThresholdCard<T extends object>({ title, path, fields, note }: { title:
     mutationFn: () => api<T>(`/api/settings/${path}`, { method: 'PUT', json: cur }),
     onSuccess: (d) => { qc.setQueryData(key, d); setF(null) },
   })
-  if (q.isPending) return <Card className="mt-4 max-w-3xl p-5"><Loading /></Card>
-  if (q.isError || !cur) return <Card className="mt-4 max-w-3xl p-5"><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
+  if (q.isPending) return <Card className="p-5"><Loading /></Card>
+  if (q.isError || !cur) return <Card className="p-5"><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
   return (
-    <Card className="mt-4 max-w-3xl space-y-4 p-5">
+    <Card className="space-y-4 p-5">
       <h2 className="font-semibold">{title}</h2>
+      {toggle && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={Boolean(cur[toggle[0]])} onChange={(e) => setF({ ...cur, [toggle[0]]: e.target.checked })} />
+          {toggle[1]}
+        </label>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map(([k, label, hint, step]) => (
           <label key={k} className="block">

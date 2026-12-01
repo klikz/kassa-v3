@@ -12,6 +12,7 @@ orqali ko'rsatkichi bilan qo'shiladi va faqat yomon bo'lmasa faollashadi (T5.6).
 | Tana nuqtalari | RTMPose-x body7 384x288 | Apache-2.0 | OpenMMLab | 17 nuqta |
 | Yuz aniqlash | YuNet 2023mar | Apache-2.0 (OpenCV Zoo) | opencv_zoo | CPU |
 | Yuz vektori | SFace 2021dec | Apache-2.0 (OpenCV Zoo) | opencv_zoo | CPU |
+| Yuz vektori (2-model) | AuraFace-v1 `glintr100` (ResNet100) | Apache-2.0 | huggingface.co/fal/AuraFace-v1 | GPU, ~5 ms/yuz; SFace bilan o'rtacha |
 | Kiyim (re-ID) | Youtu ReID 2021nov | Apache-2.0 (OpenCV Zoo) | opencv_zoo | 768 o'lcham, markazlash bilan |
 
 ## Nomzodlar (solishtirish uchun)
@@ -34,3 +35,16 @@ orqali ko'rsatkichi bilan qo'shiladi va faqat yomon bo'lmasa faollashadi (T5.6).
 
 Yuklab olish uchun ruxsat kerak: nomzodni tanlab, manba va hajmini ko'rsatib so'raladi. Keyin
 `tools/prepare_models.py` ga sha256 bilan qo'shiladi va `tools/benchmark.py` da o'lchanadi.
+
+## Yuz modellari o'lchovi (2026-11-30)
+282 saqlangan yuz rasmi, 11 shaxs; begonalarning 0.1% i o'tadigan chegarada o'z odamini tanish:
+
+| Rasm | SFace | AuraFace | Birga |
+|---|---|---|---|
+| asl | 93.4% | 93.8% | 96.0% |
+| 32 px | 92.3% | 90.8% | 92.7% |
+| harakatdan xira | 73.3% | 31.5% | 74.4% |
+
+Yolg'iz AuraFace almashtirishga arzimaydi, birgalikda ishlatiladi (`/settings` da o'chirish mumkin).
+Cheklov: belgilar SFace qarorlaridan, ma'lumot kichik, chegara shu ma'lumotda tanlangan, qiyin
+sharoit sun'iy. Qayta o'lchash: `uv run python -m tools.face_audit`.

@@ -24,12 +24,12 @@ export default function EventDetail() {
   const e = q.data
   return (
     <>
-      <Link to="/events" className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Hodisalar</Link>
+      <Link to="/events" className="self-start mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Hodisalar</Link>
       <PageHeader title={eventTypeLabel[e.type]} description={`${fmtDate(e.at)}${e.camera_id ? ` · ${e.camera_id}` : ''}${e.till ? ` · ${e.till}-kassa` : ''}`} actions={<StatusBadge e={e} />} />
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid flex-1 gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
-          {e.has_clip && <Card className="p-3"><video controls preload="metadata" className="w-full rounded" src={`/api/events/${e.id}/clip`} /></Card>}
-          {e.has_image && <Card className="p-3"><img alt="Hodisa kadri" className="w-full rounded" src={`/api/events/${e.id}/image`} /></Card>}
+          {e.has_clip && <Card className="p-3"><video controls preload="metadata" className="max-h-[calc(100svh-14rem)] w-full rounded" src={`/api/events/${e.id}/clip`} /></Card>}
+          {e.has_image && <Card className="p-3"><img alt="Hodisa kadri" className="max-h-[calc(100svh-14rem)] w-full rounded object-contain" src={`/api/events/${e.id}/image`} /></Card>}
           {!e.has_clip && !e.has_image && <Card className="p-5 text-sm text-zinc-500">Bu hodisa uchun rasm yoki klip saqlanmagan.</Card>}
         </div>
         <div className="space-y-4">

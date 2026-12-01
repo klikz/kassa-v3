@@ -30,7 +30,7 @@ export default function Audit() {
         <span className="text-zinc-400">—</span>
         <Input type="date" className="w-40" aria-label="Tugash sanasi" value={f.values.to} onChange={(e) => f.set('to', e.target.value)} />
       </div>
-      <Card className="overflow-x-auto">
+      <Card className="flex flex-1 flex-col overflow-x-auto">
         {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : list.data.items.length === 0 ? <Empty title="Yozuv yo'q" /> : (
           <>
             <table className="w-full text-sm">

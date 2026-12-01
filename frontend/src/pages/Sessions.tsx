@@ -18,7 +18,7 @@ export default function Sessions() {
   const list = useQuery({ queryKey: ['sessions', q.toString()], queryFn: () => api<Page<SessionRow>>(`/api/sessions?${q}`), refetchInterval: 10000 })
   return (
     <>
-      <PageHeader title="Sessiyalar" description="Xonaga kirgan har bir odamning tashrifi: qachon kirdi, kim deb tanildi, qaysi usul bilan bog'landi." />
+      <PageHeader title="Sessiyalar" description="Hodisali tashriflar: qachon boshlandi, kim deb tanildi, qaysi usul bilan bog'landi." />
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Select className="w-40" value={f.values.status} onChange={(e) => f.set('status', e.target.value)}>
           <option value="">Hammasi</option>
@@ -40,9 +40,9 @@ export default function Sessions() {
         <Input type="date" className="w-40" aria-label="Tugash sanasi" value={f.values.to} onChange={(e) => f.set('to', e.target.value)} />
         {f.values.person_id && <Badge tone="blue">Shaxs #{f.values.person_id} <button className="ml-1" onClick={() => f.set('person_id', '')}>×</button></Badge>}
       </div>
-      <Card className="overflow-x-auto">
+      <Card className="flex flex-1 flex-col overflow-x-auto">
         {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : list.data.items.length === 0 ? (
-          <Empty title="Sessiya yo'q">Kameralar polga kalibrovka qilingach, xonaga kirgan har bir odam uchun sessiya ochiladi.</Empty>
+          <Empty title="Sessiya yo'q">Sessiya odam kassada oldi-berdi qilganda, stolda hodisa bo'lganda yoki ish vaqtidan tashqari ko'ringanda ochiladi. Kameralar polga kalibrovka qilingan bo'lishi kerak.</Empty>
         ) : (
           <>
             <table className="w-full text-sm">
@@ -50,7 +50,7 @@ export default function Sessions() {
                 <tr>
                   <th className="px-4 py-2 font-medium">#</th>
                   <th className="px-4 py-2 font-medium">Kim</th>
-                  <th className="px-4 py-2 font-medium">Kirdi</th>
+                  <th className="px-4 py-2 font-medium">Boshlandi</th>
                   <th className="px-4 py-2 font-medium">Davomiyligi</th>
                   <th className="px-4 py-2 font-medium">Usullar</th>
                   <th className="px-4 py-2 font-medium">Hodisalar</th>
@@ -65,7 +65,7 @@ export default function Sessions() {
                       {s.person_id && s.person_role ? <Link className="hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> : <span className="text-zinc-500">Yuzsiz</span>}
                     </td>
                     <td className="px-4 py-2 text-zinc-500">{fmtDate(s.started_at)}</td>
-                    <td className="px-4 py-2">{s.ended_at ? fmtDuration(s.duration_s) : <Badge tone="green">Xonada</Badge>}</td>
+                    <td className="px-4 py-2">{s.ended_at ? fmtDuration(s.duration_s) : <Badge tone="green">Davom etmoqda</Badge>}</td>
                     <td className="px-4 py-2"><span className="flex flex-wrap gap-1">{s.methods.map((m) => <Badge key={m} tone={m === 'NOANIQ' ? 'amber' : 'zinc'}>{methodLabel[m] ?? m}</Badge>)}</span></td>
                     <td className="px-4 py-2">{s.event_count}</td>
                     <td className="px-4 py-2">

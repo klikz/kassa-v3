@@ -1,0 +1,86 @@
+"""Avtomatik hodisa videolari: yig'ish, baholash, muddati o'tganini o'chirish."""
+
+import subprocess
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.storage import videosamples
+from app.storage.db import SessionLocal
+from app.storage.models import Event, EventReview, EventStatus, EventType, LabelSample
+from tests.conftest import requires_db
+from tests.webutil import Client
+
+pytestmark = requires_db
+NOW = datetime.now(UTC)
+
+
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    from app.web.routes import labeling
+
+    for mod in (videosamples, labeling):
+        monkeypatch.setattr(mod, "video_root", lambda: tmp_path / "video")
+    return tmp_path
+
+
+def _clip(path):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                    "testsrc=size=320x240:rate=5:duration=1", "-c:v", "libx264", str(path)],
+                   check=True)  # fmt: skip
+    return str(path)
+
+
+def _event(db, root, kind, at=NOW, cams=("cam-k1-cashier", "cam-k1-customer")):
+    e = Event(type=kind, at=at, status=EventStatus.confirmed)
+    db.add(e)
+    db.flush()
+    e.data = {"clips": {c: _clip(root / f"{e.id}_{c}.mp4") for c in cams}}
+    db.flush()
+    return e
+
+
+def test_collect_label_and_purge(client: Client, root):
+    with SessionLocal() as db:
+        desk = _event(db, root, EventType.desk_take)
+        hand = _event(db, root, EventType.hand_contact, NOW - timedelta(days=20))
+        db.add(LabelSample(kind="hand", event_id=hand.id, at=NOW, image_path="i", data_path="d"))
+        other = _event(db, root, EventType.session_open)
+        assert videosamples.add_video_sample(db, other) is None
+        first = videosamples.add_video_sample(db, desk)
+        assert first and videosamples.add_video_sample(db, desk) is None  # takrorlanmaydi
+        second = videosamples.add_video_sample(db, hand)
+        db.commit()
+        ids, desk_id = (first.id, second.id), desk.id
+    client.login("admin", "admin123")
+    page = client.get("/api/labeling/videos").json()
+    assert page["unlabeled"] == {"hand": 1, "desk": 1}
+    assert [v["id"] for v in page["items"]] == list(ids)  # yangisi birinchi
+    assert page["items"][0]["cameras"] == ["cam-k1-cashier", "cam-k1-customer"]
+    r = client.get(f"/api/labeling/videos/{ids[0]}/cam-k1-cashier")
+    assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
+    assert client.get(f"/api/labeling/videos/{ids[0]}/nope").status_code == 404
+    # stol: to'g'ri/noto'g'ri hodisa belgisi bo'ladi; qo'l sinfi qabul qilinmaydi
+    url = f"/api/labeling/videos/{ids[0]}"
+    assert client.put(url, json={"label": "pul_berish"}).status_code == 422
+    assert client.put(url, json={"label": "notogri"}).status_code == 200
+    # qo'l: sinf shu hodisa rasmiga ham o'tadi
+    url = f"/api/labeling/videos/{ids[1]}"
+    assert client.put(url, json={"label": "pul_berish"}).json()["label"] == "pul_berish"
+    assert client.put(url, json={"label": "qol_berish"}).status_code == 200
+    with SessionLocal() as db:
+        assert db.get(Event, desk_id).status is EventStatus.rejected
+        assert db.query(EventReview).one().correct is False
+        image = db.query(LabelSample).filter_by(kind="hand").one()
+        assert image.label == "qol_berish"
+    page = client.get("/api/labeling/videos?state=labeled").json()
+    assert page["total"] == 2 and page["counts"]["desk"] == {"notogri": 1}
+    # rasm belgilash sahifasiga videolar aralashmaydi
+    assert client.get("/api/labeling/stats").json()["labeled"] == 1
+    # muddat: faqat belgilanmagan eskisi o'chadi
+    client.put(f"/api/labeling/videos/{ids[1]}", json={"label": None})
+    with SessionLocal() as db:
+        assert videosamples.purge_videos(db, 14, NOW) == 1
+        db.commit()
+        assert [s.id for s in db.query(LabelSample).filter_by(kind="video")] == [ids[0]]
+    assert len(list((root / "video").iterdir())) == 1

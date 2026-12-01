@@ -56,7 +56,61 @@ Holat:
 - [ ] Haqiqiy xodimlarni ro'yxatga olib, kunduzgi yozuvda tanish va mehmon ochilishini tekshirish.
 - [x] Kameraga xos tahlil kadri eni (`/settings`: 1280/1920/2560/3840), umumiy kamerada yuz kattaroq chiqishi uchun.
 - [ ] Umumiy kamera uchun mos enini odamlar bor kunduzgi yozuvda tanlash (yuz o'lchami va GPU yuklamasi).
-- [ ] Chegara (hozir 0.40) o'z videomizda sozlanadi (T3).
+- [x] (2026-11-30, foydalanuvchi xatosi: bir kamerada ikki odam bitta ism) Ball = eng yaqin 3 vektor o'rtachasi, chegara 0.48, farq 0.08, minimal sifat 0.45; qaror qayta tekshiriladi va bekor qilinadi (sessiya shaxsi ham); bir kamerada bitta shaxs faqat bitta trekda (`app/logic/identity.py`); kuchli yon yuz va qo'shni yuzi hisobga olinmaydi. Kiyim chegarasi 0.75, `KIYIM` belgisi manba bilan o'chadi; sessiyadan olingan ism `SESSIYA`.
+- [ ] Chegara o'z videomizda kattaroq ma'lumotda sozlanadi (T3): `uv run python -m tools.face_audit`.
+- [x] (2026-12-01, kassir joyida o'tirganda tanilmasdi) Kassir kameralarga yon tomoni bilan o'tiradi:
+  2 daqiqalik yozuvda uning 216 yuzidan 2 tasi burchak filtridan o'tardi, lekin yon yuzlarning
+  (AuraFace normasi >= 14, burchaksiz sifat >= 0.45) 184/185 tasi galereyada to'g'ri odamga eng
+  yaqin edi (median 0.48-0.63, keyingisidan farq 0.21-0.33). Endi yon yuz (`pose="yon"`) tanish
+  uchun ishlatiladi: chegara +0.06, farq 0.12; undan yangi mehmon ochilmaydi; galereyaga faqat
+  trek oldin tasdiqlangan bo'lsa, bitta o'zi qattiq chegaradan o'tsa, 2 daqiqada ko'pi bilan bitta.
+  Galereya 40 dan oshganda eng katta (burchak, kamera) guruhidan o'chiriladi. Rad etish
+  sabablari `--report` da (`no_face`, `rejected`, `low_quality`, `profile`). (Trek uzilganda yuz
+  holatini meros olish 2026-12-01 da olib tashlandi, pastga qarang.)
+- [x] (2026-12-01, foydalanuvchi xatosi: s420 da chiqib ketayotgan odam, s426 da boshqa odam
+  mijoz deb yozilgan) Sabablar yozuvdan tekshirildi: (1) s420: ko'zoynakli mijoz chiqib ketdi,
+  10 s ichida o'sha joyda paydo bo'lgan yangi mijoz treki uning yuz holatini **meros** oldi va
+  "Mehmon #4" deb tanildi, yangi odamning yuzi Mehmon #4 galereyasiga qo'shildi (yuz 2575),
+  kiyim belgisi ham tugagan trekdan o'tdi, sessiya 30 daqiqa davom etdi; o'sha odam 1.5 daqiqadan
+  keyin "Mehmon #49" bo'lib ochildi. (2) s426: begona yigitning kadrlari Abdulbosit akaga
+  0.36-0.43 o'xshash edi (ikkinchi shaxsdan farqi 0.02-0.08), eski tizim yuzlar o'rtacha
+  vektorini solishtirib 0.42 olgan va chegaradan (0.42) o'tkazgan. (3) Sessiya shaxsi birinchi
+  ko'ringan yuz bilan qotib qolardi; umumiy trek shaxsi ham yopishqoq edi.
+  Yangidan yozildi: har kadr ovozi (chegara 0.46, farq 0.10, 3 ovoz, 80%), yangi mehmon 5 ta old
+  kadrda hech kim medianasi 0.40 dan past bo'lsa, 3 ta qarshi kadr qarorni bekor qiladi va trek
+  yuzlarini tozalaydi, meros yo'q, galereyaga faqat barqaror trekdan; umumiy trek shaxsi bog'langan
+  kamera treklaridan; sessiya shaxsi ovoz bilan, boshqa yuz chiqqan trek sessiyadan ajratiladi;
+  hodisaga shaxs faqat `YUZ`/`SESSIYA` belgisidan; tugagan trekdan kiyim bo'yicha ism o'tmaydi.
+  Yozuvdan qayta o'ynatish: s426 yigiti yangi mehmon bo'ldi, s420 yangi mijozi yangi mehmon
+  (16:24:13), ko'zoynakli mijoz faqat 30-noyabrdagi 2 rasm bilan ham tanildi. Galereya bo'yicha
+  bitta kadr ovozi: 778 to'g'ri, 76 betaraf, 2 noto'g'ri (ular ham bir ayolning ikki yozuvi: 28, 47).
+- [x] Xodim kiyimi xotirasi (`app/logic/staffwear.py`): yuz bilan tanilgan xodimning ustki kiyimi
+  48 soat eslanadi (Redis `kassa:staffwear`); kassir tomonida 5 s dan ko'p turgan ismsiz trek
+  kiyimi bitta xodimga aniq mos kelsa `KIYIM` (`via: staffwear`). Ikki xodim kiyimi o'xshasa
+  belgi qo'yilmaydi.
+- [x] O'lchov (8 daqiqa, uch kamera, `vision --dry-run --tracks-out`): kassir ism bilan -
+  umumiy kamera 39% -> 93%, kassir kamerasi 86% -> 96%, mijoz kamerasi 32% -> 58%; boshqa
+  odamga kassir ismi berilmadi, bir kamerada ikki trekda bo'lmadi. Kassir uch kamerada bitta
+  umumiy trekda vaqtning 87% ida (qolgani 1-5 s lik uzilishlar).
+- [x] (2026-12-01, foydalanuvchi talabi: ko'p sessiyalarda kassir aniqlanmagan) Sabablar: kassir
+  ismi boshqa kameralarda faqat "yangi" yuzga bog'liq edi (10 s yuz ko'rsatmasa tushardi), trek
+  uzilsa yuz qaytadan kerak edi, mijoz kamerasi kassirni faqat orqadan ko'radi, kiyim bo'yicha
+  belgida 5 s kutish va miltillash; pastga qaragan xira kadrlar yuz qarorini bekor qilardi.
+  Yangi: xodim kuzatuvi (`app/logic/stafftrack.py`, `app/vision/staffstage.py`, `TANA`): yuz bilan
+  tanilgan xodim kamera trekiga qulflanadi va yuzsiz ham ushlab turiladi; trek uzilsa 30 s ichida
+  o'sha joy yaqinida kiyimi mos yangi trekka qayta qulflanadi; boshqa kameralarga pol xaritasi
+  orqali (kiyim mos yoki bog'lanish 3 s barqaror va yonida boshqa odam yo'q); sovuq start kiyim
+  xotirasidan. Qulf faqat boshqa yuz, yuz bekor qilinishi yoki 3 marta ketma-ket kiyim mos
+  kelmasligi bilan ochiladi. Orqa ko'rinish xotiraga faqat o'sha umumiy trekda yuz bilan
+  tasdiqlangan paytda yoziladi. Yuz qarori endi faqat sifatli old kadrdagi past ball bilan
+  bekor qilinadi. `TANA` hodisaga shaxs beradi va sessiya belgisidan ustun; pol xaritasidagi eski
+  `staffwear` belgisi olib tashlandi. Sozlamalar: `/api/settings/staff`.
+  O'lchov (3 klip, 14.5 daqiqa, `kassa_test` nusxasi, `--dry-run`), eski -> yangi: kassir
+  tanilgandan keyin trekda ism saqlanishi - umumiy kamera 96% -> 100%, kassir kamerasi 87% -> 88%
+  (qolgani to'g'ri: trek boshqa odamga o'tgan, yuz bekor qilingan), mijoz kamerasi 50% -> 97%;
+  kassir tomonidagi ismsiz trek-soniyalar 10% -> 5%, 9.5% -> 8%, 36% -> 15%. Xodimlar bir-biri
+  bilan almashmadi, boshqa shaxsga xodim ismi berilmadi. Qolgani: kassir tomonida ikki kishi
+  yaqin turganda (zich) mijoz kamerasida ism ataylab berilmaydi.
 
 ## [~] T2.4 Kiyim bo'yicha tanish
 - Re-ID vektori (OSNet va OpenVINO re-ID solishtirishga tayyor interfeys), ustki va pastki kiyim rangi, namuna rasmlar.
@@ -160,3 +214,16 @@ Holat: `app/logic/camhealth.py` (har muammo `trigger_s` uzluksiz bo'lsa boshlana
 **Natija:** har admin o'zgarishi auditda ko'rinadi.
 
 Holat: `/` (hozir xonada, bugungi sessiyalar, noaniq sessiyalar, belgilanmagan hodisalar; har biri filtrlangan ro'yxatga havola; soat bo'yicha sessiyalar grafigi; kameralar tahlil holati va muammolari; bugungi hodisalar turlari; oxirgi hodisalar). `/settings`: yuz, kiyim, sessiya chegaralari va saqlash muddati (yozuv, klip, kiyim namunalari, treklar, uzoq ko'rinmagan mehmon yuzlari, minimal bo'sh disk); tozalash `recorder` da 10 daqiqada bir (`app/storage/retention.py`). `/audit`: foydalanuvchi, amal, obyekt, sana filtrlari URL'da, tafsilotlar. Test har bir o'zgartiruvchi endpoint `audit()` chaqirishini tekshiradi (yangi endpoint qo'shilsa ham), istisnolar ro'yxati izohli.
+
+## Qo'shimcha (2026-11-30, foydalanuvchi talabi)
+- [x] Bitta tashrif = bitta sessiya: yangi sessiya faqat eshikdan yoki yuzi tanilgan mijozga; xona o'rtasidagi uzilishlar mavjudiga ulanadi; bir shaxsning ikki sessiyasi birlashtiriladi.
+- [x] Telegramda sessiya zanjiri (`app/notify/sessionfeed.py`, `sessionvideo.py`).
+- [ ] Joyida: sessiyalar sonini haqiqiy tashriflar bilan solishtirish; haqiqiy chatda sinov.
+
+- [x] (2026-12-01, foydalanuvchi talabi) E'tiborsiz joy zonalari (`app/logic/ignorezones.py`):
+  panelda zona turi bor edi, lekin vision uni ishlatmasdi. Endi odam ramkasi 60% dan ko'p zonada
+  va oyog'i ham zonada bo'lsa detektordan keyinoq olib tashlanadi (kuzatuv, yuz, kiyim, sessiya,
+  stol hodisalari, ishdan tashqari nazorat - hammasi shu ramkalardan); kamera salomatligida zona
+  bir tekis qilinadi va surilish nuqtalari zonadan olinmaydi. Bugungi treklar bo'yicha: zonada
+  tugagan 72 trekdan 54 tasi olib tashlanadi (34 tasiga ekrandagi yoki oynadagi kassir ismi
+  berilgan edi); zona oldida tik turgan odam qoladi.

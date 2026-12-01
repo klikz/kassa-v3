@@ -49,7 +49,7 @@ Holat:
 
 **Natija:** kalibrovka xatosi ≤15 sm; bo'sh joylar ro'yxati.
 
-Holat: foydalanuvchi chizma (6x6 m, eshik, 2 stol) va pol kalibrovkasini qildi; holat va qamrov [docs/kalibrovka.md](../kalibrovka.md). `tools/calib_overlay.py` bilan kadr ustida tekshiruv; 4 nuqtali kalibrovka xatosi endi "baholanmagan" deb ko'rsatiladi (oldin 0 sm ko'rinardi); qo'lda chizilgan zonalar avtomatikdan ustun. Qolgani: umumiy va mijoz kameralariga 5+ nuqta, kassir kamerasi xatosini ≤15 sm ga tushirish, stol tekisligi kalibrovkasi.
+Holat: foydalanuvchi chizma (6x6 m, eshik, 2 stol) va pol kalibrovkasini qildi; holat va qamrov [docs/kalibrovka.md](../kalibrovka.md). `tools/calib_overlay.py` bilan kadr ustida tekshiruv; 4 nuqtali kalibrovka xatosi endi "baholanmagan" deb ko'rsatiladi (oldin 0 sm ko'rinardi); qo'lda chizilgan zonalar avtomatikdan ustun. 2026-11-30: uch kamera birga moslandi (`tools/calibrate_room.py`), pol va stol tekisligi kalibrovkasi saqlandi, mustaqil nuqtalarda kameralararo farq median 5 sm. Qolgani: balandliklarni ruletka bilan tasdiqlash.
 
 ## [~] T3.4 Vaqt sinxronizatsiyasi
 - RTCP vaqt belgilari, kameralar orasidagi kechikishni o'lchash va to'g'rilash.
@@ -77,13 +77,14 @@ Holat:
 
 ## [~] T3.6 Sahnalashtirilgan yozuvlar
 - Ssenariy ro'yxati va yozib olish vositasi `tools/` da.
-- Har sinfga 200+ namuna: pul berish (bir dona, dasta, buklangan), qo'l berib so'rashish, hujjat/telefon berish, yaqin turish, stoldan olish, stolga qo'yish; birga kirish, o'xshash kiyim.
+- Har sinfga 200+ namuna: pul berish, qo'l berib so'rashish, boshqa narsa uzatish, yaqin turish, stoldan olish, stolga qo'yish; birga kirish, o'xshash kiyim.
 
 **Natija:** har yozuv ssenariy nomi va vaqti bilan belgilangan.
 
 Holat:
-- [x] Ssenariylar ro'yxati (`app/logic/scenarios.py`): pul berish (bir dona, dasta, buklangan), qo'l berish, hujjat, telefon, kontaktsiz yaqin turish, stoldan olish, stolga qo'yish, kassir tomonidan olish, birga kirish, o'xshash kiyim, qisqa chiqib qaytish; har biri o'qitish sinfiga bog'langan.
+- [x] Ssenariylar ro'yxati (`app/logic/scenarios.py`): pul berish, qo'l berish, boshqa narsa, kontaktsiz yaqin turish, stoldan olish, stolga qo'yish, kassir tomonidan olish, birga kirish, o'xshash kiyim, qisqa chiqib qaytish; har biri o'qitish sinfiga bog'langan.
 - [x] `/staged` sahifasi: ssenariyni bosib boshlash va to'xtatish (vaqt `staged_takes` jadvalida), har ssenariy bo'yicha 200 tagacha progress, xato yozuvni yaroqsiz deb belgilash, kliplarni kesish va ko'rish (har kameradan, ±1 s zaxira).
+- [x] (2026-11-30, foydalanuvchi talabi) Qo'l ssenariylari 4 taga qisqartirildi: pul berish, qo'l berib so'rashish, boshqa narsa, yaqin turish. `/staged` da kameralarning doimiy jonli ko'rinishi; to'xtatilgach kliplar o'zi kesiladi va sahifada ko'riladi (H.264 nusxa, asl HEVC klip o'zgarmaydi).
 - [x] `tools/staged_export.py`: kliplarni ommaviy kesish va `data/staged/manifest.csv` (belgilash muhiti uchun).
 - [ ] Joyida yozib olish (har sinfga 200+).
 

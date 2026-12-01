@@ -19,18 +19,12 @@ class Scenario:
 
 
 SCENARIOS: list[Scenario] = [
-    Scenario("money_single", "Pul berish: bir dona", "qo'l", "pul_berish",
-             "Mijoz kassirga bitta kupyura uzatadi (va aksincha)"),
-    Scenario("money_stack", "Pul berish: dasta", "qo'l", "pul_berish",
-             "Bir nechta kupyura dasta holida"),
-    Scenario("money_folded", "Pul berish: buklangan", "qo'l", "pul_berish",
-             "Buklangan yoki kaftda yashirilgan pul"),
+    Scenario("money", "Pul berish", "qo'l", "pul_berish",
+             "Mijoz kassirga pul uzatadi (va aksincha)"),
     Scenario("handshake", "Qo'l berib so'rashish", "qo'l", "qol_berish",
              "Stol ustidan qo'l berib ko'rishish, hech narsa uzatilmaydi"),
-    Scenario("document", "Hujjat berish", "qo'l", "boshqa_buyum",
-             "Pasport, chek, qog'oz uzatish"),
-    Scenario("phone", "Telefon berish", "qo'l", "boshqa_buyum",
-             "Telefonni ko'rsatish yoki uzatish"),
+    Scenario("other_item", "Boshqa narsa", "qo'l", "boshqa_buyum",
+             "Puldan boshqa istalgan buyumni uzatish"),
     Scenario("near_no_contact", "Yaqin turish (kontaktsiz)", "qo'l", "hodisa_emas",
              "Qo'llar yaqin, lekin hech narsa uzatilmaydi (soxta signal uchun)"),
     Scenario("desk_take", "Mijoz stoldan oladi", "stol", "stoldan_olish",

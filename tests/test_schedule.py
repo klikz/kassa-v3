@@ -59,8 +59,16 @@ def test_two_cameras_confirm_immediately():
     assert g.observe("t1", "cam-k1-cashier", 100.1).record
 
 
-def test_staff_is_not_alerted():
+def test_staff_is_alerted_but_not_intruder():
+    """Ishdan tashqari vaqtda xodim haqida ham xabar ketadi, lekin u begona emas (sessiyasiz)."""
     g = AfterHoursGuard(AfterHoursConfig(min_visible_s=1, staff_grace_s=3))
     ds = [g.observe("t1", "cam-general", 100 + i * 0.2, is_staff=i == 8) for i in range(40)]
     assert any(d.record for d in ds)
-    assert not any(d.alert for d in ds)
+    assert sum(d.alert for d in ds) == 1 and not any(d.intruder for d in ds)
+
+
+def test_every_person_alerted_by_default():
+    g = AfterHoursGuard(AfterHoursConfig(min_visible_s=3, staff_grace_s=5))
+    first = [g.observe("t1", "cam-general", 100 + i * 0.2) for i in range(40)]
+    later = [g.observe("t2", "cam-general", 110 + i * 0.2) for i in range(40)]
+    assert sum(d.alert for d in first) == 1 and sum(d.alert for d in later) == 1

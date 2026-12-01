@@ -176,6 +176,7 @@ class FaceEmbedding(TimestampMixin, Base):
     person_id: Mapped[int] = mapped_column(ForeignKey("persons.id", ondelete="CASCADE"), index=True)
     model: Mapped[str] = mapped_column(String(64))  # masalan "sface-2021dec"
     vector: Mapped[bytes] = mapped_column(LargeBinary)
+    vector2: Mapped[bytes | None] = mapped_column(LargeBinary)  # ikkinchi model (AuraFace)
     quality: Mapped[float] = mapped_column(Float, default=0.0)
     pose: Mapped[str] = mapped_column(String(32), default="")  # old, chap, o'ng, yuqori, ko'zoynak
     image_path: Mapped[str | None] = mapped_column(String(512))
@@ -457,6 +458,18 @@ class TelegramMessage(TimestampMixin, Base):
     )
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    # sessiya zanjiri (app/notify/sessionfeed.py)
+    session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sessions.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[str | None] = mapped_column(String(16))  # open | event | close | video | ...
+    media_type: Mapped[str | None] = mapped_column(String(16))  # render | video
+    media_path: Mapped[str | None] = mapped_column(String(512))
+    meta: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    reply_to_id: Mapped[int | None] = mapped_column(
+        ForeignKey("telegram_queue.id", ondelete="SET NULL")
+    )
+    tg_message_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class TelegramChat(TimestampMixin, Base):

@@ -52,13 +52,13 @@ export default function SessionDetail() {
 
   return (
     <>
-      <Link to="/sessions" className="mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Sessiyalar</Link>
+      <Link to="/sessions" className="self-start mb-2 inline-flex items-center gap-1 text-sm text-zinc-500 hover:underline"><ArrowLeft className="size-4" /> Sessiyalar</Link>
       <PageHeader
         title={`Sessiya S${s.id}`}
-        description={`${fmtDate(s.started_at)}${s.ended_at ? ` — ${fmtDate(s.ended_at)} (${fmtDuration(s.duration_s)})` : ' — hozir xonada'}`}
+        description={`${fmtDate(s.started_at)}${s.ended_at ? ` — ${fmtDate(s.ended_at)} (${fmtDuration(s.duration_s)})` : ' — davom etmoqda'}`}
       />
       {s.ambiguous && <Alert>Noaniq sessiya: kimligi yoki boshqa sessiya bilan bog'lanishi ishonchli emas. Nomzodlar vaqt chizig'ida.</Alert>}
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid flex-1 gap-4 lg:grid-cols-3">
         <Card className="p-5 lg:col-span-2">
           <h2 className="mb-3 font-semibold">Vaqt chizig'i</h2>
           <ol className="relative space-y-3 border-l border-zinc-200 pl-4 text-sm dark:border-zinc-800">

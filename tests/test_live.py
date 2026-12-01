@@ -76,3 +76,13 @@ def test_publish_only_when_watched_and_api(client: Client):
         "role",
         "till",
     }
+
+
+def test_idle_stream_pings(monkeypatch):
+    """Kadr kelmasa ham oqim yozib turadi, aks holda uzilgan ulanish thread'ni band qiladi."""
+    from app.web.routes import live
+
+    monkeypatch.setattr(live, "IDLE_PING_S", 0.05)
+    gen = live._frames("cam-without-frames")
+    assert next(gen) == b"\r\n"
+    gen.close()

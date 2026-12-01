@@ -5,12 +5,14 @@ import { Plus } from 'lucide-react'
 import { api, roleLabel, type Role, type User } from '@/api/client'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
+import { useIsAdmin } from '@/hooks/auth'
 
 export default function Users() {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const role = params.get('role') ?? ''
   const [creating, setCreating] = useState(false)
+  const isAdmin = useIsAdmin()
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('/api/users') })
 
   function setFilter(key: string, value: string) {
@@ -31,7 +33,7 @@ export default function Users() {
       <PageHeader
         title="Foydalanuvchilar"
         description="Panelga kiruvchi profillar va ularning rollari"
-        actions={
+        actions={isAdmin &&
           <Button onClick={() => setCreating(true)}>
             <Plus className="size-4" /> Yangi
           </Button>
@@ -45,7 +47,7 @@ export default function Users() {
           <option value="kuzatuvchi">Kuzatuvchi</option>
         </Select>
       </div>
-      <Card className="overflow-x-auto">
+      <Card className="flex flex-1 flex-col overflow-x-auto">
         {users.isPending ? (
           <Loading />
         ) : users.isError ? (

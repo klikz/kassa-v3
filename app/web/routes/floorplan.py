@@ -34,6 +34,9 @@ class FloorplanOut(BaseModel):
 class FloorplanIn(BaseModel):
     data: FloorplanData
     comment: str = Field(default="", max_length=500)
+    # tahrir qaysi versiyadan boshlangan: faol versiya boshqa bo'lsa saqlanmaydi (eski oynadan
+    # saqlash yangi kalibrovkani ustidan yozib yubormasin). None - tekshirilmaydi (eski mijozlar)
+    base_version: int | None = None
 
 
 def active_floorplan(db: Session) -> Floorplan | None:
@@ -69,6 +72,12 @@ def save_floorplan(body: FloorplanIn, p: AdminUser, db: Db) -> FloorplanOut:
     """Yangi versiya. Eski hodisalar eski versiyaga bog'liq qoladi; kalibrovkalar ko'chiriladi
     (pol koordinatalari metrda, stol surilishi ularni buzmaydi)."""
     prev = active_floorplan(db)
+    if body.base_version is not None and body.base_version != (prev.version if prev else 0):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Chizma boshqa joyda o'zgargan (hozir {prev.version if prev else 0}-versiya, "
+            f"tahrir {body.base_version}-versiyadan). Sahifani yangilab qayta kiriting.",
+        )
     version = (db.scalar(select(func.max(Floorplan.version))) or 0) + 1
     if prev:
         prev.is_active = False

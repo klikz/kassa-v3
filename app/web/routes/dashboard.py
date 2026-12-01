@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from app.storage.models import AuditLog, Camera, Event, EventReview, EventType, PersonSession
-from app.web.deps import AdminUser, CurrentUser, Db
+from app.web.deps import CurrentUser, Db
 from app.web.security import get_redis
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
@@ -112,7 +112,7 @@ class AuditPage(BaseModel):
 
 @router.get("/audit", response_model=AuditPage)
 def list_audit(
-    _: AdminUser,
+    _: CurrentUser,
     db: Db,
     username: str = "",
     action: str = "",

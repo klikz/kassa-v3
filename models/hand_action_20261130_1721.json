@@ -1,0 +1,93 @@
+{
+  "task": "hand_action",
+  "file": "hand_action_20261130_1721.onnx",
+  "metrics": {
+    "macro_f1": 0.4478,
+    "accuracy": 0.5185,
+    "val_macro_f1": 0.6066
+  },
+  "created": "2026-11-30T17:21:53.610068",
+  "test_split": "test",
+  "report": {
+    "per_class": {
+      "pul_berish": {
+        "precision": 0.8043,
+        "recall": 0.5606,
+        "f1": 0.6607,
+        "support": 66
+      },
+      "qol_berish": {
+        "precision": 0.3913,
+        "recall": 0.5294,
+        "f1": 0.45,
+        "support": 17
+      },
+      "boshqa_buyum": {
+        "precision": 0.1364,
+        "recall": 0.2,
+        "f1": 0.1622,
+        "support": 15
+      },
+      "hodisa_emas": {
+        "precision": 0.4118,
+        "recall": 0.7,
+        "f1": 0.5185,
+        "support": 10
+      }
+    },
+    "macro_f1": 0.4478,
+    "accuracy": 0.5185,
+    "confusion": [
+      [
+        37,
+        9,
+        15,
+        5
+      ],
+      [
+        3,
+        9,
+        2,
+        3
+      ],
+      [
+        5,
+        5,
+        3,
+        2
+      ],
+      [
+        1,
+        0,
+        2,
+        7
+      ]
+    ],
+    "classes": [
+      "pul_berish",
+      "qol_berish",
+      "boshqa_buyum",
+      "hodisa_emas"
+    ]
+  },
+  "samples": {
+    "train": {
+      "pul_berish": 186,
+      "qol_berish": 72,
+      "boshqa_buyum": 61,
+      "hodisa_emas": 159
+    },
+    "val": {
+      "pul_berish": 32,
+      "qol_berish": 12,
+      "boshqa_buyum": 8,
+      "hodisa_emas": 14
+    },
+    "test": {
+      "pul_berish": 66,
+      "qol_berish": 17,
+      "boshqa_buyum": 15,
+      "hodisa_emas": 10
+    }
+  }
+}

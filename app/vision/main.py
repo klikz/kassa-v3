@@ -33,6 +33,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from app.capture.source import Frame, SourceConfig, SourceKind, VideoSource
+from app.logic import identity
 from app.vision.models import Detector, PoseModel
 from app.vision.tracker import ByteTracker, Track
 
@@ -86,6 +87,8 @@ def track_payload(t: Track, kps: np.ndarray | None) -> dict[str, Any]:
         d["person"] = person
     if app := t.data.get("app"):
         d["app"] = app
+    if t.data.get("waiting"):
+        d["waiting"] = True
     if fl := t.data.get("floor"):
         d["floor"] = fl
     if ses := t.data.get("session"):
@@ -171,7 +174,13 @@ class Pipeline:
         health: Any | None = None,  # HealthStage
         afterhours: Any | None = None,  # AfterHoursStage
         desk: Any | None = None,  # DeskStage
+        waiting: Any | None = None,  # WaitingStage
+        staff: Any | None = None,  # StaffStage
+        ignore: Any | None = None,  # IgnoreZones (e'tiborsiz joylar)
     ) -> None:
+        self.ignore = ignore
+        self.staff = staff
+        self.waiting = waiting
         self.desk = desk
         self.afterhours = afterhours
         self.live = live
@@ -185,6 +194,8 @@ class Pipeline:
         self.workers = workers
         self.redis = redis
         self.store = store
+        self.track_log = None  # (fn(rec), oraliq s): treklar ismi va joyi (o'lchov uchun)
+        self.track_log_ts: dict[str, float] = {}
         self.timing = {
             "det": 0.0,
             "pose": 0.0,
@@ -213,6 +224,10 @@ class Pipeline:
         """GPU bosqichi 1: odam detektori (bitta paketda barcha kameralar)."""
         t0 = time.perf_counter()
         dets = self.detector([f.image for _, f in batch])
+        if self.ignore is not None:  # e'tiborsiz joylardagi odamlar (ekran, aks) - hech qayerga
+            self.ignore.reload(time.monotonic())
+            dets = [self.ignore.filter(w.camera_id, d, f.image.shape)
+                    for (w, f), d in zip(batch, dets, strict=True)]  # fmt: skip
         self.timing["det"] += time.perf_counter() - t0
         return dets
 
@@ -241,6 +256,10 @@ class Pipeline:
         results = []
         for (w, f), d, k in zip(batch, dets, kps, strict=True):
             tracks = w.tracker.update(d, f.ts)
+            if self.waiting is not None:
+                self.waiting.process(w.camera_id, f.image, tracks, k, f.ts)
+                for t in w.tracker.ended:
+                    self.waiting.forget(w.camera_id, t.id)
             if self.faces is not None:
                 tf = time.perf_counter()
                 self.faces.process(w.camera_id, f.image, tracks, k, f.ts)
@@ -267,12 +286,26 @@ class Pipeline:
             for w, *_ in results:
                 for t in w.tracker.ended:
                     self.floor.forget(w.camera_id, t.id)
-            if self.sessions is not None:
-                self.sessions.process(
-                    [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
-                    max(f.ts for _, f in batch),
-                )
             self.timing["floor"] += time.perf_counter() - tfl
+        if self.staff is not None:  # xodimni tanasi bo'yicha ushlab turish (sessiyalardan oldin)
+            self.staff.process(
+                [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
+            for w, f, *_ in results:
+                for t in w.tracker.ended:
+                    self.staff.forget(w.camera_id, t, f.ts)
+        if self.sessions is not None:
+            tfl = time.perf_counter()
+            self.sessions.process(
+                [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
+                max(f.ts for _, f in batch),
+            )
+            self.timing["floor"] += time.perf_counter() - tfl
+        for *_, tracks in results:  # kiyim va sessiya belgilaridan keyin yakuniy tekshiruv
+            identity.resolve(tracks)
+        if self.track_log is not None:
+            self._log_tracks(results)
         for w, f, _d, k, tracks in results:
             w.stats.tick(now)
             w.stats.lag_ms = (now - f.ts) * 1000
@@ -439,6 +472,23 @@ class Pipeline:
                     self.store.ended(w, t)
             self.store.flush(force=True)
 
+    def _log_tracks(self, results) -> None:
+        fn, every = self.track_log
+        for w, f, _d, _k, tracks in results:
+            if f.ts - self.track_log_ts.get(w.camera_id, -1e9) < every:
+                continue
+            self.track_log_ts[w.camera_id] = f.ts
+            for t in tracks:
+                if t.det_index < 0:
+                    continue
+                p = t.data.get("person") or {}
+                fl = t.data.get("floor") or {}
+                fn({"ts": round(f.ts, 2), "cam": w.camera_id, "id": t.id,
+                    "pid": p.get("person_id"), "method": p.get("method"),
+                    "gid": fl.get("gid"), "x": fl.get("x"), "y": fl.get("y"),
+                    "side": (fl.get("desk") or {}).get("side"),
+                    "face_q": t.data.get("face_q")})  # fmt: skip
+
     def report(self) -> dict[str, Any]:
         c = max(self.timing["cycles"], 1)
         return {
@@ -450,7 +500,9 @@ class Pipeline:
             "after_hours": self.afterhours.stats if self.afterhours is not None else None,
             "desk_ms": round(self.timing["desk"] / c * 1000, 1),
             "desk": self.desk.stats if self.desk is not None else None,
+            "ignored_boxes": self.ignore.dropped if self.ignore is not None else None,
             "appearance": self.appearance.stats if self.appearance is not None else None,
+            "staff": self.staff.stats if self.staff is not None else None,
             "det_ms": round(self.timing["det"] / c * 1000, 1),
             "pose_ms": round(self.timing["pose"] / c * 1000, 1),
             "cameras": {
@@ -513,6 +565,10 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-reid", action="store_true", help="kiyim bosqichisiz")
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
+    ap.add_argument("--events-out", help="stol hodisalarini JSONL faylga yozish (replay_check)")
+    ap.add_argument(
+        "--tracks-out", help="treklar ismi va chizmadagi joyini JSONL ga (har kamera, 1 s da bir)"
+    )
     ap.add_argument(
         "--serial",
         action="store_true",
@@ -538,9 +594,17 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
 
     if args.files:
         sources = []
+        widths: dict[str, int] = {}
+        if not args.no_db:  # jonli ishdagi kabi kameraga xos tahlil eni
+            from app.storage.db import SessionLocal as _WS
+            from app.storage.settings import get_setting as _gset
+
+            with contextlib.suppress(Exception), _WS() as db:
+                widths = _gset(db, VISION_KEY, VisionSettings).widths
         for item in args.files:
             cam_id, path = item.split("=", 1)
-            cfg = SourceConfig(kind=SourceKind.file, uri=path, width=args.width, name=cam_id)
+            cfg = SourceConfig(kind=SourceKind.file, uri=path, name=cam_id,
+                               width=widths.get(cam_id, args.width))  # fmt: skip
             sources.append((cam_id, cfg))
     else:
         sources = _db_sources(args.width)
@@ -559,7 +623,8 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     detector = YoloxDetector(registry.active_file("detector", reg), use_trt=not args.no_trt)
     pose = None if args.no_pose else RTMPose(registry.active_file("pose", reg),
                                              use_trt=not args.no_trt)  # fmt: skip
-    workers = [CameraWorker(cid, VideoSource(cfg).start()) for cid, cfg in sources]
+    # manbalar modellar yuklangandan keyin ishga tushadi: fayl boshidagi kadrlar yo'qolmasin
+    workers = [CameraWorker(cid, VideoSource(cfg)) for cid, cfg in sources]
     if not args.no_db:
         from app.logic.camsync import SETTINGS_KEY as SYNC_KEY
         from app.logic.camsync import SyncSettings
@@ -578,10 +643,15 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     if not args.no_face:
         from app.storage.db import SessionLocal
         from app.vision.face import FaceEngine
+        from app.vision.face2 import MODEL_FILE, AuraFace
         from app.vision.facestage import FaceStage
 
         engine = FaceEngine(registry.active_file("face_detector", reg),
                             registry.active_file("face_recognizer", reg))  # fmt: skip
+        if MODEL_FILE.is_file():
+            engine.second = AuraFace()
+        else:
+            logger.warning("{} yo'q: yuz faqat SFace bilan taniladi", MODEL_FILE.name)
         faces = FaceStage(engine, None if args.no_db else SessionLocal, redis)
     appearance = None
     if not args.no_reid:
@@ -613,22 +683,37 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
 
         floor = FloorStage(SessionLocal, redis, appearance)
         sessions = SessionStage(floor, SessionLocal, appearance)
+    staff = None
+    if appearance is not None:
+        from app.vision.staffstage import StaffStage
+
+        staff = StaffStage(appearance, floor, redis, None if args.no_db else SessionLocal)
+    from app.logic.ignorezones import IgnoreZones
     from app.vision.afterhours import AfterHoursStage
     from app.vision.deskstage import DeskStage
     from app.vision.handaction import load_verifier
     from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
+    from app.vision.waitingstage import WaitingStage
     from app.web.security import get_redis_bytes
 
+    ignore = IgnoreZones(None if args.no_db else SessionLocal)
     health = HealthStage(
-        [w.camera_id for w in workers], None if args.no_db else SessionLocal, redis
+        [w.camera_id for w in workers], None if args.no_db else SessionLocal, redis, ignore=ignore
     )
+    activator = None if sessions is None else sessions.activate
+    after = AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions,
+                            activator=activator)  # fmt: skip
     pipe = Pipeline(
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
-        LivePublisher(get_redis_bytes()), health,
-        AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions),
+        LivePublisher(get_redis_bytes()), health, after,
         None if args.no_db or args.no_pose else DeskStage(SessionLocal, models=model_versions,
-                                                          verifier=load_verifier(reg)),
+                                                          verifier=load_verifier(reg),
+                                                          activator=activator,
+                                                          after_hours=lambda: not after.work),
+        waiting=None if args.no_db else WaitingStage(SessionLocal),
+        staff=staff,
+        ignore=ignore,
     )  # fmt: skip
 
     stop = threading.Event()
@@ -636,8 +721,23 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     # birinchi kadrlarni kutish
     for w in workers:
+        w.source.start()
+    for w in workers:
         w.source.wait(timeout=20)
     logger.info("vision ishga tushdi: {}", ", ".join(w.camera_id for w in workers))
+    out_fh = None
+    if args.events_out and pipe.desk is not None:
+        out_fh = open(args.events_out, "w")  # noqa: SIM115 - jarayon oxirigacha ochiq
+
+        def _write_event(rec: dict) -> None:
+            out_fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+            out_fh.flush()
+
+        pipe.desk.report = _write_event
+    tracks_fh = None
+    if args.tracks_out:
+        tracks_fh = open(args.tracks_out, "w")  # noqa: SIM115 - jarayon oxirigacha ochiq
+        pipe.track_log = (lambda rec: tracks_fh.write(json.dumps(rec) + "\n"), 1.0)
     try:
         pipe.run(stop, args.duration, pipelined=not args.serial)
         if args.report:
@@ -645,6 +745,18 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     finally:
         for w in workers:
             w.source.stop()
+        if tracks_fh is not None:
+            tracks_fh.close()
+        if out_fh is not None:
+            if pipe.desk is not None:
+                pipe.desk._flush(time.time() + 60, force=True)  # kutilayotgan hodisalar
+            if pipe.desk is not None and pipe.desk.background:
+                # fon oqimidagi 2-bosqich navbati tugashini kutish
+                deadline = time.time() + 15
+                while not pipe.desk.jobs.empty() and time.time() < deadline:
+                    time.sleep(0.2)
+                time.sleep(0.5)
+            out_fh.close()
 
 
 if __name__ == "__main__":

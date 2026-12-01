@@ -9,7 +9,7 @@ import { Alert, Badge, Button, Card, Empty, ErrorState, Loading, PageHeader } fr
 interface Sample {
   id: number; kind: string; at: string; camera_id: string | null; event_id: number | null
   suggestion: string | null; suggestion_source: string | null; suggestion_score: number | null
-  label: string | null; labeled_at: string | null; labeled_by: string | null; split: string
+  label: string | null; labeled_at: string | null; labeled_by: string | null; split: string; source: string | null
 }
 interface Stats {
   classes: { id: string; name: string; count: number; target: number }[]
@@ -61,13 +61,14 @@ function SampleView({ s, onPick, busy, disabled }: { s: Sample; onPick: (l: stri
     <Card className="p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-zinc-500">#{s.id} · {fmtDate(s.at)} · {s.camera_id ?? '—'}</span>
+        {s.source && <Badge>manba: {s.source}</Badge>}
         {s.event_id && <Link className="text-sky-600 hover:underline" to={`/events/${s.event_id}`}>hodisa #{s.event_id}</Link>}
         {s.suggestion && (
           <Badge tone="blue">Taklif ({s.suggestion_source === 'ssenariy' ? 'ssenariy' : 'model'}): {NAME[s.suggestion] ?? s.suggestion}{s.suggestion_score != null ? ` ${(s.suggestion_score * 100).toFixed(0)}%` : ''}</Badge>
         )}
         {s.label && <Badge tone="green">Belgi: {NAME[s.label] ?? s.label}</Badge>}
       </div>
-      <img src={`/api/labeling/samples/${s.id}/image`} alt="namuna" className="mx-auto max-h-[65vh] rounded border border-zinc-200 dark:border-zinc-800" />
+      <img src={`/api/labeling/samples/${s.id}/image`} alt="namuna" className="mx-auto h-[calc(100svh-24rem)] min-h-96 w-full rounded object-contain border border-zinc-200 dark:border-zinc-800" />
       <p className="my-3 text-xs text-zinc-500">Sariq kontur ichiga qarang: <span className="text-sky-600">ko'k</span> - kassir qo'li, <span className="text-orange-500">to'q sariq</span> - mijoz qo'li. Pastda oldingi va keyingi kadrlar.</p>
       <LabelButtons current={s.label} onPick={onPick} busy={busy} disabled={disabled} />
     </Card>

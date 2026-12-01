@@ -24,7 +24,7 @@ from app.capture.source import SourceKind, redact_url
 from app.config import get_settings
 from app.storage.audit import audit
 from app.storage.models import Camera, CameraRole, Zone, ZoneKind
-from app.web.deps import AdminUser, Db
+from app.web.deps import AdminUser, CurrentUser, Db
 from app.web.security import PREFIX, get_redis
 
 router = APIRouter(prefix="/api/cameras", tags=["cameras"])
@@ -37,6 +37,7 @@ ZONE_PURPOSES = (
     "cashier_side",  # kassir tomoni
     "customer_side",  # mijoz tomoni
     "cashier_seat",  # kassir joyi
+    "waiting",  # kutish joyi: odam tanilishi mumkin, sessiya va stol hodisalari yo'q
     "ignore",  # tahlil qilinmaydigan joy (televizor, oyna aksi)
     "custom",
 )
@@ -122,13 +123,13 @@ def _get(db: Session, camera_id: str) -> Camera:
 
 
 @router.get("", response_model=list[CameraOut])
-def list_cameras(_: AdminUser, db: Db) -> list[CameraOut]:
+def list_cameras(_: CurrentUser, db: Db) -> list[CameraOut]:
     cams = db.scalars(select(Camera).order_by(Camera.till.nulls_first(), Camera.id))
     return [_out(c) for c in cams]
 
 
 @router.get("/{camera_id}", response_model=CameraOut)
-def get_camera(camera_id: str, _: AdminUser, db: Db) -> CameraOut:
+def get_camera(camera_id: str, _: CurrentUser, db: Db) -> CameraOut:
     return _out(_get(db, camera_id))
 
 
@@ -168,7 +169,7 @@ def delete_camera(camera_id: str, p: AdminUser, db: Db) -> None:
 @router.get("/{camera_id}/snapshot", response_class=FileResponse)
 def snapshot(
     camera_id: str,
-    _: AdminUser,
+    _: CurrentUser,
     db: Db,
     refresh: Annotated[bool, Query()] = False,
 ) -> FileResponse:
@@ -237,7 +238,7 @@ class ZoneOut(BaseModel):
 
 
 @router.get("/{camera_id}/zones", response_model=list[ZoneOut])
-def list_zones(camera_id: str, _: AdminUser, db: Db) -> list[Zone]:
+def list_zones(camera_id: str, _: CurrentUser, db: Db) -> list[Zone]:
     _get(db, camera_id)
     return list(db.scalars(select(Zone).where(Zone.camera_id == camera_id).order_by(Zone.id)))
 

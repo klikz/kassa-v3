@@ -1,7 +1,7 @@
-import { lazy, Suspense, type ReactNode } from 'react'
+import { lazy, Suspense } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
-import { ApiError, type Role } from '@/api/client'
+import { ApiError } from '@/api/client'
 import Layout from '@/components/Layout'
 import { ErrorState, Loading } from '@/components/ui'
 import { useMe } from '@/hooks/auth'
@@ -48,14 +48,6 @@ function RequireAuth() {
   return <Outlet />
 }
 
-function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
-  const { data } = useMe()
-  if (data?.role !== role) return <ErrorState error={new Error("Bu sahifa faqat admin uchun")} />
-  return <>{children}</>
-}
-
-const admin = (el: ReactNode) => <RequireRole role="admin">{el}</RequireRole>
-
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -77,15 +69,15 @@ export default function App() {
               <Route path="staff/:id" element={<Suspense fallback={<Loading />}><StaffDetail /></Suspense>} />
               <Route path="floorplan" element={<Suspense fallback={<Loading />}><Floorplan /></Suspense>} />
               <Route path="accuracy" element={<Suspense fallback={<Loading />}><Accuracy /></Suspense>} />
-              <Route path="cameras" element={admin(<Cameras />)} />
-              <Route path="cameras/:id/zones" element={admin(<Suspense fallback={<Loading />}><Zones /></Suspense>)} />
-              <Route path="schedule" element={admin(<Schedule />)} />
-              <Route path="settings" element={admin(<Settings />)} />
-              <Route path="users" element={admin(<Users />)} />
-              <Route path="users/:id" element={admin(<UserDetail />)} />
-              <Route path="staged" element={admin(<Suspense fallback={<Loading />}><Staged /></Suspense>)} />
-              <Route path="labeling" element={admin(<Suspense fallback={<Loading />}><Labeling /></Suspense>)} />
-              <Route path="audit" element={admin(<Suspense fallback={<Loading />}><Audit /></Suspense>)} />
+              <Route path="cameras" element={<Cameras />} />
+              <Route path="cameras/:id/zones" element={<Suspense fallback={<Loading />}><Zones /></Suspense>} />
+              <Route path="schedule" element={<Schedule />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="users" element={<Users />} />
+              <Route path="users/:id" element={<UserDetail />} />
+              <Route path="staged" element={<Suspense fallback={<Loading />}><Staged /></Suspense>} />
+              <Route path="labeling" element={<Suspense fallback={<Loading />}><Labeling /></Suspense>} />
+              <Route path="audit" element={<Suspense fallback={<Loading />}><Audit /></Suspense>} />
               <Route path="profile" element={<Profile />} />
               <Route path="*" element={<NotFound />} />
             </Route>

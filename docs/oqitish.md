@@ -32,6 +32,18 @@ Sinflar: `pul_berish`, `qol_berish`, `boshqa_buyum`, `hodisa_emas` ("Yaroqsiz" o
 kirmaydi). Faollashtirilgach 2-bosqich qo'l kontaktini `money_transfer` / `handshake` /
 `item_transfer` ga o'zgartiradi yoki "hodisa emas" deb rad etadi.
 
+### 1a. Qo'l harakatidan hukm (rasm modelisiz)
+2-bosqich har qo'l kontaktida bilaklar harakati belgilarini saqlaydi (`stage2_result.motion`:
+eng kichik masofa, ushlab turish, tegish, silkitish, o'ng qo'l–o'ng qo'l; `app/logic/handmotion.py`).
+Belgilangan ("pul berish" / "qo'l berish") hodisalar va cv_grok yozuvlaridan logistik regressiya:
+```bash
+uv run python -m tools.train_hand_motion --cvgrok /home/ai/Desktop/cv_grok          # hisobot
+uv run python -m tools.train_hand_motion --cvgrok /home/ai/Desktop/cv_grok --save   # yoqish
+```
+Saqlansa va rasm modeli turini aniqlamasa: p(pul) ≥ 0.8 -> `money_transfer`, ≤ 0.2 -> `handshake`,
+oralig'i noaniq. 2026-11-30 holati: 89 namuna (cv_grok), kesishgan tekshiruv aniqligi 70%
+(hammasini "pul" deyish 75%) - saqlanmagan, o'z belgilarimiz yig'ilishi kerak.
+
 ## 2. Pul va buyum detektori (T5.2)
 1. Stol kesimlari: `uv run python -m tools.build_datasets money-frames --per-clip 6`
    -> `data/labeling/money/` (rasmlar, `tasks.json`, `labeling_config.xml`).

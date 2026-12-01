@@ -29,8 +29,10 @@ class HealthStage:
         session_factory: Callable[[], Any] | None = None,
         redis: Any | None = None,
         cfg: HealthSettings | None = None,
+        ignore: Any | None = None,  # IgnoreZones: e'tiborsiz joylar tekshirilmaydi
     ) -> None:
         cfg = cfg or HealthSettings()
+        self.ignore = ignore
         self.cams = {c: CameraHealth(c, cfg) for c in camera_ids}
         self.Session = session_factory
         self.redis = redis
@@ -75,6 +77,8 @@ class HealthStage:
         self.changes = []
         for cam, h in self.cams.items():
             frame = self.pending.pop(cam, None)
+            if self.ignore is not None:
+                h.set_ignore(self.ignore.get(cam))
             for ch in h.tick(
                 now, connected.get(cam, False), frame, now if frame is not None else None
             ):

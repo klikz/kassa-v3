@@ -124,8 +124,8 @@ def test_desk_stage_money_transfer(client, tmp_path):
             db.add(Zone(camera_id="cam-k1-cashier", name=z["purpose"], purpose=z["purpose"],
                         kind="line" if z["purpose"] == "desk_divider" else "polygon",
                         points=z["points"], auto=True))  # fmt: skip
-        put_setting(db, SETTINGS_KEY, TelegramSettings(enabled=True, silent_mode=False,
-                                                       bot_token="x"))  # fmt: skip
+        tg = TelegramSettings(enabled=True, silent_mode=False, session_feed=False, bot_token="x")
+        put_setting(db, SETTINGS_KEY, tg)
         db.add(TelegramChat(chat_id=-5, title="Nazorat", kind="group", member_status="member",
                             status=TelegramChatStatus.approved,
                             event_types=["money_transfer"]))  # fmt: skip
@@ -153,7 +153,7 @@ def test_desk_stage_money_transfer(client, tmp_path):
                             person(2, "customer", (0.51, 0.51))])  # fmt: skip
         st.process([("cam-k1-cashier", frame, tr, k)], t)
         t += 0.05
-    for _ in range(30):
+    for _ in range(60):
         st.process([("cam-k1-cashier", frame, [], None)], t)
         t += 0.05
     with SessionLocal() as db:
