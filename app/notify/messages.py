@@ -51,6 +51,9 @@ def escape(text: str) -> str:
     return _escape(text, quote=False)
 
 
+# stoldan olish/qo'yish sarlavhasidagi kim: qo'ygan (`from_role`) yoki olgan (`to_role`)
+ACTOR = {"desk_put": "from_role", "desk_take": "to_role"}
+ACTOR_NAME = {"cashier": "Kassir", "customer": "Mijoz", "staff": "Xodim", "other": "Kassir emas"}
 ROLE_UZ = {"cashier": "kassir", "customer": "mijoz", "staff": "xodim",
            "other": "kassir emas", None: "noma'lum"}  # fmt: skip
 
@@ -99,6 +102,9 @@ def event_text(
 ) -> str:
     t = e.type.value
     icon, title = TITLES.get(t, ("ℹ️", t))
+    data0: dict[str, Any] = e.data or {}
+    if t in ACTOR and (who := ACTOR_NAME.get(data0.get(ACTOR[t]))):
+        title = f"{who} {title.split(' ', 1)[1]}"  # kim qo'ygani/olgani (doim mijoz emas)
     if recovered:
         icon, title = "✅", RECOVERED.get(t, "Tiklandi")
     data: dict[str, Any] = e.data or {}

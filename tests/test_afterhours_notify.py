@@ -113,3 +113,12 @@ def test_after_hours_stage_records_and_alerts(client):
     for i in range(80):
         st2.process([("cam-general", frame, [_track(9)])], 2000 + i * 0.1)
     assert st2.stats == {"recorded": 0, "alerts": 0}
+
+
+def test_desk_title_names_who_put_or_took():
+    put = Event(id=3, type=EventType.desk_put, at=AT, till=1, data={"from_role": "cashier"})
+    assert event_text(put).startswith("📥 <b>Kassir stolga narsa qo'ydi</b>")
+    take = Event(id=4, type=EventType.desk_take, at=AT, till=1, data={"to_role": "customer"})
+    assert event_text(take).startswith("⚠️ <b>Mijoz stoldan narsa oldi</b>")
+    old = Event(id=5, type=EventType.desk_take, at=AT, till=1, data={})  # eski yozuv
+    assert event_text(old).startswith("⚠️ <b>Mijoz stoldan narsa oldi</b>")

@@ -243,6 +243,11 @@ def test_off_hours_staff_event_is_sent_alone(setup):
         e = db.query(Event).one()
         assert e.type.value == "desk_put" and e.data["after_hours"] and e.person_id == 7
         assert db.query(TelegramMessage).count() == 1
+        # qo'ygan kassirning o'zi: xabarda "Mijoz" emas (dvigatel uni mijoz deb ko'rardi)
+        assert e.data["from_role"] == "cashier"
+        assert [p["role"] for p in e.data["persons"]] == ["cashier"]
+        text = db.query(TelegramMessage).one().text
+        assert text.startswith("📥 <b>Kassir stolga narsa qo'ydi</b>") and "mijoz" not in text
 
 
 def test_stranger_in_the_seat_is_told_at_once(setup):

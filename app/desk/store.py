@@ -150,20 +150,26 @@ def _session(db: Session, s: DeskSession, person, cashier, entered, left) -> Per
 def _event(m: Moment, kind: str, conf: float, s: DeskSession, cams, row, person,
            cashier) -> Event:  # fmt: skip
     cameras = [cams[v] for v in m.views if v in cams]
+    from_role, to_role, me = m.from_role, m.to_role, "customer"
+    if row is None and person is not None and person.role is not PersonRole.guest:
+        # xodimning o'z harakati (ishdan tashqari, sessiyasiz): dvigatel uni "mijoz" deb ko'radi
+        me = "cashier" if person.role is PersonRole.cashier else "staff"
+        from_role, to_role = (me if r == "customer" else r for r in (from_role, to_role))
     persons: list[dict[str, Any]] = [
         {
-            "role": "customer",
+            "role": me,
             "person_id": person.id if person else None,
             "session_id": row.id if row is not None else None,
         }
     ]
-    if m.from_role == "cashier" or m.to_role == "cashier":
+    # xodimning o'z harakatida boshqa ishtirokchi yo'q
+    if me == "customer" and "cashier" in (m.from_role, m.to_role):
         persons.append({"role": "cashier", "person_id": cashier.id if cashier else None})
-    elif m.from_role in ("other", "staff"):
+    elif me == "customer" and m.from_role in ("other", "staff"):
         persons.append({"role": m.from_role, "person_id": m.giver_pid})
     data: dict[str, Any] = {
         "desk": True, "persons": persons, "cameras": cameras, "ambiguous": m.ambiguous,
-        "from_role": m.from_role, "to_role": m.to_role, "views": m.views, "shown": m.shown,
+        "from_role": from_role, "to_role": to_role, "views": m.views, "shown": m.shown,
         "tracks": _tracks(m), "features": {k: v for k, v in m.features.items() if k != "judge"},
     }  # fmt: skip
     if m.features.get("judge"):
