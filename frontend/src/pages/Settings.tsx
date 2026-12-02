@@ -66,6 +66,7 @@ export default function Settings() {
         )}
         <FaceCard />
         <AppearanceCard />
+        <DeskCard />
         <SessionsCard />
         <VisionCard />
         <RetentionCard />
@@ -324,6 +325,31 @@ function VisionCard() {
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
       <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!w}><Save className="size-4" /> Saqlash</Button>
     </Card>
+  )
+}
+
+interface DeskSettings {
+  customer_min_s: number; leave_s: number; return_s: number; min_session_s: number; customer_near_m: number
+  contact_ratio: number; meet_min_s: number; meet_gap_s: number; cross_min_s: number; stranger_s: number; log_keep_days: number
+}
+
+const DESK_FIELDS: Field<DeskSettings>[] = [
+  ['customer_min_s', 'Mijoz shuncha tursa sessiya ochiladi (s)', '', 0.5],
+  ['leave_s', "Shuncha ko'rinmasa yopiladi (s)", '', 1],
+  ['return_s', 'Shu ichida qaytsa davom etadi (s)', '', 5],
+  ['customer_near_m', 'Stol chetidan shuncha yaqin: mijoz (m)', '', 0.1],
+  ['contact_ratio', "Qo'llar yaqinligi (yelka eniga nisbatan)", '', 0.01],
+  ['meet_min_s', 'Uchrashuv kamida (s)', '', 0.05],
+  ['meet_gap_s', 'Uchrashuvdagi uzilish (s)', '', 0.05],
+  ['cross_min_s', "Kassir tomonida qo'l kamida (s)", '', 0.1],
+  ['stranger_s', 'Begona odam kassir joyida (s)', '', 1],
+  ['log_keep_days', 'Perception log saqlanadi (kun)', '', 1],
+]
+
+function DeskCard() {
+  return (
+    <ThresholdCard<DeskSettings> title="Kassa dvigateli" path="desk" fields={DESK_FIELDS}
+      note="Sessiya va hodisalar shu chegaralar bilan topiladi. O'zgarish kassada ochiq sessiya bo'lmaganda kuchga kiradi. Telegram xabari mijoz ketgach qaytish kutilgan vaqtdan keyin boradi." />
   )
 }
 

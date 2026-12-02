@@ -14,11 +14,11 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from app.config import get_settings
 
-SESSION_COOKIE = "kassa_session"
-CSRF_COOKIE = "kassa_csrf"
+SESSION_COOKIE = "kassa3_session"
+CSRF_COOKIE = "kassa3_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 
-PREFIX = "kassa:"
+PREFIX = "kassa3:"
 MAX_FAILS = 5  # shuncha noto'g'ri urinishdan keyin bloklanadi
 FAIL_WINDOW_S = 15 * 60
 

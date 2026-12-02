@@ -4,9 +4,11 @@ pol xaritasida umumiy trek -> sessiyalar.
 Har siklda barcha kameralarning eng yangi kadrlari olinadi (tahlil sekinlashsa eski kadrlar
 to'planmaydi, tashlab ketilgani hisoblanadi), poza barcha kameralarning odamlari uchun bitta
 paketda. Natijalar:
-- Redis `kassa:vision:<kamera>` (oxirgi holat, 5 s) va `kassa:vision` kanali (jonli sahifa);
-- Redis `kassa:vision_status:<kamera>`: kadr tezligi, kechikish, tashlangan kadrlar;
-- PostgreSQL `tracks`: trek boshlanishi va tugashi (qisqa xulosa bilan).
+- Redis `kassa3:vision:<kamera>` (oxirgi holat, 5 s) va `kassa3:vision` kanali (jonli sahifa);
+- Redis `kassa3:vision_status:<kamera>`: kadr tezligi, kechikish, tashlangan kadrlar;
+- PostgreSQL `tracks`: faqat sessiyasi bor treklar (hodisasiz tashrifdan hech narsa qolmaydi);
+- perception log (`app/vision/plogstage.py`): kassa sessiyasi va hodisalarini `desk` jarayoni
+  (`app/desk`) shulardan topadi.
 
 Ishga tushirish:
     uv run python -m app.vision.main                       # bazadagi yoqilgan kameralar
@@ -26,6 +28,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -37,7 +40,7 @@ from app.logic import identity
 from app.vision.models import Detector, PoseModel
 from app.vision.tracker import ByteTracker, Track
 
-PREFIX = "kassa:"
+PREFIX = "kassa3:"
 CHANNEL = PREFIX + "vision"
 STATUS_TTL = 10
 
@@ -72,7 +75,6 @@ class CameraWorker:
     tracker: ByteTracker = field(default_factory=ByteTracker)
     last_index: int = -1
     stats: CameraStats = field(default_factory=CameraStats)
-    db_ids: dict[int, int] = field(default_factory=dict)  # trek raqami -> tracks.id
     delay_s: float = 0.0  # kamera kechikishi (T3.4): kadr vaqtidan ayiriladi
 
 
@@ -105,12 +107,8 @@ class TrackStore:
         from app.storage.db import SessionLocal
 
         self.Session = SessionLocal
-        self.pending_start: list[tuple[CameraWorker, Track]] = []
         self.pending_end: list[tuple[CameraWorker, Track]] = []
         self.last_flush = 0.0
-
-    def started(self, w: CameraWorker, t: Track) -> None:
-        self.pending_start.append((w, t))
 
     def ended(self, w: CameraWorker, t: Track) -> None:
         self.pending_end.append((w, t))
@@ -120,29 +118,24 @@ class TrackStore:
         if not force and now - self.last_flush < 1.0:
             return
         self.last_flush = now
-        if not self.pending_start and not self.pending_end:
+        if not self.pending_end:
             return
+        from app.storage.models import PersonSession
         from app.storage.models import Track as TrackRow
 
         with self.Session() as db:
-            rows = []
-            for w, t in self.pending_start:
+            for w, t in self.pending_end:
+                sid = (t.data.get("session") or {}).get("id")
+                if sid is None or db.get(PersonSession, sid) is None:
+                    continue  # sessiyasiz tashrif: hech narsa yozilmaydi
                 row = TrackRow(
                     camera_id=w.camera_id,
                     local_id=t.id,
+                    session_id=sid,
                     started_at=datetime.fromtimestamp(t.first_ts, UTC),
+                    ended_at=datetime.fromtimestamp(t.last_ts, UTC),
                 )
                 db.add(row)
-                rows.append((w, t, row))
-            db.flush()
-            for w, t, row in rows:
-                w.db_ids[t.id] = row.id
-            for w, t in self.pending_end:
-                row_id = w.db_ids.pop(t.id, None)
-                row = db.get(TrackRow, row_id) if row_id else None
-                if row is None:
-                    continue
-                row.ended_at = datetime.fromtimestamp(t.last_ts, UTC)
                 row.summary = {
                     "person": t.data.get("person"),
                     "app": t.data.get("app"),
@@ -154,7 +147,6 @@ class TrackStore:
                     "last_box": [round(float(v), 1) for v in t.box],
                 }
             db.commit()
-        self.pending_start.clear()
         self.pending_end.clear()
 
 
@@ -173,7 +165,7 @@ class Pipeline:
         live: Any | None = None,  # LivePublisher
         health: Any | None = None,  # HealthStage
         afterhours: Any | None = None,  # AfterHoursStage
-        desk: Any | None = None,  # DeskStage
+        plog: Any | None = None,  # PlogStage
         waiting: Any | None = None,  # WaitingStage
         staff: Any | None = None,  # StaffStage
         ignore: Any | None = None,  # IgnoreZones (e'tiborsiz joylar)
@@ -181,7 +173,7 @@ class Pipeline:
         self.ignore = ignore
         self.staff = staff
         self.waiting = waiting
-        self.desk = desk
+        self.plog = plog
         self.afterhours = afterhours
         self.live = live
         self.health = health
@@ -202,7 +194,7 @@ class Pipeline:
             "face": 0.0,
             "app": 0.0,
             "floor": 0.0,
-            "desk": 0.0,
+            "plog": 0.0,
             "cycles": 0,
         }
 
@@ -312,8 +304,6 @@ class Pipeline:
             w.stats.persons = len(tracks)
             w.stats.ids.update(t.id for t in tracks)
             if self.store:
-                for t in w.tracker.started:
-                    self.store.started(w, t)
                 for t in w.tracker.ended:
                     self.store.ended(w, t)
             if pipe is not None:
@@ -332,13 +322,11 @@ class Pipeline:
                 js = json.dumps(payload, separators=(",", ":"))
                 pipe.set(f"{PREFIX}vision:{w.camera_id}", js, ex=5)
                 pipe.publish(CHANNEL, js)
-        if self.desk is not None:
+        if self.plog is not None:
             td = time.perf_counter()
-            self.desk.process(
-                [(w.camera_id, f.image, tracks, k) for w, f, _d, k, tracks in results],
-                max(f.ts for _, f in batch),
-            )
-            self.timing["desk"] += time.perf_counter() - td
+            self.plog.process([(w.camera_id, f.image, tracks, f.ts)
+                               for w, f, _d, _k, tracks in results])  # fmt: skip
+            self.timing["plog"] += time.perf_counter() - td
         if self.afterhours is not None:
             self.afterhours.process(
                 [(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results],
@@ -498,8 +486,8 @@ class Pipeline:
             "floor_ms": round(self.timing["floor"] / c * 1000, 1),
             "sessions": self.sessions.stats if self.sessions is not None else None,
             "after_hours": self.afterhours.stats if self.afterhours is not None else None,
-            "desk_ms": round(self.timing["desk"] / c * 1000, 1),
-            "desk": self.desk.stats if self.desk is not None else None,
+            "plog_ms": round(self.timing["plog"] / c * 1000, 1),
+            "plog": self.plog.stats if self.plog is not None else None,
             "ignored_boxes": self.ignore.dropped if self.ignore is not None else None,
             "appearance": self.appearance.stats if self.appearance is not None else None,
             "staff": self.staff.stats if self.staff is not None else None,
@@ -552,6 +540,33 @@ def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
         return out
 
 
+def _plog_stage(args, session_factory, redis):  # pragma: no cover - GPU talab qiladi
+    """Perception log: RTMW modeli bo'lmasa ham yozadi (qo'l hodisalari topilmaydi)."""
+    from app.config import get_settings
+    from app.desk.frames import frames_root
+    from app.vision import wholebody
+    from app.vision.plogstage import PlogStage
+
+    model = None
+    if not args.no_wholebody:
+        path = wholebody.available()
+        if path is None:
+            logger.error("RTMW modeli yo'q (tools.prepare_models): qo'l hodisalari topilmaydi")
+        else:
+            model = wholebody.Wholebody(path, use_trt=not args.no_trt)
+            logger.info("Butun tana nuqtalari: {} ({}x{})", path.name, *model.wh)
+    data = get_settings().data_dir
+    root = data / "plog" if args.plog_dir is None else Path(args.plog_dir)
+    stage = PlogStage(session_factory, model, root, redis=redis,
+                      frames_root=None if args.plog_dir else frames_root(data))  # fmt: skip
+    if session_factory is None:
+        # bazasiz sinovda kamera nomidan rol: cam-k1-customer, cam-k1-cashier, cam-general
+        names = [x.split("=", 1)[0] for x in args.files]
+        stage.roles = {n: next((r for r in ("customer", "cashier") if r in n), "general")
+                       for n in names}  # fmt: skip
+    return stage
+
+
 def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     from app.log import setup_logging
 
@@ -565,7 +580,8 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-reid", action="store_true", help="kiyim bosqichisiz")
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
-    ap.add_argument("--events-out", help="stol hodisalarini JSONL faylga yozish (replay_check)")
+    ap.add_argument("--plog-dir", help="perception log papkasi (replay_check, desk_replay)")
+    ap.add_argument("--no-wholebody", action="store_true", help="barmoq nuqtalarisiz")
     ap.add_argument(
         "--tracks-out", help="treklar ismi va chizmadagi joyini JSONL ga (har kamera, 1 s da bir)"
     )
@@ -690,8 +706,6 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         staff = StaffStage(appearance, floor, redis, None if args.no_db else SessionLocal)
     from app.logic.ignorezones import IgnoreZones
     from app.vision.afterhours import AfterHoursStage
-    from app.vision.deskstage import DeskStage
-    from app.vision.handaction import load_verifier
     from app.vision.healthstage import HealthStage
     from app.vision.live import LivePublisher
     from app.vision.waitingstage import WaitingStage
@@ -703,14 +717,14 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     )
     activator = None if sessions is None else sessions.activate
     after = AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions,
-                            activator=activator)  # fmt: skip
+                            activator=activator,
+                            resolver=None if faces is None else faces.materialize)  # fmt: skip
+    plog = _plog_stage(args, None if args.no_db else SessionLocal, redis)
+    if faces is not None and sessions is not None:
+        sessions.resolver = faces.materialize
     pipe = Pipeline(
         detector, pose, workers, redis, store, faces, appearance, floor, sessions,
-        LivePublisher(get_redis_bytes()), health, after,
-        None if args.no_db or args.no_pose else DeskStage(SessionLocal, models=model_versions,
-                                                          verifier=load_verifier(reg),
-                                                          activator=activator,
-                                                          after_hours=lambda: not after.work),
+        LivePublisher(get_redis_bytes()), health, after, plog,
         waiting=None if args.no_db else WaitingStage(SessionLocal),
         staff=staff,
         ignore=ignore,
@@ -725,15 +739,6 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     for w in workers:
         w.source.wait(timeout=20)
     logger.info("vision ishga tushdi: {}", ", ".join(w.camera_id for w in workers))
-    out_fh = None
-    if args.events_out and pipe.desk is not None:
-        out_fh = open(args.events_out, "w")  # noqa: SIM115 - jarayon oxirigacha ochiq
-
-        def _write_event(rec: dict) -> None:
-            out_fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
-            out_fh.flush()
-
-        pipe.desk.report = _write_event
     tracks_fh = None
     if args.tracks_out:
         tracks_fh = open(args.tracks_out, "w")  # noqa: SIM115 - jarayon oxirigacha ochiq
@@ -747,16 +752,8 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
             w.source.stop()
         if tracks_fh is not None:
             tracks_fh.close()
-        if out_fh is not None:
-            if pipe.desk is not None:
-                pipe.desk._flush(time.time() + 60, force=True)  # kutilayotgan hodisalar
-            if pipe.desk is not None and pipe.desk.background:
-                # fon oqimidagi 2-bosqich navbati tugashini kutish
-                deadline = time.time() + 15
-                while not pipe.desk.jobs.empty() and time.time() < deadline:
-                    time.sleep(0.2)
-                time.sleep(0.5)
-            out_fh.close()
+        if pipe.plog is not None:
+            pipe.plog.close()
 
 
 if __name__ == "__main__":

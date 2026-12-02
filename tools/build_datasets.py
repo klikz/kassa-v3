@@ -69,7 +69,7 @@ def desk_geometries() -> dict[str, Any]:
     """Kamera -> DeskGeometry (bazadagi zonalardan, faqat o'qish)."""
     from sqlalchemy import select
 
-    from app.logic.desk import DeskGeometry
+    from app.logic.deskgeom import DeskGeometry
     from app.storage.db import SessionLocal
     from app.storage.models import Zone
 

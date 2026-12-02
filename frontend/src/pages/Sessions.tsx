@@ -7,7 +7,7 @@ import { Pager } from '@/components/Pager'
 import { Badge, Card, Empty, ErrorState, Input, Loading, PageHeader, Select } from '@/components/ui'
 
 const LIMIT = 50
-const KEYS = ['status', 'ambiguous', 'faceless', 'from', 'to', 'person_id'] as const
+const KEYS = ['status', 'till', 'ambiguous', 'faceless', 'from', 'to', 'person_id'] as const
 
 export default function Sessions() {
   const f = useUrlFilters(KEYS)
@@ -25,6 +25,7 @@ export default function Sessions() {
           <option value="open">Ochiq</option>
           <option value="closed">Yopilgan</option>
         </Select>
+        <Input className="w-28" inputMode="numeric" placeholder="Kassa №" aria-label="Kassa raqami" value={f.values.till} onChange={(e) => f.set('till', e.target.value.replace(/\D/g, ''))} />
         <Select className="w-44" value={f.values.ambiguous} onChange={(e) => f.set('ambiguous', e.target.value)}>
           <option value="">Noaniq ham, aniq ham</option>
           <option value="true">Faqat noaniq</option>
@@ -50,6 +51,7 @@ export default function Sessions() {
                 <tr>
                   <th className="px-4 py-2 font-medium">#</th>
                   <th className="px-4 py-2 font-medium">Kim</th>
+                  <th className="px-4 py-2 font-medium">Kassa</th>
                   <th className="px-4 py-2 font-medium">Boshlandi</th>
                   <th className="px-4 py-2 font-medium">Davomiyligi</th>
                   <th className="px-4 py-2 font-medium">Usullar</th>
@@ -64,6 +66,7 @@ export default function Sessions() {
                     <td className="px-4 py-2">
                       {s.person_id && s.person_role ? <Link className="hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> : <span className="text-zinc-500">Yuzsiz</span>}
                     </td>
+                    <td className="px-4 py-2">{s.till != null ? `${s.till}-kassa` : '—'}{s.cashier_name && <span className="block text-xs text-zinc-500">{s.cashier_name}</span>}</td>
                     <td className="px-4 py-2 text-zinc-500">{fmtDate(s.started_at)}</td>
                     <td className="px-4 py-2">{s.ended_at ? fmtDuration(s.duration_s) : <Badge tone="green">Davom etmoqda</Badge>}</td>
                     <td className="px-4 py-2"><span className="flex flex-wrap gap-1">{s.methods.map((m) => <Badge key={m} tone={m === 'NOANIQ' ? 'amber' : 'zinc'}>{methodLabel[m] ?? m}</Badge>)}</span></td>

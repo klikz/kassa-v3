@@ -205,9 +205,9 @@ def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
 def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
                        ) -> list[tuple[datetime, datetime]]:  # fmt: skip
     """Bazadan videosi saqlanadigan oraliqlar (mahalliy vaqtga o'tkazilgan, tz siz): sessiyalar,
-    sahnalashtirilgan yozuvlar (yaroqsizlari hisobga olinmaydi) va sessiyasiz qolgan (rad etilmagan) hodisalar. Tugamagan sessiya
-    va yozuv hozirgacha deb olinadi, lekin `open_max_h` dan eski tugamaganlari (jarayon to'xtab
-    yopilmay qolganlar) hisobga olinmaydi."""
+    sahnalashtirilgan yozuvlar (yaroqsizlari hisobga olinmaydi) va sessiyasiz qolgan (rad
+    etilmagan) hodisalar. Tugamagan sessiya va yozuv hozirgacha deb olinadi, lekin `open_max_h`
+    dan eski tugamaganlari (jarayon to'xtab yopilmay qolganlar) hisobga olinmaydi."""
     from sqlalchemy import and_, or_, select
 
     from app.storage.models import Event, EventStatus, EventType, PersonSession, StagedTake
@@ -236,6 +236,24 @@ def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
     ).all()  # fmt: skip
     out += [(local(x), local(y or x)) for x, y in rows]
     return out
+
+
+def pinned_intervals(redis, now: float | None = None) -> list[tuple[datetime, datetime]] | None:
+    """`desk` saqlab turgan oraliqlar (ochiq va hali yozilmagan sessiyalar). Javob bo'lmasa None:
+    unda hech narsa o'chirilmaydi (sessiya yozuvi yo'qolmasin)."""
+    from app.desk.config import PINS_KEY
+
+    try:
+        raw = redis.get(PINS_KEY)
+        data = json.loads(raw) if raw else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("recorder pinlari o'qilmadi: {}", e)
+        return None
+    if data is None:
+        return None
+    now = time.time() if now is None else now
+    return [(datetime.fromtimestamp(a), datetime.fromtimestamp(now if b is None else b))
+            for a, b in data["pins"]]  # fmt: skip
 
 
 def _free_ratio(path: Path) -> float:
@@ -405,7 +423,10 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                 with SessionLocal() as db:
                     margin = _gs(db, RKEY, RS).session_margin_s
                     act = activity_intervals(db, since.astimezone() - timedelta(hours=1))
-                n = prune_idle(rec_root, act, margin_s=margin, since=since)
+                pins = pinned_intervals(get_redis())
+                n = 0
+                if pins is not None:
+                    n = prune_idle(rec_root, act + pins, margin_s=margin, since=since)
                 if n:
                     logger.info("Sessiyasiz vaqt yozuvlari o'chirildi: {} segment", n)
             except Exception as e:  # noqa: BLE001

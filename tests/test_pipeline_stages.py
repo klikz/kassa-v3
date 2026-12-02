@@ -44,7 +44,7 @@ class SlowStage:
         self.calls = 0
         self.delay = delay
 
-    def process(self, items, ts):
+    def process(self, items):
         self.calls += 1
         if self.delay:
             threading.Event().wait(self.delay)
@@ -53,7 +53,7 @@ class SlowStage:
 def _run(pipelined: bool, delay: float = 0.0):
     workers = [CameraWorker("a", Src()), CameraWorker("b", Src())]
     desk = SlowStage(delay)
-    pipe = Pipeline(Det(), Pose(), workers, desk=desk)
+    pipe = Pipeline(Det(), Pose(), workers, plog=desk)
     stop = threading.Event()
     th = threading.Thread(target=pipe.run, args=(stop, 0.6, pipelined))
     th.start()
@@ -90,7 +90,7 @@ def test_slow_post_drops_frames_without_backlog():
 
     w = CameraWorker("a", Live())
     desk = SlowStage(0.05)
-    pipe = Pipeline(Det(), Pose(), [w], desk=desk)
+    pipe = Pipeline(Det(), Pose(), [w], plog=desk)
     pipe.run(threading.Event(), 0.5, True)
     # ~20 kadr/s ishlanadi, qolgani tashlanadi; navbat to'planmaydi
     assert w.stats.dropped > w.stats.processed

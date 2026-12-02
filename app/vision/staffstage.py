@@ -6,7 +6,7 @@ o'z yuz qarori bo'lmagan trekka ism `method="TANA"` bilan yoziladi (yuz qarori b
 tegilmaydi). Belgi har siklda qaytadan qo'yiladi. Keyingi siklda pol xaritasi `TANA` xodimni
 umumiy trek shaxsi sifatida oladi: xodim sessiyalarga kirmaydi, boshqa kameralarga o'tadi.
 
-Kiyim xotirasi Redis'da (`kassa:staffwear`), vision qayta ishga tushsa ham saqlanadi.
+Kiyim xotirasi Redis'da (`kassa3:staffwear`), vision qayta ishga tushsa ham saqlanadi.
 """
 
 from __future__ import annotations

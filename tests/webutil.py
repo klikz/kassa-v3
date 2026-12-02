@@ -37,7 +37,7 @@ def clean() -> None:
         ).scalars().all()  # fmt: skip
         c.execute(text(f"truncate {', '.join(tables)} restart identity cascade"))
     r = get_redis()
-    keys = list(r.scan_iter("kassa:*"))
+    keys = list(r.scan_iter("kassa3:*"))
     if keys:
         r.delete(*keys)
 

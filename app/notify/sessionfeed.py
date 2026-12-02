@@ -2,20 +2,19 @@
 
 Sessiya davom etayotganda hech narsa yuborilmaydi. Tugagach butun zanjir birdan navbatga
 qo'yiladi, ildiz xabar va unga javoblar (heshteg `#s123` bo'yicha sessiyaning hamma xabari
-Telegram qidiruvida topiladi):
-1. 🟢 "Sessiya boshlandi": mijoz yuzi va tanasi rasmi, ostida vaqt, kassa, mijoz (nechanchi
-   tashrif) va kassir;
-2. hodisalar rasmlari albomi (avval pul, joyi kontur bilan; takrorlangan hodisaga bitta rasm),
-   ostida ixcham ro'yxat (takrorlar bitta qatorda);
-3. mijoz kamerasidan video (`face_cameras`), birinchi hodisadan `pre_event_s` (10 s) oldindan
-   sessiya tugaganidan (chiqib ketgan payti) `post_exit_s` (10 s) keyingacha;
-4. videolar yuborib bo'lingach 🔴 "Sessiya tugadi": vaqt oralig'i, davomiyligi, qanday tugagani,
-   hukm (pul oldi-berdi) va hodisalar soni (zanjirning oxirgi xabari).
-Ko'rsatiladigan hodisalar: qo'l uchrashuvlari, kassirdan boshqa odam stoldan olgani yoki stolga
-qo'ygani, ishdan tashqari vaqtdagi hodisalar va ikki kamera tasdiqlagan kassir tomoniga o'tish
+Telegram qidiruvida topiladi). Ko'rinishi cv_grok kassa xabarlari bo'yicha:
+1. 🟢 "Sessiya boshlandi";
+2. mijoz yuzi va to'liq xulosa: vaqt, mijoz (nechanchi tashrif), kassir, hodisalar tartib bilan
+   (takrorlar bitta qatorda, qaysi kamera ko'rgani, bergan odam kassir bo'lmasa ogohlantirish);
+3. har qo'l uchrashuvining rasmi va belgilash tugmalari (`app/notify/labels.py`), qolgan hodisalar
+   rasmlari albomi;
+4. kassir va mijoz kamerasi videosi, sessiyadan `pre_event_s` oldin boshlanib `post_exit_s`
+   keyin tugaydi; yuborib bo'lmasa o'rniga sababi yoziladi;
+5. 🔴 "Sessiya tugadi" (zanjirning oxirgi xabari).
+Ko'rsatiladigan hodisalar: qo'l uchrashuvlari, mijoz stoldan olgani (yoki kassir qo'yganini
+olgani), ikki kamera tasdiqlagan kassir tomoniga o'tish va ishdan tashqari vaqtdagi hamma hodisa
 (`shown`); qolganlari panelda. Ko'rsatiladigan hodisasi yo'q sessiya zanjirga chiqmaydi.
-Sessiyasi aniqlanmagan ko'rsatiladigan hodisa zanjirga tushmaydi: u darhol alohida xabar bo'lib
-ketadi (`messages.orphan`).
+Sessiyasiz hodisa (ishdan tashqari xodim) darhol alohida xabar bo'ladi (`messages.orphan`).
 Har chatda zanjirlar navbatma-navbat ketadi: biri tugamaguncha keyingisi boshlanmaydi
 (`app/notify/telegram.py`). Xodim va birlashtirilgan sessiyalar yuborilmaydi.
 
@@ -60,8 +59,10 @@ from app.storage.models import (
 from app.storage.settings import get_setting, put_setting
 
 STATE_KEY = "telegram_feed"
-FEED_TYPES = ("desk_take", "desk_put", "desk_cross", "hand_contact", "money_transfer",
-              "handshake", "item_transfer")  # fmt: skip
+FEED_TYPES = ("desk_take", "desk_put", "desk_pass", "desk_cross", "hand_contact",
+              "money_transfer", "handshake", "item_transfer")  # fmt: skip
+HAND_TYPES = ("hand_contact", "money_transfer", "handshake", "item_transfer")
+HAND_GAP_S = 2.0  # shundan uzoq ikki uchrashuv alohida hodisa (salomlashish, keyin pul)
 # zanjirga kiradigan hodisalar: ishdan tashqari vaqtdagisi ham (uning o'z ogohlantirishi darhol
 # alohida ketadi, zanjirda rasmi va videosi sessiya tugagach)
 CHAIN_TYPES = (*FEED_TYPES, "after_hours")
@@ -69,8 +70,9 @@ CONFIRMED = (EventStatus.confirmed, EventStatus.changed)
 LOOKBACK_H = 12
 RENDER_WAIT_S = 8  # oxirgi segment diskka yozilib ulgurishi uchun
 SETTLE_S = 10  # tugagandan keyin oxirgi hodisalar yozilib ulgurishi uchun
-PENDING_WAIT_S = 300  # tekshirilayotgan hodisa shundan uzoq kutilmaydi
-TIMELINE_CHARS = 3200  # hodisalar ro'yxati (Telegram chegarasi 4096)
+PENDING_WAIT_S = 600  # tekshirilayotgan hodisa shundan uzoq kutilmaydi
+EVENT_LINES = 25  # xulosadagi hodisalar
+MAX_MEETS = 10  # tugmali uchrashuv xabarlari
 ALBUM_MAX = 10  # Telegram albomi chegarasi
 MONEY = {"money_transfer"}
 MAX_RENDER_ATTEMPTS = 5
@@ -123,86 +125,107 @@ def tag(sid: int) -> str:
 
 
 def shown(e: Event) -> bool:
-    """Xabarda ko'rsatiladigan hodisa: qo'l uchrashuvlari, kassirdan boshqa odam stoldan olgani
-    yoki stolga qo'ygani, ishdan tashqari vaqtdagi hodisalar, ikki kamera tasdiqlagan yoki narsa
-    olingani ko'ringan kassir tomoniga o'tish. Bitta kamera ko'rgan oddiy o'tish panelda qoladi
-    (ishdan tashqari vaqtda u ham ko'rsatiladi)."""
-    t = e.type.value
-    if t == "after_hours" or (e.data or {}).get("after_hours"):
+    """Xabarda ko'rsatiladigan hodisa (`app/desk/candidates.shown` qoidasi; eski yoki qo'lda
+    o'zgartirilgan yozuvlarda turi bo'yicha)."""
+    t, data = e.type.value, e.data or {}
+    if data.get("missed"):
+        return False  # admin keyin qo'shgan
+    if t == "after_hours" or data.get("after_hours"):
+        return True
+    if t in HAND_TYPES:
         return True
     if t == "desk_cross":
-        if (e.stage2_result or {}).get("item_taken"):
-            return True
-        return len((e.data or {}).get("cameras") or []) > 1
+        return len(data.get("cameras") or []) > 1
+    if t == "desk_put":
+        return bool(data.get("shown"))
+    if t in ("desk_take", "desk_pass"):
+        return data.get("to_role") in (None, "customer")
     return t in FEED_TYPES
 
 
-def _two_cams(group: list[Event]) -> bool:
-    return any(len((e.data or {}).get("cameras") or []) > 1 for e in group)
-
-
 def group_events(events: list[Event], gap_s: float) -> list[list[Event]]:
-    """Ketma-ket kelgan bir xil hodisalar bitta guruh: orada boshqa tur bo'lmasin va
-    tanaffus `gap_s` dan oshmasin. `events` vaqt bo'yicha tartiblangan."""
+    """Ketma-ket kelgan bir xil hodisalar bitta guruh: orada boshqa tur bo'lmasin va tanaffus
+    `gap_s` dan oshmasin (qo'l uchrashuvlarida `HAND_GAP_S`). `events` vaqt bo'yicha."""
     groups: list[list[Event]] = []
     for e in events:
         last = groups[-1][-1] if groups else None
-        if (last is not None and last.type is e.type
-                and (e.at - last.at).total_seconds() <= gap_s):  # fmt: skip
+        gap = min(gap_s, HAND_GAP_S) if e.type.value in HAND_TYPES else gap_s
+        if (last is not None and last.type is e.type and _roles(last) == _roles(e)
+                and (e.at - (last.ended_at or last.at)).total_seconds() <= gap):  # fmt: skip
             groups[-1].append(e)
         else:
             groups.append([e])
     return groups
 
 
+def _roles(e: Event) -> tuple:
+    d = e.data or {}
+    return d.get("from_role"), d.get("to_role")
+
+
 def _clock(dt: datetime) -> str:
     return dt.astimezone().strftime("%H:%M:%S")
 
 
-def _title(e: Event) -> tuple[str, str]:
-    return TITLES.get(e.type.value, ("ℹ️", e.type.value))
-
-
 SHORT = {"desk_take": "stoldan olish", "desk_put": "stolga qo'yish",
+         "desk_pass": "stol orqali o'tkazish",
          "after_hours": "ishdan tashqari vaqtda odam", "desk_cross": "kassir tomoniga o'tish",
-         "hand_contact": "qo'llar uchrashdi", "money_transfer": "pul uzatish",
-         "handshake": "qo'l berib ko'rishish", "item_transfer": "narsa uzatish"}  # fmt: skip
+         "hand_contact": "qo'llar uchrashdi", "money_transfer": "pul oldi-berdi",
+         "handshake": "so'rashish", "item_transfer": "narsa uzatish"}  # fmt: skip
+LINES = {"hand_contact": "Qo'llar uchrashdi", "money_transfer": "Pul oldi-berdi",
+         "handshake": "So'rashdi", "item_transfer": "Narsa uzatildi",
+         "desk_cross": "Mijoz kassir tomoniga o'tdi",
+         "after_hours": "Ishdan tashqari vaqtda odam"}  # fmt: skip
+ROLE_NAME = {"cashier": "Kassir", "customer": "Mijoz", "staff": "Xodim", "other": "Kassir emas"}
+ROLE_FROM = {"cashier": "kassirdan", "customer": "mijozdan"}
+ROLE_TO = {"cashier": "kassirga", "customer": "mijozga"}
+VIEWS = {"cashier": "faqat kassir kamerasi", "customer": "faqat mijoz kamerasi"}
 
 
 def counts(groups: list[list[Event]]) -> str:
-    """Hodisalar soni turi bo'yicha: "2× stoldan olish · 1× pul uzatish"."""
+    """Hodisalar soni turi bo'yicha: "2× stoldan olish · 1× pul oldi-berdi"."""
     c = Counter(e.type.value for g in groups for e in g)
     return " · ".join(f"{n}× {SHORT.get(t, t)}" for t, n in c.most_common())
 
 
-def timeline(groups: list[list[Event]], limit: int = TIMELINE_CHARS) -> list[str]:
-    """Har guruh bir qator: vaqt, hodisa, ikki kamera tasdiqlagani va takrorlar soni."""
-    lines, used = [], 0
-    for i, g in enumerate(groups):
-        icon, title = _title(g[0])
-        line = f"{_clock(g[0].at)} {icon} {escape(title)}"
-        if any((e.data or {}).get("passed_from") == "cashier" for e in g):
-            line += " (kassir qo'ygan narsa)"
-        if any((e.stage2_result or {}).get("item_taken") for e in g):
-            line += " (narsa olingan)"
-        if all(direction_unclear(e) for e in g):
-            line += " (olish/qo'yish aniq emas)"
-        if _two_cams(g):
-            line += " (ikkala kamera)"
-        if len(g) > 1:
-            line += f" ×{len(g)}"
-        used += len(line) + 1
-        if used > limit:
-            rest = sum(len(x) for x in groups[i:])
-            lines.append(f"… yana {rest} ta hodisa (panelda)")
-            break
-        lines.append(line)
-    return lines
+def _seen_by(group: list[Event]) -> str:
+    views = {v for e in group for v in (e.data or {}).get("views") or []}
+    if len(views) > 1 or any(len((e.data or {}).get("cameras") or []) > 1 for e in group):
+        return "ikkala kamera tasdiqladi"
+    return VIEWS.get(next(iter(views), ""), "")
+
+
+def event_line(group: list[Event], names: dict[int, str] | None = None) -> str:
+    """Xulosadagi bitta hodisa qatori."""
+    e, data = group[0], group[0].data or {}
+    t, frm, to = e.type.value, data.get("from_role"), data.get("to_role")
+    if t == "desk_put":
+        text = f"{ROLE_NAME.get(frm, 'Kimdir')} stolga qo'ydi"
+    elif t == "desk_take":
+        text = f"{ROLE_NAME.get(to, 'Mijoz')} stoldan oldi"
+    elif t == "desk_pass":
+        text = f"Stol orqali: {ROLE_FROM.get(frm, '?')} {ROLE_TO.get(to, '?')}"
+    else:
+        text = LINES.get(t, TITLES.get(t, ("", t))[1])
+    if t in HAND_TYPES or t == "desk_cross":
+        seen = _seen_by(group)
+        text += f" ({seen})" if seen else ""
+    if t in HAND_TYPES and frm in ("staff", "other"):
+        name = (names or {}).get(data.get("giver_person_id") or 0)
+        if frm == "staff":
+            text += f" — bergan: xodim {escape(name)}" if name else " — bergan: xodim"
+        else:
+            text = f"⚠️ {text} — bergan: kassir emas" + (f" ({escape(name)})" if name else "")
+    if data.get("ambiguous"):
+        text += " — kimniki ekani noaniq"
+    if direction_unclear(e):
+        text += " (olish/qo'yish aniq emas)"
+    return f"{_clock(e.at)} {text}" + (f" ×{len(group)}" if len(group) > 1 else "")
 
 
 def _customer(db: Session, s: PersonSession, person: Person | None) -> str:
     if person is None:
-        return "kimligi aniqlanmadi" if s.ambiguous else "yuzi tanilmadi"
+        return "kimligi aniqlanmadi" if s.ambiguous else "yuzi ko'rinmadi"
     visits = db.scalar(
         select(func.count()).where(
             PersonSession.person_id == person.id, PersonSession.started_at <= s.started_at,
@@ -211,8 +234,10 @@ def _customer(db: Session, s: PersonSession, person: Person | None) -> str:
     return f"<b>{escape(person.name)}</b> ({visits}-tashrif)"
 
 
-def cashier_of(db: Session, events: list[Event]) -> Person | None:
-    """Sessiya hodisalarida eng ko'p qatnashgan, yuzidan tanilgan kassir."""
+def cashier_of(db: Session, s: PersonSession, events: list[Event]) -> Person | None:
+    """Sessiya kassiri; yozilmagan bo'lsa hodisalarda eng ko'p qatnashgan tanilgan kassir."""
+    if s.cashier_person_id is not None:
+        return db.get(Person, s.cashier_person_id)
     seen = Counter(
         p["person_id"] for e in events for p in (e.data or {}).get("persons") or []
         if p.get("role") == "cashier" and p.get("person_id")
@@ -223,49 +248,64 @@ def cashier_of(db: Session, events: list[Event]) -> Person | None:
     return None
 
 
-def _tills(events: list[Event]) -> str:
-    tills = sorted({e.till for e in events if e.till is not None})
-    return ", ".join(f"{t}-kassa" for t in tills)
+def _place(s: PersonSession, events: list[Event]) -> str:
+    tills = sorted({t for t in [s.till, *(e.till for e in events)] if t is not None})
+    return ", ".join(f"{t}-kassa" for t in tills) or "kassa"
 
 
-def open_text(db: Session, s: PersonSession, person: Person | None,
-              events: list[Event]) -> str:  # fmt: skip
-    """Zanjir boshi (mijoz rasmi ostida): qachon, qayerda, kim."""
-    cashier = cashier_of(db, events)
-    where = _tills(events)
-    lines = [
-        f"🟢 <b>Sessiya boshlandi</b> · {tag(s.id)}",
-        f"🕒 {_local(s.started_at)}" + (f" · {where}" if where else ""),
-        f"👤 Mijoz: {_customer(db, s, person)}",
-        f"💼 Kassir: {escape(cashier.name) if cashier else 'aniqlanmadi'}",
-    ]
-    if any(e.type.value == "after_hours" or (e.data or {}).get("after_hours") for e in events):
-        lines.insert(1, "🚨 <b>Ishdan tashqari vaqt</b>")
+def _off_hours(events: list[Event]) -> bool:
+    return any(e.type.value == "after_hours" or (e.data or {}).get("after_hours")
+               for e in events)  # fmt: skip
+
+
+def open_text(s: PersonSession, events: list[Event]) -> str:
+    """Zanjir boshi."""
+    lines = [f"🟢 <b>Sessiya boshlandi</b> {tag(s.id)}"]
+    if _off_hours(events):
+        lines.append("🚨 <b>Ishdan tashqari vaqt</b>")
+    lines.append(f"{_place(s, events)} · {_local(s.started_at)}")
     return "\n".join(lines)
 
 
-def events_text(s: PersonSession, groups: list[list[Event]]) -> str:
-    """Hodisalar albomi ostidagi ixcham ro'yxat."""
-    n = sum(len(g) for g in groups)
-    return "\n".join([f"📋 <b>Hodisalar</b> ({n}) · {tag(s.id)}", *timeline(groups)])
-
-
-def close_text(s: PersonSession, events: list[Event], groups: list[list[Event]],
-               panel: str = "") -> str:  # fmt: skip
-    """Zanjir oxiri (videolardan keyin): qachon tugadi, qancha davom etdi, hukm, jami."""
+def summary_text(db: Session, s: PersonSession, person: Person | None, events: list[Event],
+                 groups: list[list[Event]], panel: str = "") -> str:  # fmt: skip
+    """To'liq xulosa: kim, qachon, kassir va hodisalar tartib bilan."""
     end = s.ended_at or datetime.now(UTC)
-    reason = s.close_reason.value if s.close_reason else "manual"
-    lines = [
-        f"🔴 <b>Sessiya tugadi</b> · {tag(s.id)}",
-        f"🕒 {_clock(s.started_at)}–{_clock(end)} · {_dur((end - s.started_at).total_seconds())}"
-        f" · {CLOSE_UZ.get(reason, reason)}",
-    ]
+    cashier = cashier_of(db, s, events)
+    start = s.started_at.astimezone()
+    givers = {(e.data or {}).get("giver_person_id") for e in events} - {None}
+    names = {p.id: p.name for p in db.scalars(select(Person).where(Person.id.in_(givers)))}
+    lines = [f"🧾 <b>Kassa nazorati</b> · {_place(s, events)} · {tag(s.id)}"]
     if any(e.type.value in MONEY for e in events):
-        lines.append("💵 <b>Pul oldi-berdi bo'ldi</b>")
+        lines.append("✅ <b>Hodisa: pul oldi-berdi</b>")
+    lines += [
+        f"Vaqt: {start:%d.%m.%Y} {_clock(s.started_at)}–{_clock(end)}"
+        f" ({_dur((end - s.started_at).total_seconds())})",
+        f"Mijoz: {_customer(db, s, person)}",
+        f"Kassir: {escape(cashier.name) if cashier else 'aniqlanmadi'}",
+    ]
+    if s.entered_at is not None:
+        left = f", chiqdi {_clock(s.left_at)}" if s.left_at is not None else ""
+        lines.append(f"Xonaga kirdi {_clock(s.entered_at)}{left}")
+    moments = [event_line(g, names) for g in groups]
+    if len(moments) > EVENT_LINES:
+        rest = len(moments) - EVENT_LINES
+        moments = [*moments[:EVENT_LINES], f"… yana {rest} ta hodisa (panelda)"]
+    lines += ["Hodisalar:", f"{_clock(s.started_at)} Sessiya ochildi", *moments,
+              f"{_clock(end)} Sessiya yopildi"]  # fmt: skip
+    if panel:
+        lines.append(f'<a href="{escape(panel.rstrip("/"))}/sessions/{s.id}">Panelda ochish</a>')
+    return "\n".join(lines)
+
+
+def close_text(s: PersonSession, events: list[Event], groups: list[list[Event]]) -> str:
+    """Zanjir oxiri (videolardan keyin)."""
+    end = s.ended_at or datetime.now(UTC)
+    lines = [f"🔴 <b>Sessiya tugadi</b> {tag(s.id)}",
+             f"{_place(s, events)} · {_clock(end)}"
+             f" ({_dur((end - s.started_at).total_seconds())})"]  # fmt: skip
     if summary := counts(groups):
         lines.append(f"📊 {summary}")
-    if panel:
-        lines.append(f'🔗 <a href="{escape(panel.rstrip("/"))}/sessions/{s.id}">Panelda ochish</a>')
     return "\n".join(lines)
 
 
@@ -291,15 +331,13 @@ def event_image(e: Event, sid: int) -> str | None:
 # --- rejalashtirish -----------------------------------------------------------
 
 
-def face_cameras(db: Session, events: list[Event]) -> list[Camera]:
-    """Mijoz yuzi ko'rinadigan kameralar (roli `customer`, yozuvi yoqilgan). Sessiya hodisalari
-    qaysi kassada bo'lgani ma'lum bo'lsa faqat o'sha kassaniki."""
-    cams = db.scalars(
-        select(Camera).where(Camera.record.is_(True), Camera.role == CameraRole.customer)
-        .order_by(Camera.id)
-    ).all()  # fmt: skip
-    tills = {e.till for e in events if e.till is not None}
-    return [c for c in cams if c.till in tills] or list(cams)
+def till_cameras(db: Session, s: PersonSession, events: list[Event],
+                 roles=(CameraRole.cashier, CameraRole.customer)) -> list[Camera]:  # fmt: skip
+    """Sessiya kassasining kameralari (yozuvi yoqilgan): avval kassirniki, keyin mijozniki."""
+    cams = db.scalars(select(Camera).where(Camera.record.is_(True), Camera.role.in_(roles))).all()
+    tills = {t for t in [s.till, *(e.till for e in events)] if t is not None}
+    cams = [c for c in cams if c.till in tills] or list(cams)
+    return sorted(cams, key=lambda c: (roles.index(c.role), c.id))
 
 
 def _queue(
@@ -330,10 +368,10 @@ def _queue(
 
 def session_photos(db: Session, s: PersonSession, person: Person | None,
                    events: list[Event]) -> list[str | None]:
-    """Sessiya rasmi: faqat yuz, mijoz kamerasidan (`face_cameras`), shu sessiya vaqtida. Tana
+    """Sessiya rasmi: faqat yuz, mijoz kamerasidan (`till_cameras`), shu sessiya vaqtida. Tana
     rasmi yo'q (eshik kamerasi tanasi kerak emas). Mijoz kamerasidan yuz bo'lmasa eng yaxshi
     saqlangan yuz qoladi."""
-    cams = [c.id for c in face_cameras(db, events)]
+    cams = [c.id for c in till_cameras(db, s, events, (CameraRole.customer,))]
     pad = timedelta(seconds=30)
     start, end = s.started_at - pad, (s.ended_at or s.started_at) + pad
     f = FaceEmbedding
@@ -350,7 +388,7 @@ def session_photos(db: Session, s: PersonSession, person: Person | None,
 
 
 def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
-                  post_s: float = 10) -> int:  # fmt: skip
+                  post_s: float = 10, pre_s: float = 10) -> int:  # fmt: skip
     if s.status is not SessionStatus.closed or s.ended_at is None:
         return 0
     if s.close_reason is SessionCloseReason.merged:
@@ -382,23 +420,34 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
     root = next((r for r in rows if r.kind == "open"), None)
     added = 0
     if root is None:
+        root = _queue(db, chat, s.id, "open", open_text(s, events))
+        added += 1
+    if not any(r.kind == "summary" for r in rows):
         photo = compose(session_photos(db, s, person, events), _session_dir(s.id) / "open.jpg")
-        root = _queue(db, chat, s.id, "open", open_text(db, s, person, events), image=photo)
+        _queue(db, chat, s.id, "summary", summary_text(db, s, person, events, groups,
+                                                       cfg.panel_url), root=root,
+               image=photo)  # fmt: skip
         added += 1
-    if not any(r.kind == "album" for r in rows):
-        # takrorlangan hodisaga bitta rasm; pul birinchi
-        ordered = sorted(groups, key=lambda g: (g[0].type.value not in MONEY, g[0].at))
-        album = [p for g in ordered if (p := event_image(g[0], s.id))][:ALBUM_MAX]
-        _queue(db, chat, s.id, "album", events_text(s, groups), root=root,
-               meta={"album": album})  # fmt: skip
-        added += 1
+        meets = [g for g in groups if g[0].type.value in HAND_TYPES]
+        for g in meets[:MAX_MEETS]:
+            _queue(db, chat, s.id, "meet", f"{event_line(g)} · {tag(s.id)}", root=root,
+                   image=event_image(g[0], s.id), event_id=g[0].id,
+                   meta={"buttons": True, "events": [e.id for e in g]})  # fmt: skip
+            added += 1
+        others = [g for g in groups if g[0].type.value not in HAND_TYPES]
+        album = [p for g in others if (p := event_image(g[0], s.id))][:ALBUM_MAX]
+        if album:
+            text = "\n".join(event_line(g) for g in others[:ALBUM_MAX])
+            _queue(db, chat, s.id, "album", f"{text}\n{tag(s.id)}", root=root,
+                   meta={"album": album})  # fmt: skip
+            added += 1
     if cfg.send_video:
-        # sessiya birinchi hodisadan `pre_event_s` oldin boshlanadi: video ham shundan
-        start = s.started_at.timestamp()
+        # kassa sessiyasi odam kelgan paytdan boshlanadi; vision tashrifi hodisadan oldin ochilgan
+        start = s.started_at.timestamp() - (pre_s if s.till is not None else 0)
         # chiqib ketgan payt (qaytmagan bo'lsa sessiya shu vaqt bilan yopiladi) + `post_exit_s`
         end = s.ended_at.timestamp() + post_s
         spans = windows(start, end)
-        for cam in face_cameras(db, events):
+        for cam in till_cameras(db, s, events):
             for i, (a, b) in enumerate(spans):
                 part = "" if len(spans) == 1 else " (boshi)" if i == 0 else " (oxiri)"
                 when = f"{_clock(_utc(a))}–{_clock(_utc(b))}"
@@ -415,7 +464,7 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
                 )
                 added += 1
     # videolardan keyin ketadi (yuboruvchi videolar tugashini kutadi)
-    _queue(db, chat, s.id, "close", close_text(s, events, groups, cfg.panel_url), root=root)
+    _queue(db, chat, s.id, "close", close_text(s, events, groups), root=root)
     return added + 1
 
 
@@ -442,7 +491,7 @@ def plan(db: Session, now: datetime | None = None) -> int:
         from app.logic.sessions import SETTINGS_KEY as SESSIONS_KEY
         from app.logic.sessions import SessionSettings
 
-        post_s = get_setting(db, SESSIONS_KEY, SessionSettings).post_exit_s
+        times = get_setting(db, SESSIONS_KEY, SessionSettings)
         since = max(state.since, now - timedelta(hours=LOOKBACK_H))
         sessions = db.scalars(
             select(PersonSession).where(PersonSession.started_at >= since)
@@ -450,7 +499,8 @@ def plan(db: Session, now: datetime | None = None) -> int:
         ).all()  # fmt: skip
         for s in sessions:
             for chat in chats:
-                total += _plan_session(db, cfg, chat, s, now, post_s)
+                total += _plan_session(db, cfg, chat, s, now, times.post_exit_s,
+                                       times.pre_event_s)
     db.commit()
     return total
 

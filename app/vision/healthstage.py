@@ -2,7 +2,7 @@
 
 Kadr kelmasa ham (uzilish) har siklda tekshiriladi. Hodisa boshlanganda `events` ga yoziladi
 (`ended_at` tiklanganda to'ldiriladi) va shu turdagi xabarni oladigan chatlarga navbatga
-qo'yiladi. Joriy holat Redis `kassa:cam_health:<kamera>` da (panel uchun).
+qo'yiladi. Joriy holat Redis `kassa3:cam_health:<kamera>` da (panel uchun).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from loguru import logger
 
 from app.logic.camhealth import CameraHealth, HealthChange, HealthSettings
 
-KEY = "kassa:cam_health:"
+KEY = "kassa3:cam_health:"
 
 
 class HealthStage:

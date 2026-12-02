@@ -24,7 +24,7 @@ def test_unauthenticated_is_401(client: Client):
 def test_cookie_flags(client: Client):
     r = client.login("admin", "admin123")
     cookie = r.headers.get_list("set-cookie")
-    sess = next(c for c in cookie if c.startswith("kassa_session="))
+    sess = next(c for c in cookie if c.startswith("kassa3_session="))
     assert "HttpOnly" in sess and "SameSite=strict" in sess
 
 

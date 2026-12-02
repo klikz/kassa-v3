@@ -16,6 +16,7 @@ bog'lanmaydi: bu boshqa odamning hodisasi (masalan eskirgan trek ma'lumoti orqal
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -91,6 +92,8 @@ class SessionStore:
         self.model_name = model_name
         self.pending_notify: list[Event] = []
         self.staff_sids: set[int] = set()  # yuzidan xodim deb tanilgan tashriflar
+        # vaqtinchalik (manfiy) mehmon raqami -> bazadagi shaxs (`FaceStage.materialize`)
+        self.resolver: Callable[[int | None], int | None] = lambda pid: pid
 
     def apply(
         self,
@@ -366,8 +369,10 @@ class SessionStore:
 
     def _person(self, db, e: SessionEvent, *_):
         row = self._row(db, e.sid)
-        pid = e.data.get("person_id")
-        if row is None or pid is None or db.get(Person, pid) is None:
+        if row is None:
+            return  # mehmon faqat sessiyasi yozilsa bazaga o'tadi
+        pid = self.resolver(e.data.get("person_id"))
+        if pid is None or db.get(Person, pid) is None:
             return
         row.person_id, row.faceless = pid, False
         db.execute(update(SessionLink).where(SessionLink.session_id == row.id,
@@ -380,7 +385,7 @@ class SessionStore:
 
     def _person_revoked(self, db, e: SessionEvent, *_):
         row = self._row(db, e.sid)
-        pid = e.data.get("person_id")
+        pid = self.resolver(e.data.get("person_id"))
         if row is None or row.person_id != pid:
             return
         row.person_id, row.faceless = None, True

@@ -111,15 +111,15 @@ def test_thread_open_events_close_and_video(client: Client, monkeypatch, tmp_pat
         sessionfeed.plan(db, NOW + timedelta(seconds=360))
         kinds = _kinds(db)
         n_cam = db.query(Camera).filter(Camera.record.is_(True),
-                                        Camera.role == "customer").count()  # fmt: skip
-        assert n_cam and kinds == ["open", "album", *["video"] * n_cam, "close"]
+                                        Camera.role.in_(["cashier", "customer"])
+                                        ).count()  # fmt: skip
+        assert n_cam and kinds == ["open", "summary", *["video"] * n_cam, "close"]
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert all(r.reply_to_id == rows[0].id for r in rows[1:])
         opening, listing, close = rows[0].text, rows[1].text, rows[-1].text
-        assert "×2" in listing and listing.count("Mijoz stoldan narsa oldi") == 2
-        assert "Hodisalar</b> (3)" in listing
-        assert "Mehmon #1</b> (1-tashrif)" in opening and "Kassir: aniqlanmadi" in opening
-        assert "oldi-berdi" not in close and "eshikdan chiqdi" in close
+        assert "×2" in listing and listing.count("Mijoz stoldan oldi") == 2
+        assert "Mehmon #1</b> (1-tashrif)" in listing and "Kassir: aniqlanmadi" in listing
+        assert "oldi-berdi" not in listing and "Sessiya yopildi" in listing
         assert "3× stoldan olish" in close
         assert opening.startswith("🟢") and close.startswith("🔴")
         assert all(f"#s{s.id}" in r.text for r in (rows[0], rows[1], rows[-1]))
@@ -154,7 +154,7 @@ def test_replies_wait_for_root_and_use_its_message_id(client: Client, monkeypatc
         _shown(db, s, -50)
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=20))
-        assert _kinds(db) == ["open", "album", "close"]
+        assert _kinds(db) == ["open", "summary", "close"]
 
     sent = []
 
@@ -201,7 +201,7 @@ def test_staff_not_sent_short_unknown_sent_and_no_duplicates(client: Client):
         db.commit()
         # sessiyasi aniqlanmagan hodisa zanjirga tushmaydi: alohida xabar bo'lib ketadi
         assert notify_event(db, e) == 1
-        assert "sessiyasi aniqlanmadi" in db.query(TelegramMessage).one().text
+        assert "sessiyasi yo'q" in db.query(TelegramMessage).one().text
         db.query(TelegramMessage).delete()
         other = _session(db, 10)
         e.session_id = other.id
@@ -224,10 +224,126 @@ def test_group_only_consecutive_same_events():
     t, p = EventType.desk_take, EventType.desk_put
     events = [_ev(t, 0), _ev(t, 100), _ev(p, 110), _ev(t, 120), _ev(t, 400)]
     assert [len(g) for g in sessionfeed.group_events(events, 120)] == [2, 1, 1, 1]
-    lines = sessionfeed.timeline(sessionfeed.group_events(events, 120))
+    lines = [sessionfeed.event_line(g) for g in sessionfeed.group_events(events, 120)]
     assert len(lines) == 4 and "×2" in lines[0] and "×" not in lines[1]
-    cut = sessionfeed.timeline(sessionfeed.group_events(events, 0), limit=80)
-    assert cut[-1].startswith("… yana")
+    # qo'l uchrashuvlari orasi 2 s dan ko'p bo'lsa alohida (salomlashish, keyin pul)
+    h = EventType.hand_contact
+    assert len(sessionfeed.group_events([_ev(h, 0), _ev(h, 1), _ev(h, 30)], 120)) == 2
+
+
+def test_event_lines_say_who_gave_and_which_camera_saw():
+    def line(kind, **data):
+        e = _ev(EventType(kind), 0)
+        e.data = data
+        return sessionfeed.event_line([e], {5: "Vali"})
+
+    both = {"views": ["cashier", "customer"]}
+    assert line("hand_contact", from_role="cashier", **both).endswith(
+        "Qo'llar uchrashdi (ikkala kamera tasdiqladi)")
+    assert "faqat mijoz kamerasi" in line("handshake", views=["customer"])
+    odd = line("money_transfer", from_role="other", giver_person_id=5, **both)
+    assert "⚠️ Pul oldi-berdi" in odd and "bergan: kassir emas (Vali)" in odd
+    assert line("desk_pass", from_role="cashier", to_role="customer").endswith(
+        "Stol orqali: kassirdan mijozga")
+    assert "kimniki ekani noaniq" in line("desk_take", to_role="customer", ambiguous=True)
+
+
+@requires_db
+def test_meets_carry_buttons_and_label_comes_back(client: Client, monkeypatch, tmp_path):
+    """Uchrashuv xabari ostidagi tugma: hodisa turi, baholash va namunalar yangilanadi."""
+    from app.notify.telegram import poll_updates
+    from app.storage.models import EventReview, LabelSample
+
+    monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
+    with SessionLocal() as db:
+        _setup(db, send_video=False)
+        s = _session(db, 100, till=1)
+        s.status, s.ended_at = SessionStatus.closed, NOW
+        e = Event(type=EventType.hand_contact, at=NOW - timedelta(seconds=90), session_id=s.id,
+                  status=EventStatus.confirmed, data={"views": ["cashier"]})  # fmt: skip
+        db.add(e)
+        db.flush()
+        for kind in ("hand", "video"):
+            db.add(LabelSample(kind=kind, event_id=e.id, at=NOW, image_path="x", data_path="x"))
+        db.commit()
+        sessionfeed.plan(db, NOW + timedelta(seconds=20))
+        assert _kinds(db) == ["open", "summary", "meet", "close"]
+        row = db.query(TelegramMessage).filter_by(kind="meet").one()
+        eid, mid = e.id, row.id
+
+    calls, updates = [], []
+
+    def api(req):
+        method = req.url.path.rsplit("/", 1)[-1]
+        calls.append((method, req.content.decode(errors="replace")))
+        result = updates if method == "getUpdates" else {"message_id": 900 + len(calls)}
+        return httpx.Response(200, json={"ok": True, "result": result})
+
+    http = httpx.Client(transport=httpx.MockTransport(api))
+    with SessionLocal() as db:
+        for _ in range(3):
+            process_queue(db, http)
+    assert any("inline_keyboard" in b and f"lbl%3A{mid}%3Am" in b for _m, b in calls)
+
+    def press(code, chat=42, uid=1):
+        updates[:] = [{"update_id": uid, "callback_query": {
+            "id": "q", "data": f"lbl:{mid}:{code}", "from": {"first_name": "Aziz"},
+            "message": {"message_id": 5, "chat": {"id": chat}}}}]  # fmt: skip
+        calls.clear()
+        with SessionLocal() as db:
+            poll_updates(db, http)
+        return [b for m, b in calls if m == "answerCallbackQuery"][0]
+
+    assert "ruxsat" in press("m", chat=77, uid=1)  # ruxsatsiz chat
+    with SessionLocal() as db:
+        assert db.get(Event, eid).type is EventType.hand_contact
+    press("m", uid=2)
+    with SessionLocal() as db:
+        got = db.get(Event, eid)
+        assert got.type is EventType.money_transfer and got.status is EventStatus.changed
+        assert {x.label for x in db.query(LabelSample)} == {"pul_berish"}
+        assert "Aziz" in db.query(EventReview).one().comment
+    assert any(m == "editMessageReplyMarkup" for m, _b in calls)
+    press("x", uid=3)  # fikridan qaytdi: hodisa emas
+    with SessionLocal() as db:
+        got = db.get(Event, eid)
+        assert got.type is EventType.hand_contact and got.status is EventStatus.rejected
+        assert {x.label for x in db.query(LabelSample)} == {"hodisa_emas"}
+    press("h", uid=4)
+    with SessionLocal() as db:
+        got = db.get(Event, eid)
+        assert got.type is EventType.handshake and got.status is EventStatus.changed
+
+
+@requires_db
+def test_refused_video_becomes_a_note_and_chain_goes_on(client: Client, monkeypatch, tmp_path):
+    monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
+    clip = tmp_path / "v.mp4"
+    clip.write_bytes(b"x")
+    with SessionLocal() as db:
+        _setup(db)
+        s = _session(db, 100)
+        s.status, s.ended_at = SessionStatus.closed, NOW
+        _shown(db, s, -50)
+        db.commit()
+        sessionfeed.plan(db, NOW + timedelta(seconds=20))
+        for m in db.query(TelegramMessage).filter_by(kind="video"):
+            m.media_type, m.media_path = "video", str(clip)
+            m.next_try_at = NOW - timedelta(hours=1)
+        db.commit()
+
+    def api(req):
+        if "sendVideo" in str(req.url):
+            return httpx.Response(400, json={"description": "file is too big"})
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
+
+    http = httpx.Client(transport=httpx.MockTransport(api))
+    with SessionLocal() as db:
+        for _ in range(8):
+            process_queue(db, http)
+        rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
+        assert all(m.status.value == "sent" for m in rows)
+        assert all("Video yuborilmadi" in m.text for m in rows if m.kind == "video")
 
 
 @requires_db
@@ -271,29 +387,24 @@ def test_album_money_first_one_picture_per_group(client: Client, monkeypatch, tm
         s.status, s.ended_at = SessionStatus.closed, NOW + timedelta(seconds=80)
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=100))
-        assert _kinds(db) == ["open", "album", "close"]
+        assert _kinds(db) == ["open", "summary", "meet", "album", "close"]
         album = db.query(TelegramMessage).filter_by(kind="album").one()
         photos = album.meta["album"]
-        assert len(photos) == 3  # pul, stoldan olish, stolga qo'yish (takrori va o'tish yo'q)
-        assert photos[0] == str(image) and photos[1] != str(image)  # olish joyi konturli
-        marked = cv2.imread(photos[1])
+        assert len(photos) == 1  # takrori bitta; qo'yish va bir kamerali o'tish yo'q
+        marked = cv2.imread(photos[0])
         assert abs(int(marked[360, 640, 0]) - 90) < 6 and marked[10, 10, 0] < 75
-        text = album.text
-        assert "Kassir: Kassa 1" in db.query(TelegramMessage).filter_by(kind="open").one().text
+        text = db.query(TelegramMessage).filter_by(kind="summary").one().text
+        assert "Kassir: Kassa 1" in text and "Hodisa: pul oldi-berdi" in text
         close = db.query(TelegramMessage).filter_by(kind="close").one().text
-        assert "Pul oldi-berdi" in close and "1× pul uzatish" in close
-        assert "stolga narsa qo'ydi" in text and "chegarasidan" not in text
-        assert "1× stolga qo'yish" in close
-        assert text.index("Pul uzatildi") > text.index("stoldan narsa oldi")  # vaqt tartibida
+        assert "1× pul oldi-berdi" in close and "2× stoldan olish" in close
+        assert "stolga" not in text and "kassir tomoniga" not in text
+        assert text.index("Pul oldi-berdi") > text.index("Mijoz stoldan oldi")  # vaqt tartibida
         http = httpx.Client(transport=httpx.MockTransport(up))
-        for _ in range(3):
+        for _ in range(4):
             process_queue(db, http)
     methods = [m for m, _ in sent]
-    assert methods == ["sendMessage", "sendMediaGroup", "sendMessage"]
-    body = sent[1][1]
-    assert b"attach://p1" in body and b"Hodisalar" in body
-    assert b'"reply_to_message_id"' in body or b"reply_to_message_id" in body
-    assert b"oldi-berdi" in sent[2][1]
+    assert methods == ["sendMessage", "sendMessage", "sendPhoto", "sendPhoto", "sendMessage"]
+    assert b"inline_keyboard" in sent[2][1] and b"reply_to_message_id" in sent[2][1]
 
 
 @requires_db
@@ -324,7 +435,8 @@ def test_close_is_sent_after_all_videos(client: Client, monkeypatch, tmp_path):
         process_queue(db, http)  # video hali tayyor emas
         assert sent == ["sendMessage", "sendMessage"]  # ochildi, hodisalar
         videos = db.query(TelegramMessage).filter_by(kind="video").all()
-        assert {db.get(Camera, m.meta["camera_id"]).role.value for m in videos} == {"customer"}
+        assert {db.get(Camera, m.meta["camera_id"]).role.value for m in videos} == {
+            "cashier", "customer"}  # fmt: skip
         monkeypatch.setattr(sessionfeed, "render", lambda *a, **k: [clip])
         for m in videos:
             m.next_try_at = m.created_at
@@ -454,7 +566,7 @@ def test_only_sessions_with_shown_events_and_video_from_session_start(client: Cl
         video = db.query(TelegramMessage).filter_by(kind="video").first()
         assert video.meta["start"] == busy.started_at.timestamp()
         assert video.meta["end"] == busy.ended_at.timestamp() + 10  # chiqqandan 10 s keyin
-        assert video.text.startswith("🎥 K1") and f"#s{busy.id}" in video.text
+        assert video.text.startswith("🎥 ") and f"#s{busy.id}" in video.text
 
 
 @requires_db
@@ -469,7 +581,7 @@ def test_after_hours_session_is_sent(client: Client, monkeypatch, tmp_path):
                      status=EventStatus.confirmed))  # fmt: skip
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=20))
-        assert _kinds(db) == ["open", "album", "close"]
+        assert _kinds(db) == ["open", "summary", "close"]
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert "Ishdan tashqari vaqt" in rows[0].text
-        assert "Ishdan tashqari vaqtda xonada odam" in rows[1].text
+        assert "Ishdan tashqari vaqtda odam" in rows[1].text

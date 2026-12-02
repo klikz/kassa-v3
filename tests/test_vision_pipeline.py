@@ -64,14 +64,36 @@ def test_pipeline_publishes_and_persists(client: Client):
         )
         pipe.step(batch)
         if f.index == 20:
-            js = json.loads(get_redis().get("kassa:vision:cam-general"))
+            js = json.loads(get_redis().get("kassa3:vision:cam-general"))
             assert js["tracks"][0]["id"] == 1 and len(js["tracks"][0]["kps"]) == 17
     pipe.run(threading.Event(), duration=0.01)  # oxirida flush
     assert w.stats.dropped == 1
-    st = json.loads(get_redis().get("kassa:vision_status:cam-general"))
+    st = json.loads(get_redis().get("kassa3:vision_status:cam-general"))
     assert st["processed"] == w.stats.processed
     with SessionLocal() as db:
-        rows = db.query(TrackRow).all()
-        assert [(r.camera_id, r.local_id) for r in rows] == [("cam-general", 1)]
-        assert rows[0].ended_at is not None
-        assert 1.8 <= rows[0].summary["duration_s"] <= 2.0
+        assert db.query(TrackRow).count() == 0  # sessiyasiz tashrif: trek ham yozilmaydi
+
+
+def test_track_of_a_session_is_stored(client: Client):
+    from datetime import UTC, datetime
+
+    from app.storage.models import PersonSession
+
+    with SessionLocal() as db:
+        s = PersonSession(started_at=datetime.now(UTC))
+        db.add(s)
+        db.commit()
+        sid = s.id
+    w = CameraWorker("cam-general", FakeSource())
+    store = TrackStore()
+    for pk in (sid, sid + 100):  # ikkinchisining sessiyasi yo'q
+        t = w.tracker
+        t.update(np.array([[0, 0, 50, 90, 0.9]], np.float32), 1.0)
+        (tr,) = t.update(np.array([[0, 0, 50, 90, 0.9]], np.float32), 2.0)
+        tr.data["session"] = {"sid": 1, "id": pk}
+        for x in t.flush():
+            store.ended(w, x)
+    store.flush(force=True)
+    with SessionLocal() as db:
+        (row,) = db.query(TrackRow).all()
+        assert row.session_id == sid and row.summary["duration_s"] == 1.0

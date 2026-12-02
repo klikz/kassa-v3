@@ -2,7 +2,7 @@
 
 Pol xaritasi bosqichi (`app/vision/floor.py`) yuzidan tanilgan mehmon kassa stolining kassir
 tomonida qancha turganini sanaydi (`SeatTally`) va Redisga kunlik yig'indi yozadi
-(`kassa:staff_hint:<sana>`, shaxs -> soniya). Panel (`/api/persons/staff-suggestions`) oxirgi
+(`kassa3:staff_hint:<sana>`, shaxs -> soniya). Panel (`/api/persons/staff-suggestions`) oxirgi
 `DAYS` kun yig'indisi `MIN_SECONDS` dan oshganlarni "kassir bo'lishi mumkin" deb taklif qiladi.
 Admin tasdiqlamaguncha hech narsa o'zgarmaydi (rol faqat qo'lda beriladi).
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-KEY = "kassa:staff_hint:"
+KEY = "kassa3:staff_hint:"
 DAYS = 7
 MIN_SECONDS = 600.0  # kamida 10 daqiqa kassir joyida
 MAX_DT = 1.0  # kadrlar orasidagi uzilish shundan katta bo'lsa hisoblanmaydi

@@ -25,6 +25,7 @@ REGISTRY = MODELS_DIR / "registry.json"
 DEFAULTS = {
     "detector": "det_yolox_x_humanart_dyn.onnx",
     "pose": "pose_rtmpose_x_body7_384x288.onnx",
+    "wholebody": "wholebody_rtmw_l_384x288.onnx",
     "face_detector": "face_yunet_2023mar.onnx",
     "face_recognizer": "face_sface_2021dec.onnx",
     "reid": "reid_youtu_2021nov.onnx",

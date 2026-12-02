@@ -72,7 +72,7 @@ class AppearanceStage:
         self.Session = session_factory
         self.settings_loaded = -1e9
         self.redis = redis
-        self.center_key = f"kassa:reid_center:{getattr(extractor.model, 'name', 'reid')}"
+        self.center_key = f"kassa3:reid_center:{getattr(extractor.model, 'name', 'reid')}"
         self.center_saved = 0.0
         self._load_center()
         self.roles = roles or {}

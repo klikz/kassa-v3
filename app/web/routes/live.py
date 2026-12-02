@@ -1,6 +1,6 @@
 """Jonli kuzatuv: kamera MJPEG oqimi (belgilar `vision` da chizilgan) va joriy holat.
 
-Kuzatuvchi roli ham ko'radi. MJPEG oqimi `kassa:live_watch:<kamera>` ni yangilab turadi,
+Kuzatuvchi roli ham ko'radi. MJPEG oqimi `kassa3:live_watch:<kamera>` ni yangilab turadi,
 shunda `vision` faqat ko'rilayotgan kameralar uchun kadr tayyorlaydi.
 """
 
@@ -50,8 +50,8 @@ def live_state(_: CurrentUser, db: Db) -> dict[str, Any]:
     r = get_redis()
     cams = [c.id for c in db.scalars(select(Camera).where(Camera.enabled.is_(True))
                                      .order_by(Camera.id))]  # fmt: skip
-    keys = ([f"kassa:vision:{c}" for c in cams] + [f"kassa:vision_status:{c}" for c in cams]
-            + [f"kassa:cam_health:{c}" for c in cams] + ["kassa:floor"])  # fmt: skip
+    keys = ([f"kassa3:vision:{c}" for c in cams] + [f"kassa3:vision_status:{c}" for c in cams]
+            + [f"kassa3:cam_health:{c}" for c in cams] + ["kassa3:floor"])  # fmt: skip
     vals = r.mget(keys)
     out = {}
     for i, c in enumerate(cams):

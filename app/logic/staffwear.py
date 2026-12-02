@@ -7,7 +7,7 @@ birinchi yuzigacha ham tanilishi mumkin. Xotirani xodim kuzatuvi ishlatadi
 (`app/logic/stafftrack.py`): qayta topish, pol xaritasi orqali o'tish, sovuq start. Ikki xodim
 o'xshash kiyimda bo'lsa (farq yetmasa) `match` hech kimni bermaydi.
 
-Xotira Redis'da (`kassa:staffwear`): vision qayta ishga tushsa ham saqlanadi.
+Xotira Redis'da (`kassa3:staffwear`): vision qayta ishga tushsa ham saqlanadi.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import numpy as np
 
 from app.logic.appearance import AppearanceObs, AppearanceSettings, Profile
 
-KEY = "kassa:staffwear"
+KEY = "kassa3:staffwear"
 GUEST = "mehmon"
 
 

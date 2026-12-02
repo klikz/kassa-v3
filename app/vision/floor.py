@@ -13,7 +13,7 @@ Kalibrovkasi yo'q kamera umumiy trekka qo'shilmaydi. Natija:
   o'zini o'zi kuchaytirmasin);
 - ehtimoliy xodim: yuzidan tanilgan mehmon kassir tomonida qancha turgani sanaladi
   (`app/logic/staffhint.py`), panel uni xodim qilishni taklif qiladi;
-- Redis `kassa:floor` (oxirgi holat) va `kassa:floor` kanali (jonli chizma, T2.7).
+- Redis `kassa3:floor` (oxirgi holat) va `kassa3:floor` kanali (jonli chizma, T2.7).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from app.logic.staffhint import SeatTally
 from app.logic.staffwear import is_staff
 from app.vision.reid import KP_THR, L_ANK, L_HIP, L_SH, R_ANK, R_HIP, R_SH
 
-KEY = "kassa:floor"
+KEY = "kassa3:floor"
 METHOD = "POL"
 DESK_MIN_HITS = 3  # stol tomoni faqat barqaror umumiy trekda
 

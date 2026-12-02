@@ -18,6 +18,7 @@ import json
 import signal
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ API = "https://api.telegram.org"
 MAX_BACKOFF_S = 600
 PER_MINUTE = 20  # Telegram guruh chegarasi
 UPLOAD_TIMEOUT_S = 180
+VIDEO_ATTEMPTS = 4  # shuncha urinishdan keyin video o'rniga matn ketadi
 POLL_LOCK = 0x4B415353  # pg advisory lock: bir vaqtda faqat bitta getUpdates
 ACTIVE_MEMBER = {"member", "administrator", "creator"}
 
@@ -134,13 +136,16 @@ def _album(client: httpx.Client, token: str, base: dict[str, Any], text: str,
 
 def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str | None,
          video: str | None = None, reply_to: int | None = None,
-         album: list[str] | None = None) -> int | None:  # fmt: skip
+         album: list[str] | None = None, markup: dict | None = None
+         ) -> int | None:  # fmt: skip
     """Matn, rasm, albom yoki video yuboradi; Telegram xabar raqamini qaytaradi."""
     if not chat_id:
         raise PermanentError("Chat berilmagan")
     base: dict[str, Any] = {"chat_id": chat_id, "parse_mode": "HTML"}
     if reply_to:
         base |= {"reply_to_message_id": reply_to, "allow_sending_without_reply": True}
+    if markup:
+        base["reply_markup"] = json.dumps(markup)
     photos = [p for p in album or [] if Path(p).is_file()]
     if len(photos) > 1:
         return _album(client, token, base, text, photos)
@@ -156,6 +161,11 @@ def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str |
         with open(video, "rb") as f:
             data = base | {"caption": text[:1024], "supports_streaming": True}
             res = _call(client, token, "sendVideo", data, files={"video": f})
+    elif image and Path(image).is_file() and len(text) > CAPTION_MAX:
+        # matn rasm izohiga sig'maydi: kesilmasin deb alohida xabar
+        first = send(client, token, chat_id, "", image, reply_to=reply_to)
+        _call(client, token, "sendMessage", base | {"text": text[:4096]})
+        return first
     elif image and Path(image).is_file():
         with open(image, "rb") as f:
             data = base | ({"caption": text[:1024]} if text else {})
@@ -205,8 +215,15 @@ def _upsert_chat(
     return row
 
 
-def handle_update(db: Session, cfg: TelegramSettings, upd: dict[str, Any]) -> None:
+def handle_update(db: Session, cfg: TelegramSettings, upd: dict[str, Any],
+                  api: Callable[[str, dict], Any] | None = None) -> None:  # fmt: skip
+    """`api`: bot so'rovi (tugma bosilishiga javob uchun)."""
     now = datetime.now(UTC)
+    if cq := upd.get("callback_query"):
+        from app.notify.labels import handle_callback
+
+        handle_callback(db, cq, api or (lambda _m, _d: None), _who(cq.get("from")) or "noma'lum")
+        return
     if m := upd.get("my_chat_member"):
         row = _upsert_chat(db, cfg, m["chat"], now)
         status = m.get("new_chat_member", {}).get("status", "member")
@@ -247,8 +264,17 @@ def poll_updates(db: Session, client: httpx.Client, timeout: int = 0) -> int:
     data = {
         "offset": st.offset,
         "timeout": timeout,
-        "allowed_updates": '["my_chat_member","message","channel_post"]',
+        "allowed_updates": '["my_chat_member","message","channel_post","callback_query"]',
     }
+
+    def api(method: str, body: dict[str, Any]) -> Any:
+        body = {k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in body.items()}
+        try:
+            return _call(client, cfg.bot_token, method, body)
+        except (PermanentError, ConnectionError, MigratedError) as e:
+            logger.debug("Telegram {}: {}", method, e)  # belgi baribir saqlanadi
+            return None
+
     try:
         updates = _call(client, cfg.bot_token, "getUpdates", data) or []
     except (PermanentError, ConnectionError) as e:
@@ -259,7 +285,7 @@ def poll_updates(db: Session, client: httpx.Client, timeout: int = 0) -> int:
     for upd in updates:
         try:
             with db.begin_nested():
-                handle_update(db, cfg, upd)
+                handle_update(db, cfg, upd, api)
         except Exception as e:  # noqa: BLE001 - bitta buzuq yangilanish navbatni to'xtatmasin
             logger.warning("Telegram yangilanishini o'qib bo'lmadi: {}", e)
         st.offset = max(st.offset, int(upd["update_id"]) + 1)
@@ -321,6 +347,16 @@ def _unsent_before_close(db: Session, close: TelegramMessage) -> bool:
         TelegramMessage.kind != "close").limit(1)) is not None  # fmt: skip
 
 
+def _drop_video(m: TelegramMessage, why: str) -> bool:
+    """Video ketmayapti: zanjir to'xtab qolmasin, o'rniga sababi yoziladi."""
+    if m.media_type != "video":
+        return False
+    m.media_type, m.media_path = None, None
+    m.text += f"\n⚠️ Video yuborilmadi ({why}). Videoni panelda ko'ring."
+    m.next_try_at, m.attempts = datetime.now(UTC), 0
+    return True
+
+
 def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[str, int]:
     """Navbatdagi vaqti kelgan xabarlarni yuboradi."""
     cfg = load_settings(db)
@@ -379,12 +415,18 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
             if m.chat_id and m.chat_id.lstrip("-").isdigit()
             else None
         )
+        markup = None
+        if (m.meta or {}).get("buttons"):
+            from app.notify.labels import keyboard
+
+            markup = keyboard(m.id)
         try:
             m.tg_message_id = send(
                 client, cfg.bot_token, m.chat_id or "", m.text, m.image_path,
                 video=m.media_path if m.media_type == "video" else None,
                 album=(m.meta or {}).get("album"),
-                reply_to=root.tg_message_id if root is not None else None)  # fmt: skip
+                reply_to=root.tg_message_id if root is not None else None,
+                markup=markup)  # fmt: skip
             recent[m.chat_id] += 1
             m.status = TelegramStatus.sent
             m.sent_at = datetime.now(UTC)
@@ -403,6 +445,12 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
             stats["retry"] += 1
             waiting.add(m.chat_id)
         except PermanentError as e:
+            if _drop_video(m, "Telegram qabul qilmadi"):
+                m.last_error = str(e)
+                stats["retry"] += 1
+                waiting.add(m.chat_id)
+                db.commit()
+                continue
             m.status = TelegramStatus.failed
             m.last_error = str(e)
             if chat:
@@ -414,6 +462,8 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
             delay = min(15 * 2 ** (m.attempts - 1), MAX_BACKOFF_S)
             m.next_try_at = datetime.now(UTC) + timedelta(seconds=delay)
             m.last_error = str(e)
+            if m.attempts >= VIDEO_ATTEMPTS:
+                _drop_video(m, "tarmoq xatosi")
             stats["retry"] += 1
             db.commit()
             break  # tarmoq yo'q: qolganlarini keyingi siklda

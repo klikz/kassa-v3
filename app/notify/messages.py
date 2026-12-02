@@ -19,7 +19,9 @@ TITLES: dict[str, tuple[str, str]] = {
     "after_hours": ("🚨", "Ishdan tashqari vaqtda xonada odam"),
     "desk_take": ("⚠️", "Mijoz stoldan narsa oldi"),
     "desk_put": ("📥", "Mijoz stolga narsa qo'ydi"),
+    "desk_pass": ("↔️", "Stol orqali o'tkazildi"),
     "desk_cross": ("⚠️", "Stol chegarasidan o'tildi"),
+    "stranger": ("🚨", "Xodim bo'lmagan odam kassir joyida"),
     "hand_contact": ("✋", "Qo'llar uchrashdi"),
     "money_transfer": ("💵", "Pul uzatildi"),
     "handshake": ("🤝", "Qo'l berib ko'rishish"),
@@ -49,7 +51,8 @@ def escape(text: str) -> str:
     return _escape(text, quote=False)
 
 
-ROLE_UZ = {"cashier": "kassir", "customer": "mijoz", None: "noma'lum"}
+ROLE_UZ = {"cashier": "kassir", "customer": "mijoz", "staff": "xodim",
+           "other": "kassir emas", None: "noma'lum"}  # fmt: skip
 
 
 def _dur(s: float) -> str:
@@ -127,6 +130,7 @@ def event_text(
             "hand_contact",
             "desk_take",
             "desk_put",
+            "desk_pass",
             "desk_cross",
             "money_transfer",
             "handshake",
@@ -154,7 +158,8 @@ def event_text(
             lines.append(f"⏱ Davomiyligi: {_dur(data['duration_s'])}")
         if data.get("reason"):
             lines.append(f"ℹ️ {CLOSE.get(data['reason'], data['reason'])}")
-    elif t not in ("session_open", "after_hours") and not t.startswith("camera_") and e.confidence:
+    elif (t not in ("session_open", "after_hours", "stranger") and not t.startswith("camera_")
+          and e.confidence):  # fmt: skip
         lines.append(f"📊 Hodisa ishonchi: {round(e.confidence * 100)}%")
     if panel_url:
         url = _escape(panel_url.rstrip("/"), quote=True)
@@ -175,16 +180,12 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
     camera = db.get(Camera, e.camera_id) if e.camera_id else None
     text = event_text(e, person=person, session=session, camera=camera,
                       panel_url=cfg.panel_url, recovered=recovered)  # fmt: skip
-    # zanjir yoqilgan bo'lsa sessiya va stol hodisalari alohida takror yuborilmaydi; faqat
-    # sessiyasi aniqlanmagan hodisa (zanjirga tushmaydi) alohida xabar bo'lib ketadi
-    # qo'llar uchrashuvi bundan mustasno: har biri rasmi bilan darhol alohida yuboriladi
+    # zanjir yoqilgan bo'lsa sessiya va stol hodisalari (qo'l uchrashuvi ham) sessiya tugagach
+    # zanjirda ketadi; faqat sessiyasi yo'q hodisa (ishdan tashqari xodim) alohida xabar bo'ladi
     if cfg.session_feed and e.type.value in (*FEED_TYPES, "session_open", "session_close"):
-        if e.type.value == "hand_contact":
-            pass
-        elif not orphan(e):
+        if not orphan(e):
             return 0
-        else:
-            text += "\nℹ️ Mijoz sessiyasi aniqlanmadi: alohida xabar"
+        text += "\nℹ️ Mijoz sessiyasi yo'q: alohida xabar"
     msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id)
     return len(msgs)
 

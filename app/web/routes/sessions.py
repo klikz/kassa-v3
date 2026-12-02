@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from app.config import get_settings
+from app.notify.labels import CHOICES, apply_label
+from app.notify.sessionvideo import PART_S
 from app.storage.audit import audit
 from app.storage.models import (
     AppearanceSample,
@@ -24,10 +26,12 @@ from app.storage.models import (
     PersonSession,
     SessionLink,
     SessionStatus,
+    TelegramMessage,
     Track,
     User,
 )
 from app.storage.reviews import apply_review
+from app.storage.videosamples import HAND_EVENTS
 from app.web.deps import AdminUser, CurrentUser, Db
 
 router = APIRouter(prefix="/api", tags=["sessions"])
@@ -72,6 +76,11 @@ class SessionOut(BaseModel):
     split_from_id: int | None
     methods: list[str]
     event_count: int
+    till: int | None
+    cashier_id: int | None
+    cashier_name: str | None
+    entered_at: datetime | None
+    left_at: datetime | None
 
 
 def _session_out(s: PersonSession, names, methods, events) -> SessionOut:
@@ -82,7 +91,9 @@ def _session_out(s: PersonSession, names, methods, events) -> SessionOut:
         close_reason=s.close_reason.value if s.close_reason else None, person_id=s.person_id,
         person_name=n[0] if n else None, person_role=n[1] if n else None, faceless=s.faceless,
         ambiguous=s.ambiguous, split_from_id=s.split_from_id, methods=methods.get(s.id, []),
-        event_count=events.get(s.id, 0),
+        event_count=events.get(s.id, 0), till=s.till, cashier_id=s.cashier_person_id,
+        cashier_name=(names.get(s.cashier_person_id or 0) or (None,))[0],
+        entered_at=s.entered_at, left_at=s.left_at,
     )  # fmt: skip
 
 
@@ -99,6 +110,7 @@ def list_sessions(
     person_id: int | None = None,
     ambiguous: bool | None = None,
     faceless: bool | None = None,
+    till: int | None = None,
     since: Annotated[datetime | None, Query(alias="from")] = None,
     until: Annotated[datetime | None, Query(alias="to")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -111,6 +123,8 @@ def list_sessions(
         conds.append(PersonSession.person_id == person_id)
     if ambiguous is not None:
         conds.append(PersonSession.ambiguous.is_(ambiguous))
+    if till is not None:
+        conds.append(PersonSession.till == till)
     if faceless is not None:
         conds.append(PersonSession.faceless.is_(faceless))
     if since:
@@ -133,7 +147,7 @@ def list_sessions(
                 cur.append(m)
     events = dict(db.execute(select(Event.session_id, func.count()).where(Event.session_id.in_(ids))
                              .group_by(Event.session_id)).all())  # fmt: skip
-    names = _names(db, {r.person_id for r in rows})
+    names = _names(db, {i for r in rows for i in (r.person_id, r.cashier_person_id)})
     return SessionPage(total=total, items=[_session_out(r, names, methods, events) for r in rows])
 
 
@@ -223,7 +237,7 @@ def get_session(sid: int, _: CurrentUser, db: Db) -> SessionDetail:
     events = db.scalars(select(Event).where(Event.session_id == sid).order_by(Event.at)).all()
     users = {u.id: u.username for u in db.scalars(select(User).where(
         User.id.in_({lk.by_user_id for lk in links if lk.by_user_id})))}  # fmt: skip
-    names = _names(db, {s.person_id} | {e.person_id for e in events})
+    names = _names(db, {s.person_id, s.cashier_person_id} | {e.person_id for e in events})
     methods = {sid: list(dict.fromkeys(m for lk in links if not lk.superseded_by_id
                                        for m in lk.methods or []))}  # fmt: skip
     base = _session_out(s, names, methods, {sid: len(events)})
@@ -256,6 +270,7 @@ class VideoOut(BaseModel):
     camera_id: str
     part: int
     size: int
+    start: datetime | None = None  # video boshlangan vaqt (hodisaga o'tish uchun)
 
 
 def _session_videos(sid: int) -> list[Path]:
@@ -267,11 +282,20 @@ def _session_videos(sid: int) -> list[Path]:
 def session_videos(sid: int, _: CurrentUser, db: Db) -> list[VideoOut]:
     """Sessiya videolari (`data/clips/sessions/<id>/`): kamera va qism bo'yicha."""
     _get_session(db, sid)
+    starts = {}
+    for meta in db.scalars(select(TelegramMessage.meta).where(
+            TelegramMessage.session_id == sid, TelegramMessage.kind == "video")):  # fmt: skip
+        if meta and meta.get("camera_id") and meta.get("start"):
+            starts[f"{meta['camera_id']}{meta.get('tag', '')}"] = meta["start"]
     out = []
     for p in _session_videos(sid):
-        m = re.match(r"^(?P<cam>.+?)(?:-\d+)?_(?P<part>\d+)\.mp4$", p.name)
-        out.append(VideoOut(name=p.name, camera_id=m["cam"] if m else p.stem,
-                            part=int(m["part"]) if m else 0, size=p.stat().st_size))
+        m = re.match(r"^(?P<cam>.+?)(?P<tag>-\d+)?_(?P<part>\d+)\.mp4$", p.name)
+        part = int(m["part"]) if m else 0
+        t = starts.get(f"{m['cam']}{m['tag'] or ''}") if m else None
+        # bir oraliq bir necha faylga bo'lingan: keyingilari `PART_S` dan boshlanadi
+        start = None if t is None else datetime.fromtimestamp(t + part * PART_S, UTC)
+        out.append(VideoOut(name=p.name, camera_id=m["cam"] if m else p.stem, part=part,
+                            size=p.stat().st_size, start=start))  # fmt: skip
     return sorted(out, key=lambda v: (v.camera_id, v.part))
 
 
@@ -411,6 +435,50 @@ def review_event(eid: int, body: ReviewIn, p: AdminUser, db: Db) -> EventDetail:
     audit(db, p.user, "event_review", "event", eid, body.model_dump())
     db.commit()
     return get_event(eid, p, db)
+
+
+class LabelIn(BaseModel):
+    code: str  # m: pul, h: salomlashish, o: boshqa, x: xato
+
+
+@router.post("/events/{eid}/label", response_model=EventDetail)
+def label_event(eid: int, body: LabelIn, p: AdminUser, db: Db) -> EventDetail:
+    """Qo'l uchrashuvini belgilash (Telegram tugmalari bilan bir xil)."""
+    e = _get_event(db, eid)
+    if body.code not in CHOICES:
+        raise HTTPException(422, "Noma'lum belgi")
+    if e.type.value not in HAND_EVENTS:
+        raise HTTPException(422, "Faqat qo'l uchrashuvi belgilanadi")
+    apply_label(db, e, body.code, p.user.username, p.user.id)
+    audit(db, p.user, "event_label", "event", eid, {"code": body.code})
+    db.commit()
+    return get_event(eid, p, db)
+
+
+class MissedIn(BaseModel):
+    at: datetime
+    code: str  # m: pul, h: salomlashish, o: boshqa
+
+
+@router.post("/sessions/{sid}/missed", response_model=EventDetail)
+def add_missed(sid: int, body: MissedIn, p: AdminUser, db: Db) -> EventDetail:
+    """Tizim topolmagan qo'l uchrashuvi: admin videodan vaqtini ko'rsatadi (recall uchun)."""
+    s = _get_session(db, sid)
+    kind = (CHOICES.get(body.code) or (None, None, None))[1]
+    if kind is None:
+        raise HTTPException(422, "Noma'lum belgi")
+    if body.at.tzinfo is None:
+        raise HTTPException(422, "Vaqt mintaqasi bilan bo'lsin")
+    if s.ended_at is not None and not (s.started_at <= body.at <= s.ended_at):
+        raise HTTPException(422, "Vaqt sessiya ichida bo'lsin")
+    e = Event(type=EventType(kind), at=body.at, ended_at=body.at, session_id=sid, till=s.till,
+              person_id=s.person_id, confidence=0.0, status=EventStatus.confirmed, silent=True,
+              data={"missed": True, "labelled_by": p.user.username})  # fmt: skip
+    db.add(e)
+    db.flush()
+    audit(db, p.user, "event_missed", "session", sid, {"at": body.at.isoformat(), "kind": kind})
+    db.commit()
+    return get_event(e.id, p, db)
 
 
 class MoveIn(BaseModel):

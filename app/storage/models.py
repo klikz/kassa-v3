@@ -91,12 +91,14 @@ class EventType(enum.StrEnum):
     session_close = "session_close"
     desk_take = "desk_take"  # mijoz stoldan narsa oldi
     desk_put = "desk_put"  # mijoz stolga narsa qo'ydi
+    desk_pass = "desk_pass"  # biri stolga qo'ydi, ikkinchisi oldi
     desk_cross = "desk_cross"  # mijoz kassir tomoniga o'tdi / kassir tomonidan oldi
     hand_contact = "hand_contact"  # model tayyor bo'lguncha
     money_transfer = "money_transfer"
     handshake = "handshake"
     item_transfer = "item_transfer"
     after_hours = "after_hours"
+    stranger = "stranger"  # xodim bo'lmagan odam kassir joyida
     camera_offline = "camera_offline"
     camera_blocked = "camera_blocked"
     camera_frozen = "camera_frozen"
@@ -231,6 +233,13 @@ class PersonSession(Base):
     split_from_id: Mapped[int | None] = mapped_column(ForeignKey("sessions.id"))
     floorplan_id: Mapped[int | None] = mapped_column(ForeignKey("floorplans.id"))
     entry_image_path: Mapped[str | None] = mapped_column(String(512))
+    # kassa sessiyasi (`app/desk`): kassa, kassir va xonaga kirgan / chiqqan vaqt
+    till: Mapped[int | None] = mapped_column(SmallInteger, index=True)
+    cashier_person_id: Mapped[int | None] = mapped_column(
+        ForeignKey("persons.id", ondelete="SET NULL")
+    )
+    entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     links: Mapped[list[SessionLink]] = relationship(back_populates="session")
 

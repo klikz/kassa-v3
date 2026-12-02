@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 function csrfToken(): string {
-  const m = document.cookie.match(/(?:^|;\s*)kassa_csrf=([^;]+)/)
+  const m = document.cookie.match(/(?:^|;\s*)kassa3_csrf=([^;]+)/)
   return m ? decodeURIComponent(m[1]) : ''
 }
 
@@ -190,11 +190,11 @@ export interface AppearanceSettings {
 
 // --- Sessiyalar va hodisalar ---
 export type EventType =
-  | 'session_open' | 'session_close' | 'desk_take' | 'desk_put' | 'desk_cross' | 'hand_contact' | 'money_transfer'
+  | 'session_open' | 'session_close' | 'desk_take' | 'desk_put' | 'desk_pass' | 'desk_cross' | 'stranger' | 'hand_contact' | 'money_transfer'
   | 'handshake' | 'item_transfer' | 'after_hours' | 'camera_offline' | 'camera_blocked' | 'camera_frozen' | 'camera_moved'
 export const eventTypeLabel: Record<EventType, string> = {
-  session_open: 'Sessiya ochildi', session_close: 'Sessiya tugadi', desk_take: 'Mijoz stoldan oldi', desk_put: "Mijoz stolga qo'ydi", desk_cross: 'Stol chegarasidan o\'tish',
-  hand_contact: "Qo'l kontakti", money_transfer: "Pul uzatish", handshake: "Qo'l berib ko'rishish", item_transfer: 'Narsa uzatish',
+  session_open: 'Sessiya ochildi', session_close: 'Sessiya tugadi', desk_take: 'Mijoz stoldan oldi', desk_put: "Mijoz stolga qo'ydi", desk_pass: "Stol orqali o'tkazish", desk_cross: 'Kassir tomoniga o\'tish', stranger: 'Begona odam kassir joyida',
+  hand_contact: "Qo'llar uchrashdi", money_transfer: 'Pul oldi-berdi', handshake: "So'rashish", item_transfer: 'Narsa uzatish',
   after_hours: 'Ishdan tashqari vaqtda', camera_offline: 'Kamera uzildi', camera_blocked: 'Kamera to\'sildi',
   camera_frozen: 'Kadr qotdi', camera_moved: 'Kamera surildi',
 }
@@ -212,6 +212,7 @@ export interface SessionRow {
   id: number; status: 'open' | 'closed'; started_at: string; ended_at: string | null; duration_s: number | null
   close_reason: string | null; person_id: number | null; person_name: string | null; person_role: PersonRole | null
   faceless: boolean; ambiguous: boolean; split_from_id: number | null; methods: string[]; event_count: number
+  till: number | null; cashier_id: number | null; cashier_name: string | null; entered_at: string | null; left_at: string | null
 }
 export interface Review { id?: number; correct: boolean; comment: string; user: string | null; at: string | null; moved_to_session_id: number | null }
 export interface EventRow {
@@ -235,7 +236,29 @@ export interface SessionDetailT extends SessionRow {
   events: EventRow[]
   splits: number[]
 }
-export interface SessionVideoT { name: string; camera_id: string; part: number; size: number }
+export interface SessionVideoT { name: string; camera_id: string; part: number; size: number; start: string | null }
+
+// qo'l uchrashuvini belgilash (Telegram tugmalari bilan bir xil)
+export const HAND_TYPES: EventType[] = ['hand_contact', 'money_transfer', 'handshake', 'item_transfer']
+export const LABEL_CODES: { code: 'm' | 'h' | 'o' | 'x'; label: string; type: EventType | null }[] = [
+  { code: 'm', label: '💵 Pul', type: 'money_transfer' },
+  { code: 'h', label: '🤝 Salomlashish', type: 'handshake' },
+  { code: 'o', label: '📦 Boshqa', type: 'item_transfer' },
+  { code: 'x', label: '❌ Xato', type: null },
+]
+const SEEN: Record<string, string> = { cashier: 'faqat kassir kamerasi', customer: 'faqat mijoz kamerasi' }
+/** Hodisani qaysi kamera ko'rgani va kim bergani (kassir bo'lmasa). */
+export function eventNote(e: EventRow): string {
+  const d = (e.data ?? {}) as { views?: string[]; from_role?: string; missed?: boolean; ambiguous?: boolean; after_hours?: boolean }
+  const out: string[] = []
+  if (d.missed) out.push("qo'lda qo'shilgan")
+  if (d.views?.length) out.push(d.views.length > 1 ? 'ikkala kamera' : SEEN[d.views[0]] ?? '')
+  if (HAND_TYPES.includes(e.type) && d.from_role === 'other') out.push('⚠️ bergan: kassir emas')
+  if (HAND_TYPES.includes(e.type) && d.from_role === 'staff') out.push('bergan: xodim')
+  if (d.ambiguous) out.push('kimniki ekani noaniq')
+  if (d.after_hours) out.push('ishdan tashqari')
+  return out.filter(Boolean).join(' · ')
+}
 export interface Page<T> { total: number; items: T[] }
 export function fmtDuration(s: number | null | undefined) {
   if (s == null) return '—'

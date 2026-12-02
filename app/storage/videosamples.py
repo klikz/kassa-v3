@@ -20,7 +20,7 @@ from app.storage.models import Event, LabelSample
 
 KIND = "video"
 HAND_EVENTS = ("hand_contact", "money_transfer", "handshake", "item_transfer")
-DESK_EVENTS = ("desk_take", "desk_put", "desk_cross")
+DESK_EVENTS = ("desk_take", "desk_put", "desk_pass", "desk_cross")
 
 
 def video_root() -> Path:

@@ -191,7 +191,7 @@ def desk_geometry() -> dict:
     """Rol (kassir/mijoz) uchun hozirgi stol zonalari."""
     from sqlalchemy import select
 
-    from app.logic.desk import DeskGeometry
+    from app.logic.deskgeom import DeskGeometry
     from app.storage.db import SessionLocal
     from app.storage.models import Zone
 

@@ -19,7 +19,7 @@ from app.storage.settings import get_setting
 from app.vision.face2 import combine
 
 MODEL_NAME = "sface-2021dec"
-VERSION_KEY = "kassa:faces_version"
+VERSION_KEY = "kassa3:faces_version"
 # Xodimni ro'yxatga olish: kamida 5 ta yuz va shu rakurslar
 REQUIRED_POSES = ("old", "chap", "o'ng", "yuqori")
 MIN_ENROLL_FACES = 5

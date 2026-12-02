@@ -51,7 +51,7 @@ def test_publish_only_when_watched_and_api(client: Client):
     assert cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR).shape[1] == 960
 
     r.set(
-        "kassa:vision:cam-general",
+        "kassa3:vision:cam-general",
         json.dumps(
             {
                 "size": [640, 360],
@@ -62,7 +62,7 @@ def test_publish_only_when_watched_and_api(client: Client):
             }
         ),
     )
-    r.set("kassa:floor", json.dumps({"ts": 1.0, "tracks": [{"gid": 1, "x": 2, "y": 3}]}))
+    r.set("kassa3:floor", json.dumps({"ts": 1.0, "tracks": [{"gid": 1, "x": 2, "y": 3}]}))
     client.login("admin", "admin123")
     st = client.get("/api/live/state").json()
     cam = st["cameras"]["cam-general"]

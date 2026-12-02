@@ -32,7 +32,7 @@ const GROUP_NAME: Record<Group, string> = { hand: "Qo'l hodisalari", desk: 'Stol
 const nameOf = (g: Group, id: string) => BUTTONS[g].find((b) => b.id === id)?.name ?? id
 const src = (v: Video, cam: string) => `/api/labeling/videos/${v.id}/${cam}`
 
-const TYPES: EventType[] = ['money_transfer', 'handshake', 'item_transfer', 'hand_contact', 'desk_take', 'desk_put', 'desk_cross']
+const TYPES: EventType[] = ['money_transfer', 'handshake', 'item_transfer', 'hand_contact', 'desk_take', 'desk_put', 'desk_pass', 'desk_cross']
 
 function Retype({ v, onDone, disabled }: { v: Video; onDone: (v: Video) => void; disabled: boolean }) {
   const [type, setType] = useState<EventType>(v.event_type === 'money_transfer' ? 'handshake' : 'money_transfer')

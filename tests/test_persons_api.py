@@ -37,14 +37,14 @@ def test_staff_enrollment_flow(client: Client, monkeypatch, tmp_path):
     assert r.json()["enrollment"]["complete"] is False
 
     v = rand_vec()
-    ver0 = int(get_redis().get("kassa:faces_version") or 0)
+    ver0 = int(get_redis().get("kassa3:faces_version") or 0)
     eng.queue = [fake_obs(near(v, 0.9), pose=p) for p in ("old", "chap", "o'ng")]
     eng.queue.append(None)  # yuz topilmagan rasm
     files = [("files", (f"{i}.jpg", _jpg(), "image/jpeg")) for i in range(4)]
     r = client.post(f"/api/persons/{pid}/faces", files=files)
     assert [x["ok"] for x in r.json()] == [True, True, True, False]
     assert r.json()[3]["error"] == "Yuz topilmadi"
-    assert int(get_redis().get("kassa:faces_version")) > ver0
+    assert int(get_redis().get("kassa3:faces_version")) > ver0
 
     # rakursni qo'lda belgilash va sifatsizni rad etish
     eng.queue = [fake_obs(near(v, 0.9)), fake_obs(near(v, 0.9)), fake_obs(v, q=0.05)]
@@ -163,7 +163,9 @@ def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypat
     for i in range(6):  # yangi mehmon uchun 5 ta sifatli kadr
         stage.process("cam-k1-customer", frame, [t2], None, 1000 + i)
     guest = t2.data["person"]
-    assert guest["role"] == "mehmon" and guest["name"].startswith("Mehmon #")
+    assert guest["role"] == "mehmon" and guest["person_id"] < 0  # hali faqat xotirada
+    with SessionLocal() as db:
+        assert db.query(Person).count() == 1
 
     # o'sha mehmon boshqa kamerada qayta ko'rinadi -> yangi shaxs ochilmaydi
     t3 = track(3)
@@ -171,8 +173,28 @@ def test_face_stage_creates_guest_and_recognizes_staff(client: Client, monkeypat
         stage.process("cam-general", frame, [t3], None, 2000 + i)
     assert t3.data["person"]["person_id"] == guest["person_id"]
     with SessionLocal() as db:
-        assert db.query(Person).count() == 2
-        assert db.query(FaceEmbedding).filter_by(person_id=guest["person_id"]).count() >= 3
+        assert db.query(Person).count() == 1
+
+    # hodisasi bo'ldi: `desk` so'radi -> bazaga yoziladi, treklarda raqami o'zgarmaydi
+    from app.vision import guests
+
+    r = get_redis()
+    guests.ask(r, guest["person_id"])
+    stage.process("cam-general", frame, [t3], None, 2010)
+    pid = guests.resolved(r, guest["person_id"])
+    with SessionLocal() as db:
+        assert db.get(Person, pid).name == f"Mehmon #{pid}"
+        assert db.query(FaceEmbedding).filter_by(person_id=pid).count() >= 3
+    stage.reload(force=True)  # galereya bazadan qayta yuklandi: odam ikkita bo'lib qolmaydi
+    stage.process("cam-general", frame, [t3], None, 2011)
+    assert t3.data["person"]["person_id"] == guest["person_id"]
+    assert t3.data["person"]["name"] == f"Mehmon #{pid}"
+    assert guests.resolved(r, guests.new_id()) is None  # noma'lum raqam
+    # uzoq ko'rinmasa unutiladi, bazadagi shaxs haqiqiy raqami bilan qoladi
+    stage.identifier.tracks.clear()
+    stage.process("cam-general", frame, [], None, 2011 + 4 * 3600)
+    stage.reload(force=True)
+    assert pid in stage.gallery.names and guest["person_id"] not in stage.gallery.names
 
 
 def test_merge_moves_faces_sessions_events_and_delete(client: Client, monkeypatch, tmp_path):

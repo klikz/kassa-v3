@@ -3,7 +3,7 @@
 Bazaga bog'liq testlar `TEST_DATABASE_URL` berilganda ishlaydi, aks holda o'tkazib yuboriladi.
 Misol: TEST_DATABASE_URL=postgresql+psycopg://kassa@127.0.0.1:55432/kassa_test uv run pytest
 Redis testlari `TEST_REDIS_URL` (standart: redis://localhost:6379/15) da, har testdan oldin
-faqat `kassa:*` kalitlari o'chiriladi.
+faqat `kassa3:*` kalitlari o'chiriladi.
 """
 
 from __future__ import annotations

@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from app.desk.config import SETTINGS_KEY as DESK_KEY
+from app.desk.config import DeskSettings
 from app.logic.appearance import SETTINGS_KEY as APPEARANCE_KEY
 from app.logic.appearance import AppearanceSettings
 from app.logic.faces import SETTINGS_KEY as FACE_KEY
@@ -283,6 +285,23 @@ def get_staff(_: CurrentUser, db: Db) -> StaffSettings:
 def put_staff(body: StaffSettings, p: AdminUser, db: Db) -> StaffSettings:
     put_setting(db, STAFF_KEY, body)
     audit(db, p.user, "settings_staff", "settings", STAFF_KEY, body.model_dump())
+    db.commit()
+    return body
+
+
+# --- Kassa dvigateli (sessiya va hodisalar) ---------------------------------------
+
+
+@router.get("/desk", response_model=DeskSettings)
+def get_desk(_: CurrentUser, db: Db) -> DeskSettings:
+    return get_setting(db, DESK_KEY, DeskSettings)
+
+
+@router.put("/desk", response_model=DeskSettings)
+def put_desk(body: DeskSettings, p: AdminUser, db: Db) -> DeskSettings:
+    """Ochiq sessiyasi bo'lmagan kassada ~20 s ichida kuchga kiradi."""
+    put_setting(db, DESK_KEY, body)
+    audit(db, p.user, "settings_desk", "settings", DESK_KEY, body.model_dump())
     db.commit()
     return body
 

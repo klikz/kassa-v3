@@ -198,7 +198,7 @@ def test_floor_stage_with_db_calibration(client):
                        ("cam-k1-cashier", frame, [tc], kc[None])], i * 0.1)  # fmt: skip
     assert tg.data["floor"]["gid"] == tc.data["floor"]["gid"]
     assert abs(tg.data["floor"]["x"] - 2.93) < 0.1
-    js = json.loads(get_redis().get("kassa:floor"))
+    js = json.loads(get_redis().get("kassa3:floor"))
     assert len(js["tracks"]) == 1 and js["tracks"][0]["cameras"] == {
         "cam-general": 1, "cam-k1-cashier": 5,
     }  # fmt: skip

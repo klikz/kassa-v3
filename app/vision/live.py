@@ -1,7 +1,7 @@
 """Jonli ko'rinish uchun kadrlar: ramka, ism, sessiya va usul belgisi chizilgan JPEG.
 
 Kadr faqat kimdir shu kamerani ko'rayotgan bo'lsa tayyorlanadi: `web` MJPEG oqimi
-`kassa:live_watch:<kamera>` kalitini yangilab turadi. Kadr `kassa:live_frame:<kamera>` da
+`kassa3:live_watch:<kamera>` kalitini yangilab turadi. Kadr `kassa3:live_frame:<kamera>` da
 (eni 960, sekundiga 10 tagacha). Belgilar shu yerda chiziladi, shuning uchun ramka va tasvir
 doim bir kadrga tegishli (brauzerda alohida chizilsa kechikish farqi bo'ladi).
 """
@@ -14,8 +14,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-WATCH = "kassa:live_watch:"
-FRAME = "kassa:live_frame:"
+WATCH = "kassa3:live_watch:"
+FRAME = "kassa3:live_frame:"
 
 # usul -> rang (BGR)
 COLORS = {

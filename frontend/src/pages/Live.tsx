@@ -160,7 +160,7 @@ function People({ state, only }: { state?: LiveState; only?: string }) {
             <li key={`${cam}-${t.id}`} className="flex items-start justify-between gap-2">
               <div>
                 <div className="font-medium">
-                  {t.person?.person_id ? <Link className="hover:underline" to={`/persons/${t.person.person_id}`}>{t.person.name}</Link> : `Noma'lum #${t.id}`}
+                  {(t.person?.person_id ?? 0) > 0 ? <Link className="hover:underline" to={`/persons/${t.person!.person_id}`}>{t.person!.name}</Link> : `Noma'lum #${t.id}`}
                 </div>
                 {!only && <div className="text-xs text-zinc-500">{cam}</div>}
               </div>

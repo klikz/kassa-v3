@@ -105,3 +105,43 @@ def test_viewer_can_read_but_not_review(client: Client, tmp_path):
     assert client.get(f"/api/sessions/{s1}").status_code == 200
     eid = client.get("/api/events").json()["items"][0]["id"]
     assert client.post(f"/api/events/{eid}/review", json={"correct": True}).status_code == 403
+
+
+def test_till_session_fields_label_and_missed(client: Client):
+    make_user("admin2", UserRole.admin)
+    make_user("kuz", UserRole.viewer)
+    client.login("admin2")
+    start = datetime.now(UTC) - timedelta(minutes=5)
+    with SessionLocal() as db:
+        c = Person(name="Nodira", role=PersonRole.cashier)
+        db.add(c)
+        db.flush()
+        s = PersonSession(started_at=start, ended_at=start + timedelta(minutes=2), till=2,
+                          status=SessionStatus.closed, cashier_person_id=c.id,
+                          entered_at=start - timedelta(seconds=20))  # fmt: skip
+        db.add(s)
+        db.flush()
+        meet = Event(type=EventType.hand_contact, at=start, session_id=s.id)
+        take = Event(type=EventType.desk_take, at=start, session_id=s.id)
+        db.add_all([meet, take])
+        db.commit()
+        sid, eid, tid = s.id, meet.id, take.id
+    d = client.get(f"/api/sessions/{sid}").json()
+    assert (d["till"], d["cashier_name"], d["left_at"]) == (2, "Nodira", None) and d["entered_at"]
+    assert client.get("/api/sessions", params={"till": 1}).json()["total"] == 0
+    assert client.get("/api/sessions", params={"till": 2}).json()["total"] == 1
+    r = client.post(f"/api/events/{eid}/label", json={"code": "m"})
+    assert r.json()["type"] == "money_transfer" and r.json()["reviews"][0]["user"] == "admin2"
+    assert client.post(f"/api/events/{tid}/label", json={"code": "m"}).status_code == 422
+    at = (start + timedelta(seconds=30)).isoformat()
+    r = client.post(f"/api/sessions/{sid}/missed", json={"at": at, "code": "h"})
+    assert r.json()["type"] == "handshake" and r.json()["data"]["missed"]
+    late = (start + timedelta(hours=1)).isoformat()
+    assert client.post(f"/api/sessions/{sid}/missed",
+                       json={"at": late, "code": "h"}).status_code == 422  # fmt: skip
+    cfg = client.get("/api/settings/desk").json()
+    cfg["leave_s"] = 30
+    assert client.put("/api/settings/desk", json=cfg).json()["leave_s"] == 30
+    assert client.put("/api/settings/desk", json={**cfg, "leave_s": -1}).status_code == 422
+    client.login("kuz")
+    assert client.post(f"/api/events/{eid}/label", json={"code": "x"}).status_code == 403

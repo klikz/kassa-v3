@@ -1,12 +1,16 @@
 """`vision` ichidagi yuz bosqichi: treklardan yuz olish, tanish, yangi mehmon ochish.
 
 Har trekdan yuz kadr sayin emas, oraliq bilan olinadi (aniqlanmagan trek 0.25 s, aniqlangani
-1 s). Galereya `kassa:faces_version` o'zgarsa (panelda shaxs qo'shilsa yoki o'chirilsa) yoki 30 s
+1 s). Galereya `kassa3:faces_version` o'zgarsa (panelda shaxs qo'shilsa yoki o'chirilsa) yoki 30 s
 da bir qayta yuklanadi. Qaror qoidalari `app/logic/faces.py` da.
 
 Trekka har siklda `person` (usul `YUZ`) qayta yoziladi: bekor qilingan ism trekda qolib
 ketmaydi; bekor qilingan siklda `face_revoked` belgisi qo'yiladi (pol xaritasi va sessiyalar
 o'sha shaxsni shu trekdan olib tashlaydi). Trekning yuz holati boshqa trekka o'tmaydi.
+
+Yangi yuz bazaga darhol yozilmaydi: vaqtinchalik manfiy raqam bilan xotirada saqlanadi
+(`app/vision/guests.py`) va faqat hodisasi bo'lsa (`materialize`) shaxs bo'ladi. Yozilgandan keyin
+ham shu jarayon ichida vaqtinchalik raqami bilan yuradi (tashrif va umumiy treklar uzilmasin).
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ from app.storage import faces as repo
 from app.storage.models import Person
 from app.vision.face import PROFILE_POSE, FaceEngine, FaceObs
 from app.vision.face2 import combine
+from app.vision.guests import ANSWER, ANSWER_TTL_S, MAX_VECTORS, REQUESTS, Guests
 
 METHOD = "YUZ"
 
@@ -66,6 +71,8 @@ class FaceStage:
         self.version: str | None = None
         self.loaded_at = 0.0
         self.ensemble = False  # ikkala model birga ishlayaptimi
+        self.guests = Guests()
+        self.next_face_id = -1  # xotiradagi (bazasiz) vektorlar raqami
         # faces: solishtirilgan kadrlar (profile: ulardan yon yuz); no_face: kesmada yuz yo'q;
         # rejected: model normasi past (ensa, xira); low_quality: kichik yoki noaniq yuz
         self.stats = dict.fromkeys(("faces", "profile", "matches", "new", "added", "revoked",
@@ -99,6 +106,7 @@ class FaceStage:
                 self.ensemble = ensemble
                 logger.info("Yuz tanish: {}", "SFace + AuraFace" if ensemble else "SFace")
             repo.load_gallery(db, self.gallery, ensemble)
+            self._restore_guests()
             self.identifier.cfg = cfg.for_mode(ensemble)
         # panelda o'chirilgan yoki boshqasiga qo'shilgan shaxs treklarda qolmasin
         for key, tf in list(self.identifier.tracks.items()):
@@ -107,9 +115,96 @@ class FaceStage:
         self.version, self.loaded_at = ver, now
         logger.debug("Yuz galereyasi: {} vektor", len(self.gallery))
 
+    # --- vaqtinchalik mehmonlar -------------------------------------------------------
+
+    def _restore_guests(self) -> None:
+        """Galereya bazadan qayta yuklandi: xotiradagi mehmonlar ustiga qo'shiladi; bazaga
+        yozilganlari shu jarayonda vaqtinchalik raqami bilan qoladi."""
+        g = self.gallery
+        for guest in list(self.guests.pending.values()):
+            tid, pid = guest.temp_id, guest.person_id
+            if pid is None:
+                g.names[tid], g.roles[tid] = "Mehmon (yangi)", "mehmon"
+                for fid, (obs, _cam, _v) in zip(guest.face_ids, guest.samples, strict=True):
+                    g.add(fid, tid, self._vector(obs))
+                continue
+            if pid not in g.names:  # o'chirilgan yoki boshqa shaxsga qo'shilgan
+                self.guests.drop(tid)
+                continue
+            g.names[tid], g.roles[tid] = g.names.pop(pid), g.roles.pop(pid)
+            if pid in g.thresholds:
+                g.thresholds[tid] = g.thresholds.pop(pid)
+            g.person_ids[g.person_ids == pid] = tid
+
+    def _guest_sample(self, guest, obs: FaceObs, camera_id: str) -> None:
+        if len(guest.samples) >= MAX_VECTORS:
+            return
+        fid = self.next_face_id
+        self.next_face_id -= 1
+        vec = self._vector(obs)
+        guest.samples.append((obs, camera_id, vec))
+        guest.face_ids.append(fid)
+        self.gallery.add(fid, guest.temp_id, vec)
+
+    def real_id(self, person_id: int | None) -> int | None:
+        """Bazadagi shaxs raqami; hali yozilmagan mehmonda None."""
+        if person_id is None or person_id > 0:
+            return person_id
+        guest = self.guests.get(person_id)
+        return guest.person_id if guest is not None else None
+
+    def materialize(self, temp_id: int | None, ts: float | None = None) -> int | None:
+        """Vaqtinchalik mehmonni bazaga yozadi (yoki borini qaytaradi)."""
+        if temp_id is None or temp_id > 0:
+            return temp_id
+        guest = self.guests.get(temp_id)
+        if guest is None or self.Session is None:
+            return None
+        if guest.person_id is not None:
+            return guest.person_id
+        when = datetime.fromtimestamp(guest.last_ts if ts is None else ts, UTC)
+        with self.Session() as db:
+            p = repo.create_guest(db, when)
+            for obs, cam, _vec in guest.samples:
+                repo.add_face(db, p.id, obs.vector, quality=obs.quality, pose=obs.pose,
+                              image=obs.aligned, camera_id=cam, source="auto",
+                              vector2=obs.vector2)  # fmt: skip
+            db.commit()
+            guest.person_id = p.id
+            self.gallery.names[temp_id] = p.name
+        self.stats["new"] += 1
+        logger.info("Yangi mehmon bazaga yozildi: {} ({})", self.gallery.names[temp_id], temp_id)
+        return guest.person_id
+
+    def _serve_guests(self) -> None:
+        """`desk` so'ragan shaxslar (hodisasi bo'lgan mehmonlar)."""
+        if self.redis is None:
+            return
+        try:
+            for _ in range(20):
+                raw = self.redis.lpop(REQUESTS)
+                if raw is None:
+                    return
+                tid = int(raw)
+                pid = self.materialize(tid)
+                self.redis.set(f"{ANSWER}{tid}", pid or 0, ex=ANSWER_TTL_S)
+        except Exception as e:  # noqa: BLE001 - Redis uzilsa tahlil to'xtamasin
+            logger.warning("mehmon so'rovi bajarilmadi: {}", e)
+
+    def _expire_guests(self, ts: float) -> None:
+        held = {tf.person_id for tf in self.identifier.tracks.values()}
+        for guest in self.guests.expired(ts, held):
+            self.gallery.remove(guest.face_ids)
+            self.guests.drop(guest.temp_id)
+            for d in (self.gallery.names, self.gallery.roles):
+                d.pop(guest.temp_id, None)
+            self.loaded_at = 0.0  # bazaga yozilgani haqiqiy raqami bilan qayta yuklansin
+
     # --- har sikl -----------------------------------------------------------------
 
     def process(self, camera_id: str, frame: np.ndarray, tracks: list, kps, ts: float) -> None:
+        self._serve_guests()
+        self._expire_guests(ts)
         self.reload()
         now = time.monotonic()
         budget = self.cfg.max_per_cycle
@@ -220,6 +315,8 @@ class FaceStage:
             logger.info("{} trek {}: {} bekor qilindi (yuz {:.2f})", key[0], key[1], name,
                         d.similarity)  # fmt: skip
             return
+        if (guest := self.guests.get(d.person_id or 0)) is not None:
+            guest.last_ts = ts
         if d.kind == "match":
             self.stats["matches"] += 1
             logger.info("{} trek {}: {} (yuz {:.2f})", key[0], key[1], name, d.similarity)
@@ -228,26 +325,31 @@ class FaceStage:
         when = datetime.fromtimestamp(ts, UTC)
         with self.Session() as db:
             if d.kind == "match":
-                p = db.get(Person, d.person_id)
+                pid = self.real_id(d.person_id)
+                p = db.get(Person, pid) if pid is not None else None
                 if p:
                     p.last_seen_at = when
             elif d.kind == "new":
-                p = repo.create_guest(db, when)
+                guest = self.guests.open(ts)
+                tid = guest.temp_id
+                self.gallery.names[tid], self.gallery.roles[tid] = "Mehmon (yangi)", "mehmon"
                 for s in d.samples:
-                    obs, cam = s.payload  # type: ignore[misc]
-                    self._store(db, p.id, obs, cam)
-                self.gallery.names[p.id] = p.name
-                self.gallery.roles[p.id] = p.role.value
-                own = [self.gallery.person_scores(s.vector).get(p.id, 0.0) for s in d.samples]
-                self.identifier.assign(key, p.id, float(np.median(own)), ts)
-                self.stats["new"] += 1
-                logger.info("{} trek {}: yangi mehmon {} (eng yaqin boshqa shaxs {:.2f})",
-                            key[0], key[1], p.name, d.similarity)  # fmt: skip
+                    self._guest_sample(guest, *s.payload)  # type: ignore[misc]
+                own = [self.gallery.person_scores(s.vector).get(tid, 0.0) for s in d.samples]
+                self.identifier.assign(key, tid, float(np.median(own)), ts)
+                logger.info("{} trek {}: yangi yuz {} (eng yaqin boshqa shaxs {:.2f})",
+                            key[0], key[1], tid, d.similarity)  # fmt: skip
             elif d.kind == "add_sample" and d.person_id is not None:
                 obs, cam = d.samples[0].payload  # type: ignore[misc]
-                self._store(db, d.person_id, obs, cam)
+                pid = self.real_id(d.person_id)
+                if pid is None:  # hali bazada yo'q
+                    if (guest := self.guests.get(d.person_id)) is not None:
+                        self._guest_sample(guest, obs, cam)
+                        self.stats["added"] += 1
+                    return
+                self._store(db, pid, obs, cam, d.person_id)
                 cap = self.identifier.cfg.max_auto_vectors
-                if removed := repo.prune_auto_faces(db, d.person_id, cap):
+                if removed := repo.prune_auto_faces(db, pid, cap):
                     self.gallery.remove(removed)
                 self.stats["added"] += 1
             db.commit()
@@ -287,9 +389,12 @@ class FaceStage:
             return  # xodimga umuman o'xshamaydi: qulf xato bo'lishi mumkin
         if self.gallery.similar_to_person(s.vector, pid) >= cfg.add_max_similar:
             return  # takror
+        real = self.real_id(pid)
+        if real is None:
+            return
         with self.Session() as db:
-            self._store(db, pid, s.payload[0], key[0])  # type: ignore[index]
-            if removed := repo.prune_auto_faces(db, pid, cfg.max_auto_vectors):
+            self._store(db, real, s.payload[0], key[0], pid)  # type: ignore[index]
+            if removed := repo.prune_auto_faces(db, real, cfg.max_auto_vectors):
                 self.gallery.remove(removed)
             db.commit()
         self.identifier.last_add[pid] = s.ts
@@ -300,9 +405,10 @@ class FaceStage:
         logger.info("{} trek {}: xodim {} yuzi boshqa kamera tasdig'i bilan saqlandi", key[0],
                     key[1], p.get("name"))  # fmt: skip
 
-    def _store(self, db: Session, person_id: int, obs: FaceObs, camera_id: str) -> None:
+    def _store(self, db: Session, person_id: int, obs: FaceObs, camera_id: str,
+               as_id: int | None = None) -> None:  # fmt: skip
         f = repo.add_face(
             db, person_id, obs.vector, quality=obs.quality, pose=obs.pose, image=obs.aligned,
             camera_id=camera_id, source="auto", vector2=obs.vector2,
         )  # fmt: skip
-        self.gallery.add(f.id, person_id, self._vector(obs))
+        self.gallery.add(f.id, person_id if as_id is None else as_id, self._vector(obs))

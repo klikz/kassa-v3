@@ -44,8 +44,11 @@ class AfterHoursStage:
         clock: Callable[[], datetime] | None = None,
         models: dict[str, str] | None = None,
         activator: Callable[[list[int], float], dict[int, int]] | None = None,
+        resolver: Callable[[int | None], int | None] | None = None,
     ) -> None:
         self.Session = session_factory
+        # vaqtinchalik mehmon -> bazadagi shaxs: ishdan tashqari kelgan odam doim yoziladi
+        self.resolver = resolver or (lambda pid: pid)
         self.activator = activator
         self.seen_at: dict[str, float] = {}  # kalit -> hodisa yozilgan vaqt
         self.models = models or {}
@@ -117,12 +120,13 @@ class AfterHoursStage:
         from app.storage.models import Event, EventType
 
         p = t.data.get("person") or {}
+        pid = self.resolver(p.get("person_id"))
         s = t.data.get("session") or {}
         try:
             with self.Session() as db:
                 e = Event(
                     type=EventType.after_hours, at=datetime.fromtimestamp(ts, UTC), camera_id=cam,
-                    person_id=p.get("person_id"), session_id=s.get("id") if s.get("id") else None,
+                    person_id=pid, session_id=s.get("id") if s.get("id") else None,
                     methods=[p["method"]] if p.get("method") else None,
                     confidence=float(p.get("conf") or 0.0), severity=3,
                     image_path=self._snapshot(frame, t),
@@ -166,8 +170,9 @@ class AfterHoursStage:
                 if e is None:
                     return
                 p = t.data.get("person") or {}
-                if p.get("person_id") and not e.person_id:  # tasdiqdan keyin tanilgan bo'lsa
-                    e.person_id = p["person_id"]
+                pid = self.resolver(p.get("person_id"))
+                if pid and not e.person_id:  # tasdiqdan keyin tanilgan bo'lsa
+                    e.person_id = pid
                     e.methods, e.confidence = [p["method"]], float(p.get("conf") or 0.0)
                 e.data = {**(e.data or {}), "alerted": True, "alert_reason": reason}
                 notify_event(db, e)

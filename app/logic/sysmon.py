@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-GPU_KEY = "kassa:gpu"
+GPU_KEY = "kassa3:gpu"
 FIELDS = "temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,name"
 
 

@@ -55,6 +55,7 @@ class SessionStage:
         self.Session = session_factory
         self.appearance = appearance
         self.manager = manager
+        self.resolver: Callable[[int | None], int | None] | None = None
         self.profiles: dict[int, dict[int, Profile]] = {}  # sid -> gid -> kiyim profili
         self.store = None
         self.loaded = -1e9 if manager is None else float("inf")
@@ -105,6 +106,8 @@ class SessionStage:
         elif fp_id:
             self.store.floorplan_id = fp_id
         self.store.pre_event_s = cfg.pre_event_s
+        if self.resolver is not None:
+            self.store.resolver = self.resolver
         if not doors:
             logger.warning("Chizmada eshik yo'q: sessiyalar hisoblanmaydi")
 

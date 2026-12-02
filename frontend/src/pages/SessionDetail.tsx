@@ -1,29 +1,82 @@
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import {
-  api, closeReasonLabel, eventTypeLabel, fmtDuration, methodLabel, personPath, personRoleLabel,
-  type SessionDetailT, type SessionVideoT,
+  api, closeReasonLabel, eventNote, eventTypeLabel, fmtDuration, HAND_TYPES, LABEL_CODES, methodLabel, personPath, personRoleLabel,
+  type EventRow, type SessionDetailT, type SessionVideoT,
 } from '@/api/client'
+import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
+
+const btn = 'rounded border px-2 py-0.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800'
+const clock = (at: string) => new Date(at).toLocaleTimeString('uz', { hour12: false })
+
+function Labels({ e, sid }: { e: EventRow; sid: number }) {
+  const qc = useQueryClient()
+  const save = useMutation({
+    mutationFn: (code: string) => api(`/api/events/${e.id}/label`, { json: { code } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['session', String(sid)] }),
+  })
+  const chosen = e.status === 'rejected' ? null : e.type
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      {LABEL_CODES.map((l) => {
+        const on = l.type ? chosen === l.type : e.status === 'rejected'
+        return <button key={l.code} disabled={save.isPending} onClick={() => save.mutate(l.code)} className={`${btn} ${on ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950' : ''}`}>{l.label}</button>
+      })}
+      {save.isError && <span className="text-xs text-red-600">{save.error.message}</span>}
+    </div>
+  )
+}
+
+function Missed({ sid, at }: { sid: number; at: () => string | null }) {
+  const qc = useQueryClient()
+  const add = useMutation({
+    mutationFn: (code: string) => {
+      const t = at()
+      if (!t) throw new Error("Avval videoda kerakli joyga o'ting")
+      return api(`/api/sessions/${sid}/missed`, { json: { at: t, code } })
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['session', String(sid)] }),
+  })
+  return (
+    <div>
+      <div className="mb-1 text-xs text-zinc-500">Video shu joyida tizim topolmagan uchrashuv:</div>
+      <div className="flex flex-wrap gap-1">
+        {LABEL_CODES.filter((l) => l.type).map((l) => <button key={l.code} disabled={add.isPending} onClick={() => add.mutate(l.code)} className={btn}>{l.label}</button>)}
+      </div>
+      {add.isError && <div className="text-xs text-red-600">{add.error.message}</div>}
+    </div>
+  )
+}
 
 function VideoCard({ s }: { s: SessionDetailT }) {
   const vq = useQuery({ queryKey: ['session-videos', s.id], queryFn: () => api<SessionVideoT[]>(`/api/sessions/${s.id}/videos`), refetchInterval: 15000 })
   const [sel, setSel] = useState<string | null>(null)
   const ref = useRef<HTMLVideoElement>(null)
+  const isAdmin = useIsAdmin()
   const vids = vq.data ?? []
   const cur = vids.find((v) => v.name === sel) ?? vids[0]
-  // video sessiya boshidan boshlanadi; uzun sessiyada ikki bo'lak bo'lsa vaqt siljishi noaniq
-  const single = vids.filter((v) => v.camera_id === cur?.camera_id).length === 1
-  const t0 = new Date(s.started_at).getTime()
+  // video boshlangan vaqti ma'lum bo'lsa hodisaga o'tish mumkin; uzun sessiya bir necha faylga bo'linadi
+  const t0 = cur?.start ? new Date(cur.start).getTime() : null
   const jump = (at: string) => {
-    const v = ref.current
-    if (!v) return
-    v.currentTime = Math.max(0, (new Date(at).getTime() - t0) / 1000 - 3)
-    void v.play()
+    const t = new Date(at).getTime()
+    const own = vids.filter((v) => v.camera_id === cur?.camera_id && v.start && new Date(v.start).getTime() <= t)
+    const target = own.length ? own.reduce((a, b) => (new Date(a.start!).getTime() > new Date(b.start!).getTime() ? a : b)) : cur
+    if (!target?.start) return
+    const at0 = Math.max(0, (t - new Date(target.start).getTime()) / 1000 - 3)
+    const go = () => {
+      const v = ref.current
+      if (!v) return
+      v.currentTime = at0
+      void v.play()
+    }
+    if (target.name === cur?.name) go()
+    else { setSel(target.name); setTimeout(go, 300) }
   }
+  const now = () => (t0 !== null && ref.current ? new Date(t0 + ref.current.currentTime * 1000).toISOString() : null)
   const rate = (r: number) => { if (ref.current) ref.current.playbackRate = r }
   return (
     <Card className="p-5 lg:col-span-3">
@@ -51,18 +104,20 @@ function VideoCard({ s }: { s: SessionDetailT }) {
                 ))}
               </div>
             </div>
-            {single && s.events.length > 0 && (
+            {t0 !== null && s.events.length > 0 && (
               <div>
                 <div className="mb-1 text-xs text-zinc-500">Hodisaga o'tish</div>
                 <div className="flex flex-col gap-1">
                   {s.events.map((e) => (
                     <button key={e.id} onClick={() => jump(e.at)} className="rounded border px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800">
-                      <span className="text-zinc-500">{new Date(e.at).toLocaleTimeString('uz', { hour12: false })}</span> {eventTypeLabel[e.type]}
+                      <span className="text-zinc-500">{clock(e.at)}</span> {eventTypeLabel[e.type]}
+                      {eventNote(e) && <span className="block text-xs text-zinc-500">{eventNote(e)}</span>}
                     </button>
                   ))}
                 </div>
               </div>
             )}
+            {t0 !== null && isAdmin && s.ended_at && <Missed sid={s.id} at={now} />}
           </div>
         </div>
       )}
@@ -74,6 +129,7 @@ interface Item { at: string; kind: 'link' | 'event' | 'track'; node: React.React
 
 export default function SessionDetail() {
   const { id } = useParams()
+  const isAdmin = useIsAdmin()
   const q = useQuery({ queryKey: ['session', id], queryFn: () => api<SessionDetailT>(`/api/sessions/${id}`), refetchInterval: 10000 })
   if (q.isPending) return <Loading />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />
@@ -104,7 +160,13 @@ export default function SessionDetail() {
     })),
     ...s.events.map((e) => ({
       at: e.at, kind: 'event' as const,
-      node: <Link className="font-medium hover:underline" to={`/events/${e.id}`}>{eventTypeLabel[e.type]}{e.camera_id ? ` · ${e.camera_id}` : ''}</Link>,
+      node: (
+        <div className={e.status === 'rejected' ? 'opacity-60' : ''}>
+          <Link className="font-medium hover:underline" to={`/events/${e.id}`}>{eventTypeLabel[e.type]}</Link>
+          <span className="ml-1 text-xs text-zinc-500">{eventNote(e) || e.camera_id}</span>
+          {isAdmin && HAND_TYPES.includes(e.type) && <Labels e={e} sid={s.id} />}
+        </div>
+      ),
     })),
     ...s.tracks.map((t) => ({
       at: t.started_at, kind: 'track' as const,
@@ -147,6 +209,9 @@ export default function SessionDetail() {
             {s.person_id && s.person_role ? (
               <div><Link className="font-medium hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> <span className="text-zinc-500">({personRoleLabel[s.person_role]})</span></div>
             ) : <div className="text-zinc-500">Yuzi ko'rinmagan (yuzsiz sessiya)</div>}
+            {s.till != null && <div>Kassa: <b>{s.till}-kassa</b></div>}
+            {s.cashier_id && <div>Kassir: <Link className="hover:underline" to={`/staff/${s.cashier_id}`}>{s.cashier_name}</Link></div>}
+            {s.entered_at && <div>Xonaga kirdi: {clock(s.entered_at)}{s.left_at ? `, chiqdi: ${clock(s.left_at)}` : ''}</div>}
             {s.split_from_id && <div>Bo'lingan: <Link className="hover:underline" to={`/sessions/${s.split_from_id}`}>S{s.split_from_id}</Link> dan</div>}
             {s.splits.length > 0 && <div>Undan ajralgan: {s.splits.map((x) => <Link key={x} className="mr-1 hover:underline" to={`/sessions/${x}`}>S{x}</Link>)}</div>}
           </Card>

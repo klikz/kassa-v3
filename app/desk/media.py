@@ -1,0 +1,255 @@
+"""Kassa hodisasining rasmi, kliplari va o'qitish namunalari (fon oqimida).
+
+Rasm `vision` saqlagan aniq kadrdan (`app/desk/frames.py`); u bo'lmasa klipdan. Kontur perception
+logdagi nuqtalardan. Kliplar ikkala kassa kamerasi yozuvidan kesiladi. Hammasi tayyor bo'lgach (yoki
+urinishlar tugagach) hodisa `confirmed` bo'ladi: Telegram zanjiri shuni kutadi.
+"""
+
+from __future__ import annotations
+
+import shutil
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from loguru import logger
+
+from app.desk.frames import nearest
+from app.desk.plog import read_range
+from app.logic import focus
+from app.logic import handfeat as hf
+
+CLIP_PAD_S = 3.0
+FIRST_TRY_S = 4.0  # yozuv diskka tushib ulgursin
+RETRY_S = 10.0
+MAX_TRIES = 9
+OFFSETS = (-0.4, 0.0, 0.4)
+
+
+@dataclass
+class Job:
+    event_id: int
+    kind: str  # bazadagi tur
+    start: float
+    end: float
+    cams: dict[str, str]  # tomon -> kamera
+    views: list[str]
+    tracks: dict[str, list]
+    due: float
+    tries: int = 0
+
+
+def job_of(e, cams: dict[str, str], due: float) -> Job:
+    data = e.data or {}
+    end = (e.ended_at or e.at).timestamp()
+    return Job(e.id, e.type.value, e.at.timestamp(), end, cams, data.get("views") or [],
+               data.get("tracks") or {}, due)  # fmt: skip
+
+
+def moment_times(start: float, end: float) -> list[float]:
+    """Uchrashuvdan olinadigan kadrlar: o'rtasi va undan oldin/keyin."""
+    mid = (start + end) / 2
+    return [mid + o for o in OFFSETS]
+
+
+class MediaWorker:
+    def __init__(
+        self,
+        session_factory: Callable[[], Any],
+        data_dir: Path,
+        plog_root: Path,
+        frames_root: Path,
+        geometry: Callable[[str], Any] | None = None,
+        on_ready: Callable[[Any, Any], None] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.Session = session_factory
+        self.data_dir = Path(data_dir)
+        self.plog_root = Path(plog_root)
+        self.frames_root = Path(frames_root)
+        self.geometry = geometry or (lambda _cam: None)
+        self.on_ready = on_ready
+        self.clock = clock
+        self.jobs: list[Job] = []
+
+    def add(self, job: Job) -> None:
+        self.jobs.append(job)
+
+    def resume(self, cams_of: Callable[[int | None], dict[str, str]]) -> int:
+        """Jarayon to'xtaganda tayyorlanmay qolgan hodisalar."""
+        from sqlalchemy import select
+
+        from app.storage.models import Event, EventStatus
+
+        with self.Session() as db:
+            rows = db.scalars(select(Event).where(Event.status == EventStatus.pending)).all()
+            for e in rows:
+                data = e.data or {}
+                if data.get("desk"):
+                    self.add(job_of(e, cams_of(e.till), 0.0))
+        return len(self.jobs)
+
+    def tick(self) -> int:
+        """Vaqti kelgan ishlar; qaytaradi: tugaganlari soni."""
+        now = self.clock()
+        done = 0
+        for job in [j for j in self.jobs if j.due <= now]:
+            try:
+                finished = self._run(job)
+            except Exception as e:  # noqa: BLE001 - bitta hodisa qolganini to'smasin
+                logger.exception("hodisa {} media xatosi: {}", job.event_id, e)
+                finished = job.tries >= MAX_TRIES
+            if finished:
+                self.jobs.remove(job)
+                done += 1
+        return done
+
+    # --- bitta hodisa -------------------------------------------------------------
+
+    def _run(self, job: Job) -> bool:
+        from app.storage.models import Event, EventStatus
+
+        job.tries += 1
+        last = job.tries >= MAX_TRIES
+        image, marks, people, ready = self._image(job)
+        clips = self._clips(job)
+        complete = ready and len(clips) == len(job.cams)
+        if not complete and not last:
+            job.due = self.clock() + RETRY_S
+            return False
+        samples = []
+        if job.kind == "hand_contact":
+            samples = self._samples(job, people)
+        with self.Session() as db:
+            e = db.get(Event, job.event_id)
+            if e is None or e.status is not EventStatus.pending:
+                return True
+            data = dict(e.data or {})
+            if clips:
+                data["clips"] = clips
+                main = job.cams.get(job.views[0]) if job.views else None
+                e.clip_path = clips.get(main or "") or next(iter(clips.values()))
+            if marks:
+                data["focus"] = marks
+            e.data = data
+            e.image_path = image
+            e.status = EventStatus.confirmed
+            self._label(db, e, samples)
+            if self.on_ready is not None:
+                self.on_ready(db, e)
+            db.commit()
+        logger.info("Hodisa {} ({}) tayyor: rasm {}, klip {}", job.event_id, job.kind,
+                    "bor" if image else "yo'q", len(clips))  # fmt: skip
+        return True
+
+    def _people(self, cam: str, t: float) -> tuple[list[tuple[int, str | None, np.ndarray]], Any]:
+        """Log yozuvidan shu paytdagi odamlar: (trek, rol, 17 nuqta kadrga nisbiy)."""
+        rows = list(read_range(self.plog_root / cam, t - 0.5, t + 0.5))
+        if not rows:
+            return [], None
+        rec = min(rows, key=lambda r: abs(float(r.get("tc") or r["t"]) - t))
+        w, h = rec["wh"]
+        out = []
+        for p in rec.get("people") or []:
+            k = np.array((p.get("kp") or [])[:17], float).reshape(-1, 3)
+            if p.get("id") is None or len(k) < 17:
+                continue
+            k[:, 0] /= w
+            k[:, 1] /= h
+            side = (p.get("who") or {}).get("side")
+            staff = (p.get("who") or {}).get("staff")
+            role = "cashier" if staff or side == "cashier" else side
+            out.append((int(p["id"]), role, k))
+        return out, rec
+
+    def _image(self, job: Job) -> tuple[str | None, list, dict, bool]:
+        """(rasm yo'li, kontur, kameralar bo'yicha kadrlar, hammasi topildimi)."""
+        people: dict[str, list] = {}
+        found: dict[str, tuple[float, Path]] = {}
+        mid = (job.start + job.end) / 2
+        for side in job.views or list(job.cams):
+            cam = job.cams.get(side)
+            hit = nearest(self.frames_root, cam, mid) if cam else None
+            if hit is not None:
+                found[side] = hit
+        for side, cam in job.cams.items():
+            items = []
+            for t in moment_times(job.start, job.end):
+                hit = nearest(self.frames_root, cam, t)
+                if hit is None:
+                    continue
+                who, _rec = self._people(cam, hit[0])
+                items.append((hit[0], hit[1], who))
+            people[side] = items
+        if not found:
+            return None, [], people, False
+        side = next(s for s in (*job.views, *job.cams) if s in found)
+        at, src = found[side]
+        day = datetime.fromtimestamp(job.start).strftime("%Y-%m-%d")
+        out = self.data_dir / "events" / day / f"{uuid.uuid4().hex[:12]}.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, out)
+        marks = self._focus(job, side, at, out)
+        return str(out), marks, people, True
+
+    def _focus(self, job: Job, side: str, at: float, image: Path) -> list:
+        try:
+            who, _rec = self._people(job.cams[side], at)
+            ids = {t for t in job.tracks.get(side) or [] if t is not None}
+            img = cv2.imread(str(image))
+            g = self.geometry(job.cams[side])
+            return focus.regions(
+                job.kind, [(t, k) for t, _r, k in who if not ids or t in ids],
+                (img.shape[1], img.shape[0]), desk=g.desk if g else None,
+                depth=g.cashier_depth if g else None)  # fmt: skip
+        except Exception as e:  # noqa: BLE001 - kontursiz ham hodisa yoziladi
+            logger.warning("hodisa konturi hisoblanmadi: {}", e)
+            return []
+
+    def _clips(self, job: Job) -> dict[str, str]:
+        from app.capture.recorder import cut_clip
+
+        a, b = (datetime.fromtimestamp(x) for x in (job.start - CLIP_PAD_S, job.end + CLIP_PAD_S))
+        day = datetime.fromtimestamp(job.start).strftime("%Y-%m-%d")
+        out = {}
+        for cam in job.cams.values():
+            path = self.data_dir / "clips" / day / f"{job.event_id}_{cam}.mp4"
+            try:
+                if not path.is_file() or job.tries < MAX_TRIES:
+                    out[cam] = str(cut_clip(self.data_dir / "recordings" / cam, a, b, path))
+                else:
+                    out[cam] = str(path)
+            except Exception as e:  # noqa: BLE001 - segment hali yopilmagan bo'lishi mumkin
+                logger.debug("klip hali tayyor emas ({}): {}", cam, e)
+        return out
+
+    def _samples(self, job: Job, people: dict[str, list]) -> list[tuple[str, dict]]:
+        """O'qitish uchun rasm namunalari: har kameradan uchrashuv atrofidagi uch kadr."""
+        out = []
+        for side, items in people.items():
+            frames = [(t, cv2.imread(str(p)), who) for t, p, who in items]
+            try:
+                s = hf.make_sample(frames)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("namuna tayyorlanmadi: {}", e)
+                s = None
+            if s is not None:
+                out.append((job.cams[side], s))
+        return out
+
+    def _label(self, db, e, samples: list[tuple[str, dict]]) -> None:
+        from app.storage.videosamples import add_video_sample
+        from app.vision.labelcapture import save_samples
+
+        try:
+            with db.begin_nested():
+                save_samples(db, e, samples)
+                add_video_sample(db, e)
+        except Exception as ex:  # noqa: BLE001 - namuna saqlanmasa ham hodisa yoziladi
+            logger.warning("o'qitish namunasi saqlanmadi: {}", ex)

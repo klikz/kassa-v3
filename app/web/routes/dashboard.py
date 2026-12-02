@@ -53,8 +53,8 @@ def dashboard(_: CurrentUser, db: Db) -> dict[str, Any]:
     r = get_redis()
     cams = []
     for c in db.scalars(select(Camera).order_by(Camera.till.nulls_first(), Camera.id)):
-        st = r.get(f"kassa:vision_status:{c.id}")
-        hl = r.get(f"kassa:cam_health:{c.id}")
+        st = r.get(f"kassa3:vision_status:{c.id}")
+        hl = r.get(f"kassa3:cam_health:{c.id}")
         st = json.loads(st) if st else None
         cams.append({
             "id": c.id, "name": c.name, "role": c.role.value, "enabled": c.enabled,
@@ -71,7 +71,7 @@ def dashboard(_: CurrentUser, db: Db) -> dict[str, Any]:
     disk = disk_stats(get_settings().data_dir)
     admin = db.scalar(select(User).where(User.username == "admin", User.is_active.is_(True)))
     default_admin = bool(admin and verify_password(admin.password_hash, "admin123"))
-    recorders = {c["id"]: json.loads(r.get(f"kassa:cam_status:{c['id']}") or "{}") for c in cams}
+    recorders = {c["id"]: json.loads(r.get(f"kassa3:cam_status:{c['id']}") or "{}") for c in cams}
     recorders = {k: v for k, v in recorders.items() if "recording" in v}
     system = {"gpu": gpus, "disk": disk,
               "warnings": warnings(disk, gpus, default_admin, recorders)}  # fmt: skip
