@@ -407,6 +407,8 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
     ).all()
     if any(r.kind == "close" for r in rows):
         return 0
+    if not rows and chat.approved_at is not None and s.ended_at < chat.approved_at:
+        return 0  # chatga ruxsat keyin berilgan: eski sessiyalar unga yog'ilmasin
     person = db.get(Person, s.person_id) if s.person_id else None
     if person is not None and person.role is not PersonRole.guest:
         return 0
@@ -508,6 +510,25 @@ def plan(db: Session, now: datetime | None = None) -> int:
 # --- video --------------------------------------------------------------------
 
 
+def _rendered(db: Session, m: TelegramMessage) -> list[Path] | None:
+    """Shu sessiya, kamera va oraliq videosi boshqa chat uchun tayyorlangan bo'lsa uning qismlari.
+    Fayllar bitta papkada bir xil nomli: qayta tayyorlash boshqa chatning hali yuborilmagan
+    videosini o'chirib yozadi (yuborilayotgan payt to'g'ri kelsa video yo'qoladi)."""
+    meta = m.meta or {}
+    key = ("camera_id", "start", "end", "tag")
+    rows = db.scalars(select(TelegramMessage).where(
+        TelegramMessage.session_id == m.session_id, TelegramMessage.kind == "video",
+        TelegramMessage.media_type == "video", TelegramMessage.id != m.id)).all()  # fmt: skip
+    rows = [r for r in rows if all((r.meta or {}).get(k) == meta.get(k) for k in key)]
+    if not rows:
+        return None
+    origin = (rows[0].meta or {}).get("origin")
+    same = sorted((r for r in rows if (r.meta or {}).get("origin") == origin),
+                  key=lambda r: (r.meta or {}).get("part", 0))  # fmt: skip
+    parts = [Path(r.media_path) for r in same if r.media_path]
+    return parts if parts and all(p.is_file() for p in parts) else None
+
+
 def render_one(db: Session) -> bool:
     """Navbatdagi bitta video topshirig'ini bajaradi. Ish bo'lmasa False."""
     now = datetime.now(UTC)
@@ -520,8 +541,9 @@ def render_one(db: Session) -> bool:
     if m is None:
         return False
     meta: dict[str, Any] = m.meta or {}
+    parts = _rendered(db, m)  # boshqa chat uchun tayyorlangani qayta tayyorlanmaydi
     try:
-        parts = render(
+        parts = parts or render(
             get_settings().data_dir / "recordings",
             _session_dir(m.session_id),
             meta["camera_id"],

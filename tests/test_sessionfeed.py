@@ -594,3 +594,89 @@ def test_after_hours_session_is_sent(client: Client, monkeypatch, tmp_path):
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert "Ishdan tashqari vaqt" in rows[0].text
         assert "Ishdan tashqari vaqtda odam" in rows[1].text
+
+
+@requires_db
+def test_new_chat_gets_no_old_sessions(client: Client, monkeypatch, tmp_path):
+    """Keyin ruxsat berilgan chatga undan oldin tugagan sessiyalar yuborilmaydi (12 soatlik
+    hammasi yangi chatga yog'ilib ketardi), keyin tugaganlari ketadi."""
+    monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
+    with SessionLocal() as db:
+        _setup(db, send_video=False)
+        old = _session(db, 600)
+        old.status, old.ended_at = SessionStatus.closed, NOW - timedelta(seconds=500)
+        _shown(db, old, -550)
+        db.add(TelegramChat(chat_id=43, title="Yangi", kind="group",
+                            status=TelegramChatStatus.approved,
+                            approved_at=NOW - timedelta(seconds=100)))  # fmt: skip
+        db.commit()
+        sessionfeed.plan(db, NOW)
+        chats = {m.chat_id for m in db.query(TelegramMessage)}
+        assert chats == {"42"}  # eski sessiya faqat avvaldan bor chatga
+        new = _session(db, 60)
+        new.status, new.ended_at = SessionStatus.closed, NOW - timedelta(seconds=30)
+        _shown(db, new, -50)
+        db.commit()
+        sessionfeed.plan(db, NOW)
+        got = {(m.session_id, m.chat_id) for m in db.query(TelegramMessage).filter_by(kind="close")}
+        assert got == {(old.id, "42"), (new.id, "42"), (new.id, "43")}
+
+
+@requires_db
+def test_approving_a_chat_records_when(client: Client):
+    with SessionLocal() as db:
+        db.add(TelegramChat(chat_id=44, title="P", kind="group"))
+        db.commit()
+        pk = db.query(TelegramChat).filter_by(chat_id=44).one().id
+    client.login("admin", "admin123")
+    r = client.patch(f"/api/settings/telegram/chats/{pk}", json={"status": "approved"})
+    assert r.status_code == 200
+    with SessionLocal() as db:
+        first = db.get(TelegramChat, pk).approved_at
+        assert first is not None and abs((first - datetime.now(UTC)).total_seconds()) < 60
+    client.patch(f"/api/settings/telegram/chats/{pk}", json={"status": "approved"})
+    with SessionLocal() as db:
+        assert db.get(TelegramChat, pk).approved_at == first  # qayta saqlash vaqtni surmaydi
+
+
+@requires_db
+def test_video_is_rendered_once_for_all_chats(client: Client, monkeypatch, tmp_path):
+    """Ikki chat: video bir marta tayyorlanadi. Qayta tayyorlash bir xil nomli fayllarni o'chirib
+    yozadi va birinchi chatning hali yuborilmagan videosi yo'qolishi mumkin edi."""
+    monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
+    calls = []
+
+    def fake_render(rec, out, cam, start, end, tag=""):
+        calls.append(cam)
+        out.mkdir(parents=True, exist_ok=True)
+        for old in out.glob(f"{cam}{tag}_*.mp4"):
+            old.unlink()
+        parts = [out / f"{cam}{tag}_{i:02d}.mp4" for i in range(2)]
+        for p in parts:
+            p.write_bytes(f"{len(calls)}".encode())
+        return parts
+
+    monkeypatch.setattr(sessionfeed, "render", fake_render)
+    with SessionLocal() as db:
+        _setup(db)
+        db.add(TelegramChat(chat_id=43, title="Ikkinchi", kind="group",
+                            status=TelegramChatStatus.approved))  # fmt: skip
+        s = _session(db, 100)
+        s.status, s.ended_at = SessionStatus.closed, NOW - timedelta(seconds=60)
+        _shown(db, s, -50)
+        db.commit()
+        sessionfeed.plan(db, NOW)
+        for m in db.query(TelegramMessage).filter_by(media_type="render"):
+            m.next_try_at = NOW - timedelta(hours=1)
+        db.commit()
+        while sessionfeed.render_one(db):
+            pass
+        cams = {m.meta["camera_id"] for m in db.query(TelegramMessage).filter_by(kind="video")}
+        assert sorted(calls) == sorted(cams)  # har kamera bir marta
+        videos = db.query(TelegramMessage).filter_by(kind="video").all()
+        by_chat = {}
+        for v in videos:
+            assert v.media_type == "video"
+            by_chat.setdefault(v.chat_id, set()).add(v.media_path)
+        assert by_chat["42"] == by_chat["43"] and len(by_chat["42"]) == 2 * len(cams)
+        assert {v.meta["part"] for v in videos} == {0, 1}

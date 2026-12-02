@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -201,9 +201,10 @@ def update_chat(chat_pk: int, body: ChatIn, p: AdminUser, db: Db) -> ChatOut:
     c = _get_chat(db, chat_pk)
     changes = body.model_dump(exclude_none=True, mode="json")
     if body.status is not None:
-        c.status = body.status
-        if body.status == TelegramChatStatus.approved:
+        if body.status == TelegramChatStatus.approved and c.status != body.status:
             c.approved_by_user_id = p.user.id
+            c.approved_at = datetime.now(UTC)
+        c.status = body.status
     audit(db, p.user, "telegram_chat_update", "telegram_chat", c.chat_id,
           {"title": c.title, **changes})  # fmt: skip
     db.commit()
