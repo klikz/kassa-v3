@@ -84,3 +84,26 @@ def test_collect_label_and_purge(client: Client, root):
         db.commit()
         assert [s.id for s in db.query(LabelSample).filter_by(kind="video")] == [ids[0]]
     assert len(list((root / "video").iterdir())) == 1
+
+
+def test_retype_wrong_event(client: Client, root):
+    with SessionLocal() as db:
+        e = _event(db, root, EventType.desk_cross)
+        sample = videosamples.add_video_sample(db, e)
+        db.commit()
+        sid, eid = sample.id, e.id
+    client.login("admin", "admin123")
+    url = f"/api/labeling/videos/{sid}/type"
+    assert client.put(url, json={"event_type": "session_open"}).status_code == 422
+    r = client.put(url, json={"event_type": "money_transfer"})
+    assert r.status_code == 200
+    out = r.json()
+    got = (out["event_type"], out["group"], out["label"])
+    assert got == ("money_transfer", "hand", "pul_berish")
+    with SessionLocal() as db:
+        ev = db.get(Event, eid)
+        assert ev.type is EventType.money_transfer and ev.status is EventStatus.changed
+        assert ev.data["retyped_from"] == "desk_cross" and ev.severity == 3
+    # belgilangan: qo'l guruhida "pul_berish" deb hisoblanadi
+    counts = client.get("/api/labeling/videos?state=labeled").json()["counts"]
+    assert counts["hand"] == {"pul_berish": 1}

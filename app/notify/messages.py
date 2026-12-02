@@ -20,7 +20,7 @@ TITLES: dict[str, tuple[str, str]] = {
     "desk_take": ("⚠️", "Mijoz stoldan narsa oldi"),
     "desk_put": ("📥", "Mijoz stolga narsa qo'ydi"),
     "desk_cross": ("⚠️", "Stol chegarasidan o'tildi"),
-    "hand_contact": ("✋", "Qo'l kontakti"),
+    "hand_contact": ("✋", "Qo'llar uchrashdi"),
     "money_transfer": ("💵", "Pul uzatildi"),
     "handshake": ("🤝", "Qo'l berib ko'rishish"),
     "item_transfer": ("📦", "Narsa uzatildi"),
@@ -169,8 +169,6 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
     from app.notify.telegram import enqueue, load_settings
 
     cfg = load_settings(db)
-    if not cfg.enabled or cfg.silent_mode:
-        e.silent = True  # ovozsiz rejim (T6.1): yoziladi, xabar ketmaydi
     session = db.get(PersonSession, e.session_id) if e.session_id else None
     pid = e.person_id or (session.person_id if session else None)
     person = db.get(Person, pid) if pid else None
@@ -179,10 +177,14 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
                       panel_url=cfg.panel_url, recovered=recovered)  # fmt: skip
     # zanjir yoqilgan bo'lsa sessiya va stol hodisalari alohida takror yuborilmaydi; faqat
     # sessiyasi aniqlanmagan hodisa (zanjirga tushmaydi) alohida xabar bo'lib ketadi
+    # qo'llar uchrashuvi bundan mustasno: har biri rasmi bilan darhol alohida yuboriladi
     if cfg.session_feed and e.type.value in (*FEED_TYPES, "session_open", "session_close"):
-        if not orphan(e):
+        if e.type.value == "hand_contact":
+            pass
+        elif not orphan(e):
             return 0
-        text += "\nℹ️ Mijoz sessiyasi aniqlanmadi: alohida xabar"
+        else:
+            text += "\nℹ️ Mijoz sessiyasi aniqlanmadi: alohida xabar"
     msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id)
     return len(msgs)
 

@@ -21,9 +21,9 @@ from sqlalchemy import func, select
 
 from app.logic.handfeat import HAND_CLASSES, LABEL_UZ, LABELS
 from app.storage.audit import audit
-from app.storage.models import Event, LabelSample, User
+from app.storage.models import Event, EventStatus, EventType, LabelSample, User
 from app.storage.reviews import apply_review
-from app.storage.videosamples import HAND_EVENTS, KIND, video_root
+from app.storage.videosamples import DESK_EVENTS, HAND_EVENTS, KIND, video_root
 from app.web.deps import AdminUser, CurrentUser, Db
 from app.web.routes.sessions import _file
 from app.web.routes.staged import make_preview
@@ -235,6 +235,48 @@ def video_file(sid: int, camera_id: str, _: CurrentUser, db: Db) -> FileResponse
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, "Videoni ko'rishga tayyorlab bo'lmadi") from e
     return FileResponse(out, media_type="video/mp4", headers={"Cache-Control": "private"})
+
+
+class TypeIn(BaseModel):
+    event_type: str
+
+
+# hodisa turi o'zgartirilganda videoning belgisi (qo'l hodisasi bo'lib qolsa)
+TYPE_LABEL = {"money_transfer": "pul_berish", "handshake": "qol_berish",
+              "item_transfer": "boshqa_buyum"}  # fmt: skip
+SEVERITY = {"desk_cross": 3, "desk_take": 2, "desk_put": 1, "hand_contact": 2,
+            "money_transfer": 3}  # fmt: skip
+
+
+@router.put("/videos/{sid}/type", response_model=VideoOut)
+def retype_video(sid: int, body: TypeIn, p: AdminUser, db: Db) -> VideoOut:
+    """Hodisa noto'g'ri aniqlangan bo'lsa: haqiqiy turini belgilash (masalan stol chegarasidan
+    o'tish -> pul uzatish). Hodisa tasdiqlangan holatga o'tadi, eski turi `data.retyped_from`
+    da qoladi; qo'l hodisasi bo'lib qolsa videoga mos belgi qo'yiladi."""
+    s = _video(db, sid)
+    e = db.get(Event, s.event_id) if s.event_id else None
+    if e is None:
+        raise HTTPException(409, "Videoning hodisasi yo'q")
+    if body.event_type not in HAND_EVENTS + DESK_EVENTS:
+        raise HTTPException(422, "Noma'lum hodisa turi")
+    old = e.type.value
+    if body.event_type != old:
+        e.type = EventType(body.event_type)
+        e.severity = SEVERITY.get(body.event_type, 1)
+        e.status = EventStatus.changed
+        e.data = {**(e.data or {}), "retyped_from": (e.data or {}).get("retyped_from", old)}
+        apply_review(db, e, p.user.id, True, f"tur o'zgartirildi: {old} -> {body.event_type}")
+        e.status = EventStatus.changed
+    s.meta = {**(s.meta or {}), "event_type": body.event_type, "status": e.status.value}
+    label = TYPE_LABEL.get(body.event_type)
+    group = _group(body.event_type)
+    s.label = label if group == "hand" else ("togri" if body.event_type in DESK_EVENTS else None)
+    s.labeled_at = datetime.now(UTC) if s.label else None
+    s.labeled_by_user_id = p.user.id if s.label else None
+    audit(db, p.user, "retype_video", "label_sample", sid, {"from": old, "to": body.event_type})
+    db.commit()
+    events, users = _lookups(db, [s])
+    return _video_out(s, events, users)
 
 
 @router.put("/videos/{sid}", response_model=VideoOut)

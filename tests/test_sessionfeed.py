@@ -59,7 +59,7 @@ def test_render_makes_h264_parts(tmp_path, monkeypatch):
 
 def _setup(db, **cfg):
     put_setting(db, "telegram", TelegramSettings(
-        enabled=True, silent_mode=False, bot_token="T", bot_id=1, **cfg))  # fmt: skip
+        bot_token="T", bot_id=1, **cfg))  # fmt: skip
     put_setting(db, sessionfeed.STATE_KEY,
                 sessionfeed.FeedState(since=NOW - timedelta(hours=1)))  # fmt: skip
     db.add(TelegramChat(chat_id=42, title="G", kind="group", status=TelegramChatStatus.approved,
@@ -210,7 +210,7 @@ def test_staff_not_sent_short_unknown_sent_and_no_duplicates(client: Client):
         e.session_id = None
         db.commit()
         put_setting(db, "telegram", TelegramSettings(
-            enabled=True, silent_mode=False, bot_token="T", session_feed=False))  # fmt: skip
+            bot_token="T", session_feed=False))  # fmt: skip
         db.commit()
         assert notify_event(db, e) == 1  # zanjir o'chiq: eskicha
         assert sessionfeed.plan(db, NOW) == 0

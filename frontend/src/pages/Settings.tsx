@@ -7,8 +7,6 @@ import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 
 interface TelegramOut {
-  enabled: boolean
-  silent_mode: boolean
   panel_url: string
   session_feed: boolean
   send_video: boolean
@@ -133,7 +131,7 @@ function BotCard({ data }: { data: TelegramOut }) {
 
 function Notifications({ data }: { data: TelegramOut }) {
   const qc = useQueryClient()
-  const [f, setF] = useState({ enabled: data.enabled, silent_mode: data.silent_mode, panel_url: data.panel_url, session_feed: data.session_feed, send_video: data.send_video, event_gap_s: data.event_gap_s })
+  const [f, setF] = useState({ panel_url: data.panel_url, session_feed: data.session_feed, send_video: data.send_video, event_gap_s: data.event_gap_s })
   const save = useMutation({
     mutationFn: () => api<TelegramOut>('/api/settings/telegram', { method: 'PUT', json: f }),
     onSuccess: (d) => qc.setQueryData(KEY, d),
@@ -142,10 +140,8 @@ function Notifications({ data }: { data: TelegramOut }) {
     <Card className="space-y-4 p-5">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Xabar yuborish</h2>
-        {f.silent_mode ? <Badge tone="amber">Ovozsiz rejim</Badge> : f.enabled ? <Badge tone="green">Yoqilgan</Badge> : <Badge>O'chiq</Badge>}
+        <Badge tone="green">Doimiy yoqilgan</Badge>
       </div>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Xabar yuborish yoqilgan</label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.silent_mode} onChange={(e) => setF({ ...f, silent_mode: e.target.checked })} /> Ovozsiz rejim (hodisalar faqat yoziladi, xabar ketmaydi)</label>
       <div className="space-y-2 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
         <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={f.session_feed} onChange={(e) => setF({ ...f, session_feed: e.target.checked })} /> Mijoz sessiyasi zanjiri</label>
         <p className="text-xs text-zinc-500">Ruxsat berilgan chatlarga: ochildi (yuz rasmi), javob sifatida hodisalar, tugadi va mijoz yuzi ko'rinadigan kameradan video. Yuz rasmlari va videolar Telegram serverlariga yuboriladi.</p>

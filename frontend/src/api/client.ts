@@ -235,6 +235,7 @@ export interface SessionDetailT extends SessionRow {
   events: EventRow[]
   splits: number[]
 }
+export interface SessionVideoT { name: string; camera_id: string; part: number; size: number }
 export interface Page<T> { total: number; items: T[] }
 export function fmtDuration(s: number | null | undefined) {
   if (s == null) return '—'

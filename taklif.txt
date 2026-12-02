@@ -1,0 +1,93 @@
+# Vazifa: `kassa-v2` sessiya boshqaruvi, hodisa bog'lash (correlation) va 3 kamerali video eksport logikasini qayta ishlash
+
+Loyihadagi mavjud arxitektura va fayl tuzilmasiga tayangan holda (`app/logic/`, `app/vision/`, `app/storage/`, `app/capture/`, `app/notify/`, `app/web/`, `tests/`), quyidagi 5 ta biznes talabni to'liq ta'minlaydigan o'zgarishlarni amalga oshir.
+
+---
+
+## Biznes talablar va qabul mezonlari
+
+1. **3 kamera rollari:**
+   - `Cam-Client` (`role="customer"`, masalan `cam-k1-customer`): asosiy hodisalar kamerasi (oldi-berdi, qo'l berib so'rashish, stoldan olish). Hodisa birlashtirishda (`combine`) va egasini aniqlashda ustuvor manba bo'lishi kerak.
+   - `Cam-Cashier` (`role="cashier"`, masalan `cam-k1-cashier`): kassir harakati va kassa stolining ichki tomoni.
+   - `Cam-Overview` (`role="general"`, masalan `cam-general`): kirish, xonadagi harakat va chiqish.
+2. **Pass-through discard (keraksiz tashriflardan hech narsa qolmasin):**
+   - Mijoz xonaga shunchaki kirib, hech qanday trigger hodisa qilmay chiqib ketsa:
+     - DB da `PersonSession` yaratilmasin;
+     - DB da yangi `Person` (`Mehmon #N`) va `FaceEmbedding` fayllari yaratilmasin (faqat allaqachon DB da bor shaxs tanilishi mumkin; yangi mehmon esa faqat xotirada vaqtinchalik saqlansin va sessiya tasdiqlangandagina DB ga yozilsin);
+     - DB dagi `tracks` jadvaliga ham bunday tashrif treklari yozilmasin;
+     - Video segmentlar saqlanib qolmasin va eksport qilinmasin.
+3. **Trigger hodisalar (sessiyani faqat shular ochadi/tasdiqlaydi):**
+   - Faqat:
+     a) kassir bilan qo'l berib so'rashish (`handshake`),
+     b) pul yoki buyum oldi-berdisi (`money_transfer`, `item_transfer`, kassir bilan `hand_contact`),
+     c) stoldan narsa olish (`desk_take` yoki `desk_cross` + `stage2_result.item_taken=True`).
+   - `desk_put` (stoldan olishsiz shunchaki narsa qo'yish) sessiya ochmasin!
+   - Tasdiqlangan sessiyaning `started_at` vaqti `event_at - pre_event_s` EMAS, odamning xonaga kirgan haqiqiy vaqti (`entry_ts`, ya'ni `min(entry_ts, event_at - pre_event_s)`) bo'lishi kerak.
+4. **Out-of-order exit (ketma-ket kirish, teskari tartibda chiqish):**
+   - `Mijoz-1` kirib, keyin `Mijoz-2` kirsa va `Mijoz-2` birinchi bo'lib chiqib ketsa, har birining `person_id` va `session_id` si mustaqil saqlansin; `Mijoz-2` ning chiqishi `Mijoz-1` ni yopmasin va videolari aralashmasin.
+5. **3 kamerali video eksport:**
+   - Tasdiqlangan sessiya yakunlanganda (`ended_at` qotirilganda), Telegram yoqilgan-yoqilmaganidan qat'i nazar (`silent_mode=True` da ham!), `[started_at - pre_s, ended_at + post_s]` oralig'idagi **barcha 3 ta kamera** (`cam-general`, `cam-k1-customer`, `cam-k1-cashier`) videolari bitta `session_id` ostida `data/clips/sessions/<session_id>/<camera_id>.mp4` ga kesilib saqlansin va `PersonSession` da saqlansin.
+
+---
+
+## Qilinishi kerak bo'lgan aniq o'zgarishlar (bosqichma-bosqich)
+
+### 1. Holatlar mashinasi (State Machine) — `app/logic/sessions.py`
+`Session` uchun aniq `VisitState` enumini qo'sh:
+- `CANDIDATE`: xonaga kirdi, faqat xotirada, `entry_ts` saqlanadi, trigger kutilmoqda.
+- `EXITED_WAIT_VERIFY`: trigger tasdiqlanmasdan xonadan chiqib ketdi, lekin `DeskStage` dagi `CONFIRM_WAIT_S` (4s) + Stage-2 (`_stage2`) tugashi uchun `verify_grace_s=15.0` s kutadi (tezkor olib qochish holatlari yo'qolmasligi uchun). Agar grace ichida trigger tasdiqlansa -> `CONFIRMED_ACTIVE` -> `ARCHIVED`. Bo'lmasa -> `DISCARDED`.
+- `CONFIRMED_ACTIVE`: trigger tasdiqlandi (`confirm_trigger(sid, at)`), DB da `PersonSession` yaratildi.
+- `EXITED`: tasdiqlangan mijoz chiqish chizig'idan o'tdi / eshikda yo'qoldi, `return_s` ichida qaytishini kutadi.
+- `ARCHIVED`: yakunlandi (`ended_at = exit_ts`), 3 kamerali video eksportiga yuboriladi.
+- `DISCARDED`: pass-through tashrif — DB ga hech narsa yozilmaydi, xotiradan tozalanadi.
+
+Shuningdek, `app/logic/sessions.py` dagi quyidagi xatolarni tuzat:
+- `_next_at_desk`: `s.desk_till is None` bo'lgan sessiyani boshqa odam kassa oldiga kelgani uchun yopib yuborma; faqat `s.desk_till is not None and t.desk_till == s.desk_till` bo'lsa yop.
+- `_assign_returning`: `EXITED_WAIT_VERIFY` holatidagi hodisasiz sessiyaga notanish (yuzsiz) odam qaytib kirishda osonlikcha yopishib qolmasin (`thr = max(return_app_threshold, 0.80)`).
+- `SessionManager.active_pin_intervals(now, pre_s, post_s)` metodini qo'sh: hozir xonada turgan `CANDIDATE`, `EXITED_WAIT_VERIFY`, `CONFIRMED_ACTIVE`, `EXITED` sessiyalarning `[entry_ts - pre_s, end + post_s]` oraliqlarini qaytarsin.
+
+### 2. Trigger filtri va `Cam-Client` ustuvorligi — `app/logic/desk.py`
+- `session_customers()`: `desk_put` ni olib tashla (`TRIGGER_CHANGE_KINDS = ("desk_take",)`). Faqat `CONTACT_KINDS` (kassir ishtirokida), `desk_take`, va `desk_cross` (`item_taken=True`) sessiya ochsin.
+- `combine()`: `preferred_cam_role="customer"` (`Cam-Client`) ishtirok etgan bo'lsa va unda mijoz roli aniqlangan bo'lsa, asosiy `ev.persons` ni `Cam-Client` dan ol.
+
+### 3. Ko'p mijozli muhitda hodisani egasiga bog'lash (`EventCorrelator`) — `app/logic/correlator.py` (yangi modul)
+2–3 mijoz bir vaqtda kassa oldida (`crowded` zona, `< 1.0 m`) turganda `Cam-Client` hodisasini `Cam-Overview` dagi aniq `sid` va `person_id` ga bog'laydigan `EventCorrelator` klassini yoz:
+- Qoidalar ketma-ketligi:
+  1. `Cam-Client` trekining yuzi (`YUZ`) mos kelgan faol (yoki hodisa vaqtida hali chiqmagan) tashrif (`ActiveVisitor`);
+  2. `gid` `crowded` bo'lmasa — to'g'ridan-to'g'ri `sid`;
+  3. `crowded` bo'lsa yoki `sid` uzilgan bo'lsa — `Cam-Client` trekining pol proyeksiyasi (`actor_floor_xy`) va kiyim profili (`actor_profiles`) bo'yicha barcha mos `ActiveVisitor` lar bilan `0.6 * app_score + 0.4 * loc_score` ball hisoblash (yuz ziddiyati bo'lgan nomzodni chiqarib tashlash, ikkinchisidan farqi `< 0.08` bo'lsa `ambiguous=True` qo'yish).
+- Buni `DeskStage._stage2()` (`app/vision/deskstage.py`) ga ula.
+
+### 4. `FloorFusion` ghost-track himoyasi va `SessionStage` — `app/logic/fusion.py`, `app/vision/sessionstage.py`
+- `FloorFusion._cost()`: agar `self.ts - g.last_ts > 0.8` va trek eshik zonasida yo'qolgan bo'lsa (`g.data.get("at_door")`), `return INF` qil — chiqib ketgan mijozning so'nayotgan `GlobalTrack` i (`lost_s=3.0`) eshikdan o'tayotgan boshqa mijozni yutib yubormasin.
+- `SessionStage._process()`: qisman kamera paketlarida treklar tushib qolmasligi uchun `fusion.ts - g.last_ts <= 0.5` bo'lgan barcha `GlobalTrack` larni `SessionManager.update()` ga uzat.
+- `SessionStage`: har 5 s da `active_pin_intervals()` ni Redis ga `kassa:recorder_pins` kalitiga (`ex=30`) yozib bor.
+
+### 5. Ephemeral `Mehmon` va `Track` (DB ifloslanishini yo'qotish) — `app/vision/facestage.py`, `app/vision/main.py`, `app/storage/sessions.py`
+- `FaceStage`: yangi notanish yuz (`d.kind == "new"`) aniqlanganda darhol `repo.create_guest()` chaqirib bazaga `Person` va diskka rasm yozma! Buning o'rniga vaqtinchalik manfiy `temp_id` (`-1, -2, ...`) bilan xotirada `PendingGuest` och. Faqat `SessionStore.activate()` paytida agar `person_id < 0` bo'lsa, o'shandagina DB ga `Person` va `FaceEmbedding` yaratib haqiqiy musbat `person_id` ga almashtir.
+- `TrackStore` (`app/vision/main.py`): DB dagi `tracks` jadvaliga barcha treklarni yozishni to'xtat; trek ma'lumotlarini `Visit` ichida xotirada yig'ib, faqat `SessionStore.activate()` bo'lgandagina `Track` qatorlarini yoz.
+- `SessionStore._activate()` (`app/storage/sessions.py`): `start = min(visit.opened.ts, at - self.pre_event_s)` qilib haqiqiy kirish vaqtini (`entry_ts`) saqla. `_row()` da `self.closed_ids` ni ham tekshir. `_discard()` metodini qo'sh.
+
+### 6. `recorder` Pinning va 3 kamerali sessiya video eksporti — `app/capture/recorder.py`, `app/storage/models.py`, `app/notify/sessionfeed.py`, `app/web/routes/sessions.py`
+- `PersonSession` modeliga `videos` (`JsonType`, nullable=True, `{camera_id: path}`) va `export_status` (`String(16)`, masalan `pending | done | failed`) ustunlarini qo'sh va Alembic migratsiya yarat.
+- `recorder.py`:
+  - `prune_idle()` chaqirilganda `activity_intervals()` ga qo'shimcha ravishda Redis dagi `kassa:recorder_pins` oraliqlarini ham saqla. Bu uzoq kutib keyin trigger qilgan mijozning kirish kadrlari muddatidan oldin o'chib ketishini oldini oladi; `DISCARDED` bo'lgan odamning pin'i darhol yo'qoladi va segmentlari o'chadi.
+  - `recorder` siklida `status="closed"` va `export_status="pending"` bo'lgan `PersonSession` lar uchun (`ended_at + post_exit_s + 2s` o'tgach) `cut_clip()` orqali **barcha 3 ta kameradan** (`cam-general`, `cam-k1-customer`, `cam-k1-cashier`) `[started_at - pre_s, ended_at + post_s]` oralig'ini `data/clips/sessions/<session_id>/<cam_id>.mp4` ga kesib saqla va `PersonSession.videos` ni yangila (`export_status="done"`).
+- `app/notify/sessionfeed.py`: agar sessiya videolari allaqachon eksport qilingan bo'lsa qayta kesmasdan ishlatish (yoki `face_cameras` ni sozlanadigan qilib, kerakli kameralarni yuborish).
+- `app/web/routes/sessions.py`: `SessionDetail` da 3 kamerali `videos` ro'yxatini qaytarish va `GET /api/sessions/{sid}/video/{camera_id}` endpointini qo'shish.
+
+---
+
+## Tekshirish talablari (Tests)
+
+O'zgarishlardan keyin quyidagi unit va integratsiya testlarini yoz/yangila va barcha tekshiruvlardan o'tkaz:
+1. **Pass-through testi**: odam eshikdan kiradi, stol yonida turadi (yoki faqat `desk_put` qiladi), chiqib ketadi -> DB da `PersonSession == 0`, yangi `Person` ochilmagan, `Track == 0`, `kassa:recorder_pins` bo'sh, segmentlar `prune_idle` da o'chadi.
+2. **Haqiqiy `entry_ts` va uzoq kutish testi**: odam `t=10` da kiradi, `t=250` da `handshake` qiladi, `t=280` da chiqadi -> `kassa:recorder_pins` `10..280` segmentlarini saqlab qolgan, `PersonSession.started_at == 10`, `ended_at == 280`.
+3. **Out-of-order exit testi**: `Mijoz-1` (`t=0`) kiradi, `Mijoz-2` (`t=5`) kiradi, `Mijoz-2` `handshake` qilib (`t=15`) birinchi chiqib ketadi (`t=20`), `Mijoz-1` keyin `desk_take` qilib (`t=40`) chiqib ketadi (`t=50`) -> ikkita alohida `PersonSession` (`[0, 50]` va `[5, 20]`), videolari va `person_id` lari aralashmagan, `Mijoz-2` chiqqanda `Mijoz-1` yopilmagan.
+4. **Tezkor chiqish + kechikkan Stage-2 testi**: odam `t=10` da kiradi, `t=12` da `desk_take`, `t=13` da eshikdan chiqadi (`EXITED_WAIT_VERIFY`); `t=17` da Stage-2 tasdiqlaydi -> sessiya `ARCHIVED` bo'lib DB ga yoziladi va eksportga tushadi.
+5. **2–3 mijoz zich (`crowded`) korrelyatsiya testi**: 2 ta mijoz `< 0.8 m` masofada kassa oldida turganda `EventCorrelator` `Cam-Client` dagi hodisani to'g'ri `sid` ga bog'laydi.
+6. **3 kamerali video eksport testi**: yopilgan tasdiqlangan sessiya uchun 3 ta kameradan `.mp4` fayllar kesilib `PersonSession.videos` ga yozilishini tekshirish.
+7. Sifat tekshiruvi:
+   ```bash
+   uv run pytest -q
+   uv run ruff check . && uv run ruff format --check app tools tests train

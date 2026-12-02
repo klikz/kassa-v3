@@ -355,5 +355,9 @@ class StaffTracker:
                                   lk.anchor))  # fmt: skip
 
     def label(self, lk: Lock) -> dict[str, Any]:
+        # `confirmed`: shu paytda boshqa kamera shu umumiy trekda xodimni yuz bilan tasdiqlagan
+        # (yuz bosqichi shu trekdagi yuzni xodim galereyasiga saqlashi mumkin)
+        faced = self.faced.get(lk.gid) if lk.gid is not None else None
+        confirmed = lk.how != "yuz" and faced is not None and faced[0] == lk.person_id
         return {"person_id": lk.person_id, "name": lk.name, "role": lk.role, "method": METHOD,
-                "conf": lk.conf, "via": lk.how}  # fmt: skip
+                "conf": lk.conf, "via": lk.how, "confirmed": confirmed}  # fmt: skip

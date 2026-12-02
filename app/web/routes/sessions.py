@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -248,6 +249,37 @@ def get_session(sid: int, _: CurrentUser, db: Db) -> SessionDetail:
         events=[_event_out(e, names) for e in events],
         splits=list(splits),
     )  # fmt: skip
+
+
+class VideoOut(BaseModel):
+    name: str
+    camera_id: str
+    part: int
+    size: int
+
+
+def _session_videos(sid: int) -> list[Path]:
+    d = get_settings().data_dir / "clips" / "sessions" / str(sid)
+    return sorted(d.glob("*.mp4")) if d.is_dir() else []
+
+
+@router.get("/sessions/{sid}/videos", response_model=list[VideoOut])
+def session_videos(sid: int, _: CurrentUser, db: Db) -> list[VideoOut]:
+    """Sessiya videolari (`data/clips/sessions/<id>/`): kamera va qism bo'yicha."""
+    _get_session(db, sid)
+    out = []
+    for p in _session_videos(sid):
+        m = re.match(r"^(?P<cam>.+?)(?:-\d+)?_(?P<part>\d+)\.mp4$", p.name)
+        out.append(VideoOut(name=p.name, camera_id=m["cam"] if m else p.stem,
+                            part=int(m["part"]) if m else 0, size=p.stat().st_size))
+    return sorted(out, key=lambda v: (v.camera_id, v.part))
+
+
+@router.get("/sessions/{sid}/videos/{name}", response_class=FileResponse)
+def session_video(sid: int, name: str, _: CurrentUser, db: Db) -> FileResponse:
+    _get_session(db, sid)
+    p = next((x for x in _session_videos(sid) if x.name == name), None)
+    return _file(str(p) if p else None)
 
 
 @router.get("/sessions/{sid}/samples/{sample_id}/image", response_class=FileResponse)

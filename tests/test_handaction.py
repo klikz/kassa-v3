@@ -124,7 +124,7 @@ def test_desk_stage_money_transfer(client, tmp_path):
             db.add(Zone(camera_id="cam-k1-cashier", name=z["purpose"], purpose=z["purpose"],
                         kind="line" if z["purpose"] == "desk_divider" else "polygon",
                         points=z["points"], auto=True))  # fmt: skip
-        tg = TelegramSettings(enabled=True, silent_mode=False, session_feed=False, bot_token="x")
+        tg = TelegramSettings(session_feed=False, bot_token="x")
         put_setting(db, SETTINGS_KEY, tg)
         db.add(TelegramChat(chat_id=-5, title="Nazorat", kind="group", member_status="member",
                             status=TelegramChatStatus.approved,
@@ -132,6 +132,7 @@ def test_desk_stage_money_transfer(client, tmp_path):
         db.commit()
     st = DeskStage(SessionLocal, background=False,
                    verifier=verifier(tmp_path, hf.HAND_CLASSES.index("pul_berish")))  # fmt: skip
+    st.classify_hands = True  # tur ajratish yoqilgan holat
     frame = np.full((400, 600, 3), 90, np.uint8)
     W, H = 600, 400
 

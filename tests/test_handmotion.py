@@ -99,6 +99,7 @@ def test_stage2_greeting_and_touch_overrides_low_frame_share():
     from app.vision.deskstage import DeskStage, Job
 
     st = DeskStage(None, background=False)
+    st.classify_hands = True
     st.verifier = type("V", (), {"name": "t", "verify": lambda *_: {"verdict": "rejected"}})()
     hist = {"k1": [(t, b"", {"people": p, "aspect": 1.0}) for t, p in meeting(False)]}
     ev = DeskEvent("hand_contact", 1.0, 2.0, [], 0.9, data={"since_arrival_s": 3.0})

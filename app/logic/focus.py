@@ -18,6 +18,8 @@ ARMS = ((7, 9), (8, 10))  # (tirsak, bilak)
 KP_THR = 0.3
 HAND_EXT = 0.35  # bilakdan barmoq tomonga (bilak uzunligiga nisbatan)
 CONTOUR = (0, 230, 255)  # sariq (BGR)
+MIN_SIDE = 0.06  # to'rtburchakning eng kichik tomoni (kadr eni ulushi)
+DIM = 0.65  # kontur tashqarisi shuncha qorong'ilashtiriladi
 
 
 def _arms(kps: np.ndarray, wh: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -33,12 +35,14 @@ def _arms(kps: np.ndarray, wh: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]
 
 
 def _hull(points: Sequence[tuple[np.ndarray, float]], wh: np.ndarray) -> list[list[float]]:
-    """(nuqta, radius) doiralarining qavariq qobig'i."""
-    ang = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-    ring = np.stack([np.cos(ang), np.sin(ang)], axis=1)
-    cloud = np.concatenate([p + ring * r for p, r in points]).astype(np.float32)
-    hull = cv2.convexHull(cloud).reshape(-1, 2)
-    return np.clip(hull / wh, 0, 1).round(4).tolist()
+    """(nuqta, radius) doiralarini qamrovchi to'g'ri to'rtburchak: 4 burchak (nisbiy).
+    Juda tor bo'lmasin deb eng kichik tomoni kadr enining `MIN_SIDE` ulushidan kam bo'lmaydi."""
+    lo = np.min([p - r for p, r in points], axis=0)
+    hi = np.max([p + r for p, r in points], axis=0)
+    c, half = (lo + hi) / 2, np.maximum((hi - lo) / 2, MIN_SIDE * wh[0] / 2)
+    x1, y1 = np.clip((c - half) / wh, 0, 1)
+    x2, y2 = np.clip((c + half) / wh, 0, 1)
+    return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
 
 
 def _arm_circles(arm, wh: np.ndarray) -> list[tuple[np.ndarray, float]]:
@@ -87,16 +91,39 @@ def regions(
     return [_hull(_arm_circles(a, wh), wh) for _t, a in arms]
 
 
+def _boxes(polygons: Sequence, w: int, h: int) -> list[tuple[int, int, int, int]]:
+    """Har ko'pburchakning o'rab turuvchi to'rtburchagi (piksel): eski, dumaloq konturlar
+    bazada qolgan hodisalar ham shu ko'rinishda chiziladi."""
+    out = []
+    for p in polygons:
+        a = np.asarray(p, float) * [w, h]
+        if len(a) < 2:
+            continue
+        x1, y1 = np.floor(a.min(0)).astype(int)
+        x2, y2 = np.ceil(a.max(0)).astype(int)
+        out.append((int(x1), int(y1), int(max(x2, x1 + 2)), int(max(y2, y1 + 2))))
+    return out
+
+
 def draw(image: np.ndarray, polygons: Sequence) -> np.ndarray:
-    """Konturlar: qora hoshiyali sariq chiziq, atrofi biroz xiralashtiriladi."""
-    if not polygons:
-        return image
+    """Konturlar: to'rtburchak, ingichka sariq chiziq va qalin burchak belgilari (qora hoshiya
+    bilan, har fonda ko'rinadi); to'rtburchak tashqarisi biroz xiralashtiriladi."""
     h, w = image.shape[:2]
-    pts = [(np.asarray(p) * [w, h]).round().astype(np.int32) for p in polygons]
+    boxes = _boxes(polygons or [], w, h)
+    if not boxes:
+        return image
     mask = np.zeros((h, w), np.uint8)
-    cv2.fillPoly(mask, pts, 255)
-    out = np.where(mask[..., None] > 0, image, (image * 0.72).astype(np.uint8))
-    th = max(3, w // 320)
-    cv2.polylines(out, pts, True, (0, 0, 0), th + 3, cv2.LINE_AA)
-    cv2.polylines(out, pts, True, CONTOUR, th, cv2.LINE_AA)
+    for x1, y1, x2, y2 in boxes:
+        cv2.rectangle(mask, (x1, y1), (x2, y2), 255, -1)
+    out = np.where(mask[..., None] > 0, image, (image * DIM).astype(np.uint8))
+    th = max(2, w // 640)
+    for x1, y1, x2, y2 in boxes:
+        cv2.rectangle(out, (x1, y1), (x2, y2), (0, 0, 0), th + 2, cv2.LINE_AA)
+        cv2.rectangle(out, (x1, y1), (x2, y2), CONTOUR, th, cv2.LINE_AA)
+        ln = max(8, int(min(x2 - x1, y2 - y1) * 0.22))
+        for (cx, cy, dx, dy) in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x2, y2, -1, -1),
+                                 (x1, y2, 1, -1)):  # fmt: skip
+            for width, col in ((th * 2 + 3, (0, 0, 0)), (th * 2, CONTOUR)):
+                cv2.line(out, (cx, cy), (cx + dx * ln, cy), col, width, cv2.LINE_AA)
+                cv2.line(out, (cx, cy), (cx, cy + dy * ln), col, width, cv2.LINE_AA)
     return out

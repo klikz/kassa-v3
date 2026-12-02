@@ -1,12 +1,74 @@
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import {
   api, closeReasonLabel, eventTypeLabel, fmtDuration, methodLabel, personPath, personRoleLabel,
-  type SessionDetailT,
+  type SessionDetailT, type SessionVideoT,
 } from '@/api/client'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
+
+function VideoCard({ s }: { s: SessionDetailT }) {
+  const vq = useQuery({ queryKey: ['session-videos', s.id], queryFn: () => api<SessionVideoT[]>(`/api/sessions/${s.id}/videos`), refetchInterval: 15000 })
+  const [sel, setSel] = useState<string | null>(null)
+  const ref = useRef<HTMLVideoElement>(null)
+  const vids = vq.data ?? []
+  const cur = vids.find((v) => v.name === sel) ?? vids[0]
+  // video sessiya boshidan boshlanadi; uzun sessiyada ikki bo'lak bo'lsa vaqt siljishi noaniq
+  const single = vids.filter((v) => v.camera_id === cur?.camera_id).length === 1
+  const t0 = new Date(s.started_at).getTime()
+  const jump = (at: string) => {
+    const v = ref.current
+    if (!v) return
+    v.currentTime = Math.max(0, (new Date(at).getTime() - t0) / 1000 - 3)
+    void v.play()
+  }
+  const rate = (r: number) => { if (ref.current) ref.current.playbackRate = r }
+  return (
+    <Card className="p-5 lg:col-span-3">
+      <h2 className="mb-3 font-semibold">Videolar</h2>
+      {vq.isPending ? <p className="text-sm text-zinc-500">Yuklanmoqda…</p> : !cur ? (
+        <p className="text-sm text-zinc-500">Bu sessiya uchun video hali tayyor emas (sessiya tugagach tayyorlanadi).</p>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <video ref={ref} key={cur.name} src={`/api/sessions/${s.id}/videos/${cur.name}`} controls preload="metadata" className="aspect-video w-full rounded bg-black" />
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              {[0.5, 1, 2, 4].map((r) => <button key={r} onClick={() => rate(r)} className="rounded border px-2 py-0.5 hover:bg-zinc-100 dark:hover:bg-zinc-800">{r}x</button>)}
+              <span className="text-zinc-500">Tezlik</span>
+            </div>
+          </div>
+          <div className="space-y-4 text-sm">
+            <div>
+              <div className="mb-1 text-xs text-zinc-500">Kamera</div>
+              <div className="flex flex-wrap gap-1">
+                {vids.map((v) => (
+                  <button key={v.name} onClick={() => setSel(v.name)}
+                    className={`rounded border px-2 py-1 ${v.name === cur.name ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}>
+                    {v.camera_id}{vids.filter((x) => x.camera_id === v.camera_id).length > 1 ? ` (${v.part + 1})` : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {single && s.events.length > 0 && (
+              <div>
+                <div className="mb-1 text-xs text-zinc-500">Hodisaga o'tish</div>
+                <div className="flex flex-col gap-1">
+                  {s.events.map((e) => (
+                    <button key={e.id} onClick={() => jump(e.at)} className="rounded border px-2 py-1 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                      <span className="text-zinc-500">{new Date(e.at).toLocaleTimeString('uz', { hour12: false })}</span> {eventTypeLabel[e.type]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
 
 interface Item { at: string; kind: 'link' | 'event' | 'track'; node: React.ReactNode }
 
@@ -59,6 +121,7 @@ export default function SessionDetail() {
       />
       {s.ambiguous && <Alert>Noaniq sessiya: kimligi yoki boshqa sessiya bilan bog'lanishi ishonchli emas. Nomzodlar vaqt chizig'ida.</Alert>}
       <div className="grid flex-1 gap-4 lg:grid-cols-3">
+        <VideoCard s={s} />
         <Card className="p-5 lg:col-span-2">
           <h2 className="mb-3 font-semibold">Vaqt chizig'i</h2>
           <ol className="relative space-y-3 border-l border-zinc-200 pl-4 text-sm dark:border-zinc-800">

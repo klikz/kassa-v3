@@ -121,15 +121,30 @@ class TakePatch(BaseModel):
 
 @router.patch("/{tid}", response_model=TakeOut)
 def patch(tid: int, body: TakePatch, p: AdminUser, db: Db) -> TakeOut:
-    """Xato olingan yozuvni yaroqsiz deb belgilash (o'chirilmaydi, sanoqqa kirmaydi)."""
+    """Xato olingan yozuvni yaroqsiz deb belgilash: sanoqqa kirmaydi, kliplari diskdan o'chadi
+    (yozuv qatori qoladi; xom segmentlar ham keyingi tozalashda saqlanmaydi)."""
     t = _get(db, tid)
     if body.valid is not None:
         t.valid = body.valid
+        if not body.valid:
+            delete_clips(t)
     if body.note is not None:
         t.note = body.note
     audit(db, p.user, "staged_update", "staged_take", tid, body.model_dump(exclude_none=True))
     db.commit()
     return _take_out(t)
+
+
+def delete_clips(t: StagedTake) -> None:
+    """Yozuv kliplarini va ko'rish nusxalarini o'chiradi, `clips` ni tozalaydi."""
+    root = (get_settings().data_dir / "staged").resolve()
+    for path in (t.clips or {}).values():
+        src = Path(path)
+        if root not in src.resolve().parents:
+            continue
+        src.unlink(missing_ok=True)
+        src.with_name(src.stem + ".preview.mp4").unlink(missing_ok=True)
+    t.clips = None
 
 
 def export_take(db, t: StagedTake) -> dict[str, str]:
@@ -138,6 +153,8 @@ def export_take(db, t: StagedTake) -> dict[str, str]:
 
     if t.ended_at is None:
         raise ValueError("Yozuv hali tugamagan")
+    if not t.valid:
+        raise ValueError("Yozuv yaroqsiz deb belgilangan")
     s = get_settings()
     start = (t.started_at - timedelta(seconds=PAD_S)).astimezone().replace(tzinfo=None)
     end = (t.ended_at + timedelta(seconds=PAD_S)).astimezone().replace(tzinfo=None)

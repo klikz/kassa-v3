@@ -47,12 +47,10 @@ ACTIVE_MEMBER = {"member", "administrator", "creator"}
 
 
 class TelegramSettings(BaseModel):
-    enabled: bool = False
     bot_token: str = ""
     bot_id: int | None = None
     bot_username: str = ""
     bot_name: str = ""
-    silent_mode: bool = True  # ovozsiz rejim: hodisalar yoziladi, xabar yuborilmaydi
     panel_url: str = (
         ""  # xabardagi "Panelda ochish" havolasi uchun (masalan http://192.168.0.10:8800)
     )
@@ -293,10 +291,7 @@ def enqueue(
     force: bool = False,
 ) -> list[TelegramMessage]:
     """Xabarni ruxsat berilgan har bir chat uchun navbatga qo'yadi
-    (commit chaqiruvchida). Ovozsiz rejimda yoki o'chiq bo'lsa hech narsa qo'ymaydi."""
-    cfg = load_settings(db)
-    if not force and (not cfg.enabled or cfg.silent_mode):
-        return []
+    (commit chaqiruvchida). Xabar yuborish doim yoqilgan (ovozsiz rejim yo'q)."""
     out = []
     for chat in chats if chats is not None else target_chats(db):
         msg = TelegramMessage(

@@ -22,7 +22,15 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from app.logic import identity
-from app.logic.faces import Decision, FaceIdentifier, FaceSettings, Gallery, Sample, grade
+from app.logic.faces import (
+    Decision,
+    FaceIdentifier,
+    FaceSettings,
+    Gallery,
+    Sample,
+    TrackFaces,
+    grade,
+)
 from app.storage import faces as repo
 from app.storage.models import Person
 from app.vision.face import PROFILE_POSE, FaceEngine, FaceObs
@@ -125,8 +133,11 @@ class FaceStage:
                 continue
             held = self.identifier.held(ts, keys)
             exclude = frozenset(pid for pid, other in held.items() if other != key)
-            for d in self.identifier.observe(key, sample, exclude):
+            decisions = self.identifier.observe(key, sample, exclude)
+            for d in decisions:
                 self._apply(key, d, ts)
+            if not decisions:
+                self._staff_photo(key, t, sample, exclude, ts)
         self._label(camera_id, tracks, ts)
 
     def _sample(self, obs: FaceObs | None, camera_id: str, t, ts: float) -> Sample | None:
@@ -240,6 +251,54 @@ class FaceStage:
                     self.gallery.remove(removed)
                 self.stats["added"] += 1
             db.commit()
+
+    def _staff_photo(self, key: tuple[str, int], t, s: Sample, exclude: frozenset[int],
+                     ts: float) -> None:  # fmt: skip
+        """Boshqa kamera (umumiy / kassir) shu umumiy trekda xodimni yuz bilan tasdiqlagan va
+        xodim kuzatuvi shu kamera trekini ham xodimga qulflagan bo'lsa (masalan mijoz kamerasi
+        kassirni orqadan yoki yon tomondan ko'rganda), trekning o'z yuzi tanilmasa ham bu yuz
+        xodimning galereyasiga rasm bilan saqlanadi: keyin shu kamera uni o'zi taniydi.
+        Himoya: yuz boshqa tanish shaxsga aniq o'xshamasin va xodimning o'ziga mutlaqo begona
+        bo'lmasin; takror, sifatsiz va tez-tez qo'shish yo'q."""
+        cfg = self.identifier.cfg
+        p = t.data.get("person")
+        if (self.Session is None or not cfg.auto_add or not p or p.get("method") != "TANA"
+                or not p.get("confirmed") or p.get("person_id") is None):  # fmt: skip
+            return
+        pid = int(p["person_id"])
+        if pid not in self.gallery.names or pid in exclude:
+            return
+        if s.profile:
+            if not (cfg.profile_add and s.add_ok):
+                return
+        elif not s.gallery_ok:
+            return
+        tf = self.identifier.tracks.get(key)
+        if tf is not None and tf.person_id not in (None, pid):
+            return
+        if tf is not None and tf.added >= cfg.add_per_track:
+            return
+        if ts - self.identifier.last_add.get(pid, -1e18) < cfg.add_every_s:
+            return
+        f = self.identifier.score(s)
+        if f.top not in (None, pid) and f.best >= self.identifier.need(f.top, s.profile):
+            return  # boshqa tanish odamning yuzi
+        if f.scores.get(pid, 0.0) < cfg.revoke_below - 0.06 and self.gallery.count(pid) >= 3:
+            return  # xodimga umuman o'xshamaydi: qulf xato bo'lishi mumkin
+        if self.gallery.similar_to_person(s.vector, pid) >= cfg.add_max_similar:
+            return  # takror
+        with self.Session() as db:
+            self._store(db, pid, s.payload[0], key[0])  # type: ignore[index]
+            if removed := repo.prune_auto_faces(db, pid, cfg.max_auto_vectors):
+                self.gallery.remove(removed)
+            db.commit()
+        self.identifier.last_add[pid] = s.ts
+        tf = self.identifier.tracks.setdefault(key, TrackFaces())
+        tf.added += 1
+        self.stats["added"] += 1
+        self.stats["staff_photo"] = self.stats.get("staff_photo", 0) + 1
+        logger.info("{} trek {}: xodim {} yuzi boshqa kamera tasdig'i bilan saqlandi", key[0],
+                    key[1], p.get("name"))  # fmt: skip
 
     def _store(self, db: Session, person_id: int, obs: FaceObs, camera_id: str) -> None:
         f = repo.add_face(

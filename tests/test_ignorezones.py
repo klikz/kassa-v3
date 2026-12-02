@@ -31,6 +31,27 @@ def test_person_on_screen_is_dropped_real_person_in_front_kept():
     assert len(kept) == 3 and np.allclose(kept, dets[1:])
 
 
+CASHIER_ZONE = np.array([[0.8547, 0.6563], [0.5736, 0.2501], [0.5963, 0.0018], [0.9866, 0.0002]])
+
+
+def test_reflection_at_zone_edge_is_dropped_at_any_resolution_and_jitter():
+    """Kassir kamerasi: shisha javon aksi zonaning ingichka pastki uchida; ramka 1-2 px
+    siljisa ham (yoki kadr o'lchami o'zgarsa ham) olib tashlanishi kerak."""
+    m = IgnoreMask([CASHIER_ZONE])
+    for w, h in [(1280, 720), (2560, 1440), (2688, 1520)]:
+        k = w / 1280
+        for dx in (-3, 0, 3):
+            for dy in (-3, 0, 3):
+                b = np.array([1040 + dx, 365 + dy, 1085 + dx, 452 + dy], float) * k
+                assert m.ignored(b, (h, w, 3)), (w, h, dx, dy)
+
+
+def test_real_person_in_front_of_cashier_zone_is_kept():
+    m = IgnoreMask([CASHIER_ZONE])
+    person = np.array([1000, 250, 1080, 700], float)  # oyog'i polda, zonadan ancha pastda
+    assert not m.ignored(person, (720, 1280, 3))
+
+
 def test_zones_per_camera_and_counter():
     z = IgnoreZones(masks={"cam-a": IgnoreMask([TV])})
     dets = np.array([box(0.6, 0.1, 0.7, 0.4)], np.float32)

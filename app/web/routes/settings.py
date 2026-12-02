@@ -42,8 +42,6 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 
 class TelegramOut(BaseModel):
-    enabled: bool
-    silent_mode: bool
     panel_url: str
     session_feed: bool
     send_video: bool
@@ -56,8 +54,6 @@ class TelegramOut(BaseModel):
 
 
 class TelegramIn(BaseModel):
-    enabled: bool
-    silent_mode: bool = True
     panel_url: str = Field(default="", max_length=200, pattern=r"^(https?://\S+)?$")
     session_feed: bool = True
     send_video: bool = True
@@ -75,8 +71,6 @@ def _client() -> httpx.Client:
 def _out(db: Db, cfg: TelegramSettings) -> TelegramOut:
     st = get_setting(db, POLL_KEY, PollState)
     return TelegramOut(
-        enabled=cfg.enabled,
-        silent_mode=cfg.silent_mode,
         panel_url=cfg.panel_url,
         session_feed=cfg.session_feed,
         send_video=cfg.send_video,
@@ -98,7 +92,6 @@ def get_telegram(_: CurrentUser, db: Db) -> TelegramOut:
 def put_telegram(body: TelegramIn, p: AdminUser, db: Db) -> TelegramOut:
     cfg = load_settings(db)
     data = body.model_dump(exclude_unset=True)
-    data.setdefault("silent_mode", body.silent_mode)
     new = cfg.model_copy(update=data)
     put_setting(db, SETTINGS_KEY, new)
     audit(db, p.user, "settings_telegram", "settings", SETTINGS_KEY, data)

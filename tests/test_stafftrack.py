@@ -206,3 +206,17 @@ def test_reacquire_with_several_lost_entries():
     st.forget("cam-k1-cashier", 1, 1.0, np.array([0.5, 0.4]))
     locks = st.step([view(4, x=0.52, prof=cashier_clothes(30, t0=2))], 2.0, ACFG)
     assert locks[("cam-k1-cashier", 4)].person_id == 3 and len(st.lost) == 1
+
+
+def test_label_confirmed_only_when_other_camera_has_face_on_same_floor_track():
+    st = tracker()
+    cashier_cam = view(1, person=CASHIER, prof=cashier_clothes(), gid=7)
+    behind = view(5, cam="cam-k1-customer", prof=cashier_clothes(60), gid=7)
+    locks = st.step([cashier_cam, behind], 0.0, ACFG)
+    assert st.label(locks[behind.key])["confirmed"] is True
+    assert st.label(locks[cashier_cam.key])["confirmed"] is False  # o'z yuzi: kerak emas
+    # yuz ko'rinmay qoldi: qulf bor, lekin boshqa kamera tasdig'i yo'q
+    locks = st.step([view(1, prof=cashier_clothes(), gid=7),
+                     view(5, cam="cam-k1-customer", prof=cashier_clothes(60), gid=7)],
+                    5.0, ACFG)  # fmt: skip
+    assert st.label(locks[("cam-k1-customer", 5)])["confirmed"] is False

@@ -32,7 +32,28 @@ const GROUP_NAME: Record<Group, string> = { hand: "Qo'l hodisalari", desk: 'Stol
 const nameOf = (g: Group, id: string) => BUTTONS[g].find((b) => b.id === id)?.name ?? id
 const src = (v: Video, cam: string) => `/api/labeling/videos/${v.id}/${cam}`
 
-function Player({ v, onPick, busy, disabled }: { v: Video; onPick: (l: string) => void; busy: boolean; disabled: boolean }) {
+const TYPES: EventType[] = ['money_transfer', 'handshake', 'item_transfer', 'hand_contact', 'desk_take', 'desk_put', 'desk_cross']
+
+function Retype({ v, onDone, disabled }: { v: Video; onDone: (v: Video) => void; disabled: boolean }) {
+  const [type, setType] = useState<EventType>(v.event_type === 'money_transfer' ? 'handshake' : 'money_transfer')
+  const m = useMutation({
+    mutationFn: () => api<Video>(`/api/labeling/videos/${v.id}/type`, { method: 'PUT', json: { event_type: type } }),
+    onSuccess: onDone,
+  })
+  if (!v.event_id) return null
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
+      <span className="text-zinc-500">Hodisa turi noto'g'ri aniqlangan bo'lsa, haqiqiysi:</span>
+      <Select className="w-56" aria-label="Haqiqiy hodisa turi" value={type} onChange={(e) => setType(e.target.value as EventType)}>
+        {TYPES.filter((t) => t !== v.event_type).map((t) => <option key={t} value={t}>{eventTypeLabel[t]}</option>)}
+      </Select>
+      <Button variant="secondary" disabled={disabled} loading={m.isPending} onClick={() => m.mutate()}>Turini o'zgartirish</Button>
+      {m.error && <span className="text-red-600">{m.error.message}</span>}
+    </div>
+  )
+}
+
+function Player({ v, onPick, busy, disabled, onRetype }: { v: Video; onPick: (l: string) => void; busy: boolean; disabled: boolean; onRetype: (v: Video) => void }) {
   return (
     <Card className="p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
@@ -58,6 +79,7 @@ function Player({ v, onPick, busy, disabled }: { v: Video; onPick: (l: string) =
           </Button>
         ))}
       </div>
+      <Retype v={v} onDone={onRetype} disabled={busy || disabled} />
     </Card>
   )
 }
@@ -126,7 +148,8 @@ export function VideoReview() {
       </div>
       {save.error && <Alert tone="red">{save.error.message}</Alert>}
       {current
-        ? <Player v={current} onPick={pick} busy={save.isPending} disabled={!isAdmin} />
+        ? <Player v={current} onPick={pick} busy={save.isPending} disabled={!isAdmin}
+          onRetype={(v) => { if (open?.id === v.id) setOpen(v); return qc.invalidateQueries({ queryKey: ['videos'] }) }} />
         : state === 'unlabeled' && <Empty title="Belgilanmagan video yo'q">Stol va qo'l hodisalari bo'lganda videolar shu yerga o'zi tushadi.</Empty>}
       {/* keyingi video oldindan tayyorlanadi */}
       {next?.cameras.map((cam) => <video key={`${next.id}-${cam}`} className="hidden" preload="auto" muted src={src(next, cam)} />)}

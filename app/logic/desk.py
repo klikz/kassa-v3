@@ -328,6 +328,15 @@ class DeskTracker:
         cashier, total = self.votes.get(tid, (0, 0))
         return total > 0 and cashier * 2 >= total
 
+    def is_cashier_track(self, tid: int) -> bool:
+        """Trek kassir/xodimmi (hodisa chiqqandan keyingi eng yangi holat bo'yicha): yuz yoki
+        tana bo'yicha xodim qulflangan (`Person.staff`), yoki roli ma'lum kadrlarning ko'pi
+        kassir tomonida. Mijoz tomonga qo'l uzatgan trek (`is_customer`) kassir emas."""
+        p = self.persons.get(tid) or self.known.get(tid)
+        if p is not None and p.staff:
+            return True
+        return self.mostly_cashier(tid) and not self.is_customer(tid)
+
     def _contact_near(self, tid: int, start: float, end: float) -> bool:
         pad = self.cfg.contact_pad_s
         return any(a - pad <= end and start <= b + pad for a, b in self.contact_spans.get(tid, []))
@@ -376,10 +385,16 @@ class DeskTracker:
         cfg = self.cfg
         out = []
         seen = set()
-        on = [h for h in hs if h.on_desk]
+        on = [h for h in hs if h.on_desk or h.role is not None]
         for i, a in enumerate(on):
             for b in on[i + 1 :]:
                 if a.track_id == b.track_id:
+                    continue
+                # qo'ldan qo'lga uzatishda bitta qo'l (ko'pincha kassirniki, stolning ichki
+                # tomonida) poligondan tashqarida bo'ladi: ikkinchisi stolda, rollari har xil
+                # bo'lsa va qo'llar yetarlicha yaqin bo'lsa kontakt (masofa quyida tekshiriladi)
+                if not (a.on_desk and b.on_desk) and (
+                        not (a.on_desk or b.on_desk) or a.role == b.role):  # fmt: skip
                     continue
                 key = tuple(sorted((a.track_id, b.track_id)))
                 d = float(np.linalg.norm(a.pt - b.pt)) / max((a.scale + b.scale) / 2, 1e-4)
@@ -434,6 +449,7 @@ class DeskTracker:
         for h in hs:
             if (h.role == "customer" and h.on_desk and h.depth > cfg.cross_margin
                     and h.share >= cfg.cross_ratio
+                    and not self.is_cashier_track(h.track_id)
                     and (h.track_id not in hand or h.depth > hand[h.track_id].depth)):  # fmt: skip
                 hand[h.track_id] = h
         body: dict[int, str] = {}
@@ -479,6 +495,8 @@ class DeskTracker:
         c.reported = True
         if end - c.since < self.cfg.cross_min_s:
             return []
+        if self.is_cashier_track(tid):
+            return []  # kassirning o'zi stol chegarasidan o'tishi: hodisa emas
         if self._contact_near(tid, c.since, end):
             return []  # qo'l berish yoki uzatish: kontakt hodisasi o'zi yoziladi
         data = {"depth": round(c.depth, 3), "share": round(c.share, 2),
@@ -686,10 +704,15 @@ def group_views(flat: list[tuple[DeskEvent, str]], window_s: float = FUSE_S
     return groups
 
 
-def combine(group: list[tuple[DeskEvent, str]]) -> tuple[DeskEvent, list[str], bool]:
-    """Guruhdan bitta hodisa: ishonchi yuqorisi asosiy, ikkinchi kamera ishonchni oshiradi.
-    Egalari (rollar) kelishmasa noaniq."""
-    main = max((e for e, _ in group), key=lambda e: e.confidence)
+def combine(group: list[tuple[DeskEvent, str]], prefer: tuple[str, ...] = ()
+            ) -> tuple[DeskEvent, list[str], bool]:  # fmt: skip
+    """Guruhdan bitta hodisa: asosiy kamera `prefer` dagi (mijoz yuzi ko'rinadigan) kamera, u
+    bo'lmasa ishonchi yuqorisi; ikkinchi kamera ishonchni oshiradi. Egalari (rollar)
+    kelishmasa noaniq."""
+    top = max(e.confidence for e, _ in group)
+    pool = [e for e, c in group if c in prefer] or [e for e, _ in group]
+    main = max(pool, key=lambda e: e.confidence)
+    main.confidence = top
     # asosiy hodisa kamerasi birinchi: rasm, kontur va katak joyi shu kameraniki
     cams = sorted((c for _, c in group), key=lambda c: c != next(x for e, x in group if e is main))
     main.data["camera"] = cams[0]
@@ -697,7 +720,6 @@ def combine(group: list[tuple[DeskEvent, str]]) -> tuple[DeskEvent, list[str], b
     known = [r for r in roles if "None" not in r]
     amb = any(r != known[0] for r in known[1:]) if known else False
     if len(group) > 1:
-        top = max(e.confidence for e, _ in group)
         main.confidence = round(min(0.98, top + 0.1 * (len(group) - 1)), 3)
         _arbitrate(group, main)
     return main, cams, amb

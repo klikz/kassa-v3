@@ -68,6 +68,21 @@ def test_hand_contact_between_cashier_and_customer():
     assert ev[0].data["since_arrival_s"] == 0.0 and ev[0].data["duration_s"] >= 1.4
 
 
+def test_contact_when_cashier_hand_is_beyond_desk_polygon():
+    """Pul uzatish: mijoz qo'li stolda, kassir qo'li stol poligonidan tashqarida."""
+    tr = tracker()
+    frames = [[person(1, "cashier", (0.5, 0.36), staff=True), person(2, "customer", (0.5, 0.42))]
+              for _ in range(15)]  # fmt: skip
+    apart = [[person(1, "cashier", (0.4, 0.3), staff=True), person(2, "customer", (0.6, 0.55))]
+             for _ in range(15)]  # fmt: skip
+    assert run(tr, frames) == []
+    ev = run(tr, apart, t0=0.75)
+    assert [e.kind for e in ev] == ["hand_contact"]
+    # ikkala qo'l ham stoldan tashqarida: kontakt emas
+    out = [[person(1, "cashier", (0.5, 0.3)), person(2, "customer", (0.5, 0.65))]] * 20
+    assert run(tracker(), out) == []
+
+
 def test_long_contact_reported_without_waiting_for_end():
     tr = tracker(contact_max_s=1.0)
     frames = [[person(1, "cashier", (0.5, 0.49), staff=True), person(2, "customer", (0.51, 0.51))]
@@ -101,6 +116,35 @@ def test_customer_reaches_cashier_side():
     tr = tracker()
     shallow = [[person(2, "customer", (0.5, 0.455))]] * 20  # chegaradan o'tdi, yarmigacha emas
     assert run(tr, ok + shallow + ok) == []
+
+
+def test_cashier_crossing_desk_edge_is_not_an_event():
+    ok = [[person(2, "customer", (0.5, 0.53))]] * 10
+    deep = [[person(2, "customer", (0.5, 0.43))]] * 10
+    # kassir (xodim yuzi bilan) stol chegarasidan qo'l uzatdi
+    staff = [[person(2, "customer", (0.5, 0.43), staff=True)]] * 10
+    assert run(tracker(), ok + staff + ok) == []
+    # kassir tomonida ko'p turgan trek bir lahza mijoz tomonga tushib, o'tdi
+    tr = tracker()
+    home = [[person(2, "cashier", (0.5, 0.3))]] * 40
+    assert run(tr, home + deep + ok, ) == []
+    # oddiy mijoz hamon hodisa beradi
+    assert [e.kind for e in run(tracker(), ok + deep + ok)] == ["desk_cross"]
+
+
+def test_cashier_cross_recognised_late_is_dropped_at_flush():
+    from app.vision.deskstage import DeskStage
+
+    tr = tracker()
+    tr.known[7] = person(7, "customer", (0.5, 0.43), staff=True)
+    st = DeskStage(None, background=False)
+    st.trackers = {"cam": tr}
+    emitted = []
+    st._emit = lambda ev, *a: emitted.append(ev.kind)
+    st.pending = {"cam": [DeskEvent("desk_cross", 1.0, 2.0,
+                                    [{"role": "customer", "track_id": 7}], 0.8)]}
+    st._flush(100.0, force=True)
+    assert emitted == [] and st.stats["skipped"] == 1
 
 
 def test_reaching_for_a_handshake_is_not_a_cross():
@@ -198,6 +242,18 @@ def test_desk_change_without_hand_owner_ignored():
     assert out == []
 
 
+def test_combine_prefers_customer_face_camera():
+    from app.logic.desk import combine
+
+    a = DeskEvent("hand_contact", 10.0, 10.4, [{"role": "cashier"}, {"role": "customer"}], 0.9)
+    b = DeskEvent("hand_contact", 10.3, 10.6, [{"role": "customer"}, {"role": "cashier"}], 0.6)
+    ev, cams, _ = combine([(a, "cash"), (b, "cust")], ("cust",))
+    assert cams == ["cust", "cash"] and ev is b and ev.data["camera"] == "cust"
+    b.confidence = 0.6
+    ev, cams, _ = combine([(a, "cash"), (b, "cust")])
+    assert cams[0] == "cash"  # afzal kamera berilmasa: ishonchi yuqorisi
+
+
 def test_fuse_two_cameras():
     a = DeskEvent("hand_contact", 10.0, 10.4, [{"role": "cashier"}, {"role": "customer"}], 0.7)
     b = DeskEvent("hand_contact", 10.3, 10.6, [{"role": "customer"}, {"role": "cashier"}], 0.6)
@@ -234,7 +290,7 @@ def test_desk_stage_two_step_and_notify(client):
             db.add(Zone(camera_id="cam-k1-cashier", name=z["purpose"], purpose=z["purpose"],
                         kind="line" if z["purpose"] == "desk_divider" else "polygon",
                         points=z["points"], auto=True))  # fmt: skip
-        tg = TelegramSettings(enabled=True, silent_mode=False, session_feed=False, bot_token="x")
+        tg = TelegramSettings(session_feed=False, bot_token="x")
         put_setting(db, SETTINGS_KEY, tg)
         db.add(TelegramChat(chat_id=-5, title="Nazorat", kind="group", member_status="member",
                             status=TelegramChatStatus.approved,
@@ -353,6 +409,43 @@ def test_after_hours_cashier_only_contact_is_recorded():
     assert len(emitted) == 1 and emitted[0].data["after_hours"]
 
 
+def test_cashier_take_put_recognised_late_is_dropped_at_flush():
+    from app.vision.deskstage import DeskStage
+
+    tr = tracker()
+    # hodisa chiqqanda trek mijoz deb ko'ringan, kutish paytida xodim qulflandi
+    tr.known[7] = person(7, "customer", (0.53, 0.5), staff=True)
+    st = DeskStage(None, background=False)
+    st.trackers = {"cam": tr}
+    emitted = []
+    st._emit = lambda ev, *a: emitted.append(ev.kind)
+    who = [{"role": "customer", "track_id": 7, "staff": False}]
+    for kind in ("desk_take", "desk_put"):
+        st.pending = {"cam": [DeskEvent(kind, 1.0, 2.0, who, 0.7)]}
+        st._flush(100.0, force=True)
+    assert emitted == [] and st.stats["skipped"] == 2
+    # boshqa trek (oddiy mijoz): yoziladi
+    st.pending = {"cam": [DeskEvent("desk_take", 1.0, 2.0,
+                                    [{"role": "customer", "track_id": 8}], 0.7)]}
+    st._flush(100.0, force=True)
+    assert emitted == ["desk_take"]
+
+
+def test_after_hours_cashier_take_is_still_recorded():
+    from app.vision.deskstage import DeskStage
+
+    tr = tracker()
+    tr.known[7] = person(7, "customer", (0.53, 0.5), staff=True)
+    st = DeskStage(None, background=False, after_hours=lambda: True)
+    st.trackers = {"cam": tr}
+    emitted = []
+    st._emit = lambda ev, *a: emitted.append(ev.kind)
+    st.pending = {"cam": [DeskEvent("desk_take", 1.0, 2.0,
+                                    [{"role": "customer", "track_id": 7}], 0.7)]}
+    st._flush(100.0, force=True)
+    assert emitted == ["desk_take"]
+
+
 def test_put_opens_session_plain_cross_does_not():
     from types import SimpleNamespace
 
@@ -428,7 +521,7 @@ def test_stage_waits_for_second_camera():
     assert out[-1] == ("desk_cross", ["k1"])  # kutish tugadi: bitta kamera bilan
 
 
-def test_angle_only_contact_rejected_in_stage2():
+def test_angle_only_contact_is_recorded_but_marked_weak():
     from app.vision.deskstage import DeskStage, Job
 
     st = DeskStage(None, background=False)
@@ -436,8 +529,28 @@ def test_angle_only_contact_rejected_in_stage2():
     st.stats = __import__("collections").defaultdict(int)
     ev = DeskEvent("hand_contact", 1.0, 2.0, [], 0.9, data={"angle_only": "k2"})
     st._stage2(Job(0, ev, ["k1"], {}, True, clip_due=0))
-    verdicts = [k for k, v in st.stats.items() if v and k in ("confirmed", "rejected")]
-    assert verdicts == ["rejected"]
+    # har qo'l uchrashuvi yoziladi: burchak aldovi rad etmaydi
+    assert st.stats["confirmed"] == 1 and not st.stats.get("rejected")
+    # tur ajratish yoqilsa, eski qoida: burchak aldovi rad etadi
+    st = DeskStage(None, background=False)
+    st.classify_hands = True
+    st.verifier = type("V", (), {"name": "t", "verify": lambda *_: {"verdict": "confirmed"}})()
+    st.stats = __import__("collections").defaultdict(int)
+    st._stage2(Job(0, ev, ["k1"], {}, True, clip_due=0))
+    assert st.stats["rejected"] == 1
+
+
+def test_plain_contact_never_typed_never_rejected():
+    from app.vision.deskstage import DeskStage
+
+    res = {"verdict": "rejected", "reason": "kadrlar kam", "type": "handshake", "motion_p": 0.1,
+           "action": "qol_berish"}
+    DeskStage._plain_contact(res)
+    assert res["verdict"] == "confirmed" and "type" not in res and "motion_p" not in res
+    assert res["weak"] == "kadrlar kam" and res["model_hint"] == {"action": "qol_berish"}
+    greet = {"verdict": "confirmed", "type": "handshake", "reason": "qo'l berib so'rashish"}
+    DeskStage._plain_contact(greet)
+    assert greet == {"verdict": "confirmed"}
 
 
 def test_body_passing_over_desk_edge_is_not_a_take():

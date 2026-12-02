@@ -100,10 +100,13 @@ class ConsistencyVerifier:
         frames = [f for fs in history.values() for f in fs]
         if not frames:
             return {"verdict": "unknown", "score": ev.confidence, "frames": 0}
-        if ev.kind == "hand_contact":
-            hits = [f[2].get("contact", False) for f in frames if ev.start - 0.1 <= f[0] <= ev.end]
-        elif ev.kind == "desk_cross":
-            hits = [f[2].get("cross", False) for f in frames if ev.start - 0.1 <= f[0] <= ev.end]
+        if ev.kind in ("hand_contact", "desk_cross"):
+            # belgi faqat hodisani ko'rgan kameralarda bor: ikkinchi kamera (qo'llar u yerda
+            # stoldan tashqarida) ulushni tushirmasin
+            seen = ev.data.get("cameras")
+            own = [f for c, fs in history.items() if not seen or c in seen for f in fs] or frames
+            key = "contact" if ev.kind == "hand_contact" else "cross"
+            hits = [f[2].get(key, False) for f in own if ev.start - 0.1 <= f[0] <= ev.end]
         else:  # desk_take / desk_put: qo'lsiz kadrlar oldin va keyin bor-yo'qligi
             before = [f for f in frames if f[0] < ev.start and not f[2].get("hands", False)]
             after = [f for f in frames if f[0] > ev.end - 0.3 and not f[2].get("hands", False)]
@@ -208,6 +211,9 @@ class DeskStage:
         self.after_hours = after_hours or (lambda: False)
         self.models = models or {}
         self.roles = roles or {}
+        # qo'l uchrashuvi turga (pul / qo'l berish / narsa) ajratilmaydi va rad etilmaydi:
+        # har uchrashuv umumiy `hand_contact` bo'lib yoziladi. Tur ajratish kerak bo'lsa True.
+        self.classify_hands = False
         self.verifier = verifier or ConsistencyVerifier()
         self.cfg = cfg or DeskSettings()
         self.trackers: dict[str, DeskTracker] = {}
@@ -365,9 +371,18 @@ class DeskStage:
                 continue
             for e, c in g:
                 self.pending[c].remove(e)
-            ev, cams, ambiguous = combine(g)
+            face_cams = tuple(c for c, r in self.roles.items() if r == "customer")
+            ev, cams, ambiguous = combine(g, face_cams)
+            ev.data["cameras"] = cams
             if self.after_hours():
                 ev.data["after_hours"] = True  # ishdan tashqari: har qanday hodisa yoziladi
+            elif ev.kind in ("desk_take", "desk_put", "desk_cross") and self._cashier_made(ev):
+                # kassirning o'zi stoldan narsa olgan/qo'ygan yoki stol chegarasidan o'tgan:
+                # hisobga olinmaydi. Xodim qulfi
+                # hodisa chiqqandan keyin (kutish paytida) aniqlangan bo'lishi mumkin.
+                self.stats["skipped"] = self.stats.get("skipped", 0) + 1
+                logger.debug("Stoldan olish/qo'yish kassirniki: yozilmadi ({})", ev.persons)
+                continue
             elif ev.kind == "hand_contact" and not with_cashier(ev.persons):
                 # ikki kassir (yoki ikki mijoz) qo'li: kassirning o'z harakati, yozilmaydi
                 self.stats["skipped"] = self.stats.get("skipped", 0) + 1
@@ -381,6 +396,19 @@ class DeskStage:
                     if angle_only(frames, ev.start, ev.end, self.cfg.kp_thr):
                         ev.data["angle_only"] = c
             self._emit(ev, cams, ambiguous, ts)
+
+    def _cashier_made(self, ev: DeskEvent) -> bool:
+        """Hodisa egasi eng yangi holat bo'yicha kassir/xodimmi (egasi yo'q bo'lsa emas)."""
+        tr = self.trackers.get(ev.data.get("camera"))
+        check = getattr(tr, "is_cashier_track", None)
+        owners = [p for p in ev.persons if p.get("track_id") is not None]
+        if not owners:
+            return False
+        return all(
+            p.get("staff") or p.get("role") == "cashier"
+            or bool(check and check(p["track_id"]))
+            for p in owners
+        )
 
     # --- yozish -------------------------------------------------------------------------
 
@@ -523,6 +551,21 @@ class DeskStage:
             res["type"] = "handshake"
             res["reason"] = "qo'l berib so'rashish (o'ng qo'l o'ng qo'lga, ushlab turildi)"
 
+    @staticmethod
+    def _plain_contact(res: dict[str, Any]) -> None:
+        """Qo'l uchrashuvi: hukm har doim "tasdiqlandi", tur o'zgarmaydi (`hand_contact`).
+        Avval rad etgan sabab (burchak aldovi, kadrlar kam, past ishonch) `weak` da qoladi:
+        panelda ko'rinadi, lekin hodisa yozilib, Telegramga ketadi."""
+        if res["verdict"] == "rejected":
+            res["weak"] = res.pop("reason", None) or "tekshiruv rad etgan"
+            res["verdict"] = "confirmed"
+        if res.pop("type", None):
+            res.pop("reason", None)  # tur sababi ("qo'l berib so'rashish...") endi ma'nosiz
+        res.pop("motion_p", None)
+        for k in ("action", "probs"):  # rasm modeli turi ham qo'llanmaydi, faqat ko'rsatma
+            if k in res:
+                res.setdefault("model_hint", {})[k] = res.pop(k)
+
     def _stage2(self, job: Job) -> None:
         res = self.verifier.verify(job.ev, job.history, self.cfg)
         res = {"verifier": self.verifier.name, "stage1_confidence": job.ev.confidence, **res}
@@ -534,6 +577,8 @@ class DeskStage:
         thr = self.thresholds.get(job.ev.kind, job.cams[0])
         if res["verdict"] != "rejected" and job.ev.confidence < thr:
             res["verdict"], res["reason"] = "rejected", f"chegara {thr:.2f} dan past"
+        if job.ev.kind == "hand_contact" and not self.classify_hands:
+            self._plain_contact(res)
         self.stats[res["verdict"]] = self.stats.get(res["verdict"], 0) + 1
         logger.info("2-bosqich: {} -> {}{}{}", job.ev.kind, res["verdict"],
                     f" ({res['type']})" if res.get("type") else "",

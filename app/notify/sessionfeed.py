@@ -43,7 +43,6 @@ from app.notify.messages import TITLES, _dur, _local, direction_unclear, escape
 from app.notify.sessionvideo import render, windows
 from app.notify.telegram import load_settings, target_chats
 from app.storage.models import (
-    AppearanceSample,
     Camera,
     CameraRole,
     Event,
@@ -166,7 +165,7 @@ def _title(e: Event) -> tuple[str, str]:
 
 SHORT = {"desk_take": "stoldan olish", "desk_put": "stolga qo'yish",
          "after_hours": "ishdan tashqari vaqtda odam", "desk_cross": "kassir tomoniga o'tish",
-         "hand_contact": "qo'l kontakti", "money_transfer": "pul uzatish",
+         "hand_contact": "qo'llar uchrashdi", "money_transfer": "pul uzatish",
          "handshake": "qo'l berib ko'rishish", "item_transfer": "narsa uzatish"}  # fmt: skip
 
 
@@ -329,6 +328,27 @@ def _queue(
     return m
 
 
+def session_photos(db: Session, s: PersonSession, person: Person | None,
+                   events: list[Event]) -> list[str | None]:
+    """Sessiya rasmi: faqat yuz, mijoz kamerasidan (`face_cameras`), shu sessiya vaqtida. Tana
+    rasmi yo'q (eshik kamerasi tanasi kerak emas). Mijoz kamerasidan yuz bo'lmasa eng yaxshi
+    saqlangan yuz qoladi."""
+    cams = [c.id for c in face_cameras(db, events)]
+    pad = timedelta(seconds=30)
+    start, end = s.started_at - pad, (s.ended_at or s.started_at) + pad
+    f = FaceEmbedding
+    face = None
+    if person is not None:
+        face = db.scalar(
+            select(f.image_path)
+            .where(f.person_id == person.id, f.image_path.is_not(None), f.camera_id.in_(cams),
+                   f.created_at >= start, f.created_at <= end)
+            .order_by((f.pose == "old").desc(), f.quality.desc()).limit(1)
+        )  # fmt: skip
+        face = face or _face_path(db, person.id)
+    return [face]
+
+
 def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
                   post_s: float = 10) -> int:  # fmt: skip
     if s.status is not SessionStatus.closed or s.ended_at is None:
@@ -362,13 +382,7 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
     root = next((r for r in rows if r.kind == "open"), None)
     added = 0
     if root is None:
-        sample = db.scalar(
-            select(AppearanceSample.image_path)
-            .where(AppearanceSample.session_id == s.id, AppearanceSample.image_path.is_not(None))
-            .order_by(AppearanceSample.full_body.desc(), AppearanceSample.id.desc()).limit(1)
-        )  # fmt: skip
-        face = _face_path(db, person.id) if person else None
-        photo = compose([face, sample], _session_dir(s.id) / "open.jpg")
+        photo = compose(session_photos(db, s, person, events), _session_dir(s.id) / "open.jpg")
         root = _queue(db, chat, s.id, "open", open_text(db, s, person, events), image=photo)
         added += 1
     if not any(r.kind == "album" for r in rows):
@@ -414,7 +428,7 @@ def plan(db: Session, now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     cfg = load_settings(db)
     state = get_setting(db, STATE_KEY, FeedState)
-    if not (cfg.enabled and not cfg.silent_mode and cfg.session_feed):
+    if not cfg.session_feed:
         if state.since is not None:  # o'chirilganda: keyin eski sessiyalar yog'ilmasin
             put_setting(db, STATE_KEY, FeedState())
             db.commit()

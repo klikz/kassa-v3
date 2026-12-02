@@ -136,7 +136,8 @@ def to_input(c: np.ndarray) -> np.ndarray:
 
 
 def _focus_polygon(people: dict[int, np.ndarray], pair: Pair, w: int, h: int) -> np.ndarray:
-    """E'tibor beriladigan joy: ikki odamning tirsak va bilaklari qobig'i (biroz kengaytirilgan)."""
+    """E'tibor beriladigan joy: ikki odamning tirsak va bilaklarini o'rovchi to'g'ri to'rtburchak
+    (biroz kengaytirilgan), 4 burchak pikselda."""
     pts = []
     for tid in (pair.a, pair.b):
         k = people.get(tid) if tid is not None else None
@@ -147,8 +148,9 @@ def _focus_polygon(people: dict[int, np.ndarray], pair: Pair, w: int, h: int) ->
     p = np.array(pts) * [w, h]
     r = pair.scale * w * 0.35
     ring = np.array([[np.cos(a), np.sin(a)] for a in np.linspace(0, 2 * np.pi, 12, endpoint=False)])
-    hull = cv2.convexHull((p[:, None, :] + ring[None] * r).reshape(-1, 2).astype(np.float32))
-    return hull.reshape(-1, 2)
+    cloud = (p[:, None, :] + ring[None] * r).reshape(-1, 2)
+    (x1, y1), (x2, y2) = cloud.min(0), cloud.max(0)
+    return np.array([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], np.float32)
 
 
 def _draw(frame: FrameItem, pair: Pair, x1: int, y1: int, side: int, out: int) -> np.ndarray:

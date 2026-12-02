@@ -205,7 +205,7 @@ def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
 def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
                        ) -> list[tuple[datetime, datetime]]:  # fmt: skip
     """Bazadan videosi saqlanadigan oraliqlar (mahalliy vaqtga o'tkazilgan, tz siz): sessiyalar,
-    sahnalashtirilgan yozuvlar va sessiyasiz qolgan (rad etilmagan) hodisalar. Tugamagan sessiya
+    sahnalashtirilgan yozuvlar (yaroqsizlari hisobga olinmaydi) va sessiyasiz qolgan (rad etilmagan) hodisalar. Tugamagan sessiya
     va yozuv hozirgacha deb olinadi, lekin `open_max_h` dan eski tugamaganlari (jarayon to'xtab
     yopilmay qolganlar) hisobga olinmaydi."""
     from sqlalchemy import and_, or_, select
@@ -219,9 +219,10 @@ def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
         return (d or now).astimezone().replace(tzinfo=None)
 
     out = []
-    for a, b in ((PersonSession.started_at, PersonSession.ended_at),
-                 (StagedTake.started_at, StagedTake.ended_at)):  # fmt: skip
-        cond = or_(b >= since_utc, and_(b.is_(None), a >= open_from))
+    for a, b, extra in ((PersonSession.started_at, PersonSession.ended_at, True),
+                        (StagedTake.started_at, StagedTake.ended_at,
+                         StagedTake.valid.is_(True))):  # fmt: skip
+        cond = and_(or_(b >= since_utc, and_(b.is_(None), a >= open_from)), extra)
         rows = db.execute(select(a, b).where(cond)).all()
         out += [(local(x), local(y)) for x, y in rows]
     # sessiyasiz hodisa (eshik yoki kalibrovka yo'q, egasi kuzatilmagan)

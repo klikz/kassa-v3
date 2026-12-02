@@ -2,7 +2,8 @@
 kameralar tasviri), oyna va shisha javon aksi.
 
 Bu zonalarda hech narsa aniqlanmaydi: odam ramkasining `COVER` ulushidan ko'pi zonada va
-ramkaning pastki o'rtasi (oyoq joyi) ham zonada bo'lsa, detektordan keyinoq olib tashlanadi.
+ramkaning pastki o'rtasi (oyoq joyi, balandlikning 12% ga yuqoriroq) ham zonada bo'lsa,
+detektordan keyinoq olib tashlanadi.
 Kuzatuv, yuz, kiyim, pol xaritasi, sessiya, stol hodisalari va ishdan tashqari nazorat shu
 ramkalardan ishlaydi, shuning uchun ularning hech biri bu yerda ishlamaydi. Zona oldida turgan
 haqiqiy odam qoladi: uning oyog'i zonadan tashqarida (ekrandagi yoki oynadagi "odam" esa butunlay
@@ -18,6 +19,8 @@ from loguru import logger
 
 PURPOSE = "ignore"
 COVER = 0.6  # ramkaning shuncha ulushi zonada bo'lsa - olib tashlanadi
+FOOT_TOL = 0.12  # oyoq nuqtasi ramka pastidan shuncha balandlik ulushi yuqorida olinadi:
+# zona chetida turgan aks 1-2 px siljisa ham olib tashlanaveradi
 SCALE = 8  # niqob kadrdan shuncha marta kichik (tezlik uchun)
 
 
@@ -63,12 +66,13 @@ class IgnoreMask:
         return float(inside / area)
 
     def foot_inside(self, box: np.ndarray, shape: tuple[int, ...]) -> bool:
-        """Ramkaning pastki o'rtasi zonadami."""
+        """Ramkaning pastki o'rtasi (oyoqdan `FOOT_TOL` balandlik ulushi yuqori) zonadami."""
         if not self.polygons:
             return False
         ii, k = self._integral(shape)
         x = int(np.clip((box[0] + box[2]) / 2 * k[0], 0, ii.shape[1] - 2))
-        y = int(np.clip(box[3] * k[1] - 1, 0, ii.shape[0] - 2))
+        foot_y = box[3] - FOOT_TOL * (box[3] - box[1])
+        y = int(np.clip(foot_y * k[1] - 1, 0, ii.shape[0] - 2))
         return bool(ii[y + 1, x + 1] - ii[y, x + 1] - ii[y + 1, x] + ii[y, x] > 0)
 
     def ignored(self, box: np.ndarray, shape: tuple[int, ...], cover: float = COVER) -> bool:

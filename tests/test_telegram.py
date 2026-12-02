@@ -12,7 +12,7 @@ pytestmark = requires_db
 
 def _configure(event_types=("after_hours",), **kw):
     with SessionLocal() as db:
-        cfg = TelegramSettings(enabled=True, silent_mode=False, bot_token="T", bot_id=1, **kw)
+        cfg = TelegramSettings(bot_token="T", bot_id=1, **kw)
         put_setting(db, "telegram", cfg)
         db.add(
             TelegramChat(
@@ -74,7 +74,7 @@ def test_permanent_error_marks_failed(client: Client):
         assert "chat not found" in m.last_error
 
 
-def test_silent_mode_and_single_permission(client: Client):
+def test_single_permission_and_no_silent_mode(client: Client):
     _configure(event_types=["after_hours"])
     with SessionLocal() as db:
         db.add(TelegramChat(chat_id=7, title="Kutilmoqda", kind="group"))  # pending
@@ -92,10 +92,14 @@ def test_silent_mode_and_single_permission(client: Client):
         msgs = enqueue(db, "x", image_path="a.jpg")
         # ruxsatli va bot turgan chatga hamma xabar rasmi bilan (hodisa turi tanlanmaydi)
         assert [(m.chat_id, m.image_path) for m in msgs] == [("42", "a.jpg")]
+    # eski sozlamadagi `silent_mode` / `enabled` e'tiborga olinmaydi: xabar baribir ketadi
     with SessionLocal() as db:
-        put_setting(db, "telegram", TelegramSettings(enabled=True, silent_mode=True))
+        from app.storage.models import Setting
+
+        db.merge(Setting(key="telegram", value={"enabled": False, "silent_mode": True,
+                                                "bot_token": "T"}))
         db.commit()
-        assert enqueue(db, "x") == []
+        assert [m.chat_id for m in enqueue(db, "x")] == ["42"]
 
 
 def _updates_server(updates, calls):
