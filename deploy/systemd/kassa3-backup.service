@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: ma'lumotlar bazasi zaxirasi
+Description=Kassa v3: ma'lumotlar bazasi zaxirasi
 After=postgresql.service
 
 [Service]

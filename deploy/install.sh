@@ -15,7 +15,7 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 KASSA_USER="${KASSA_USER:-${SUDO_USER:-$(id -un)}}"
 WEB_HOST="${WEB_HOST:-127.0.0.1}"
 HTTPS="${HTTPS:-0}"
-SERVICES=(kassa-web kassa-vision kassa-recorder kassa-notifier)
+SERVICES=(kassa3-web kassa3-vision kassa3-desk kassa3-recorder kassa3-notifier)
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mXATO:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -58,8 +58,8 @@ as_user 'cd frontend && npm ci --no-audit --no-fund && npm run build'
 
 log "Ma'lumotlar papkasi"
 DATA_DIR="$(grep -E '^DATA_DIR=' "$DIR/.env" | cut -d= -f2- || true)"
-DATA_DIR="${DATA_DIR:-/var/lib/kassa}"
-mkdir -p "$DATA_DIR"/{recordings,clips,faces,appearance,events,staged,backups,logs,snapshots}
+DATA_DIR="${DATA_DIR:-/var/lib/kassa3}"
+mkdir -p "$DATA_DIR"/{recordings,clips,faces,appearance,events,staged,backups,logs,snapshots,plog,desk}
 chown -R "$KASSA_USER": "$DATA_DIR"
 
 log "Ma'lumotlar bazasi migratsiyasi"
@@ -75,11 +75,16 @@ for unit in "$DIR"/deploy/systemd/*.service "$DIR"/deploy/systemd/*.timer; do
     "$unit" > "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload
-systemctl enable --now "${SERVICES[@]}" kassa-backup.timer
+systemctl enable --now "${SERVICES[@]}" kassa3-backup.timer
 
 if [[ "$HTTPS" == "1" ]]; then
   log "HTTPS (Caddy)"
   dpkg -s caddy >/dev/null 2>&1 || apt-get install -y -q caddy
+  # kassa-v2 ning Caddy sozlamasi ustidan yozilmaydi
+  if [[ -f /etc/caddy/Caddyfile ]] && ! grep -q "127.0.0.1:8801" /etc/caddy/Caddyfile \
+     && grep -q reverse_proxy /etc/caddy/Caddyfile; then
+    die "/etc/caddy/Caddyfile boshqa dasturniki: deploy/Caddyfile ni qo'lda qo'shing"
+  fi
   install -m 644 "$DIR/deploy/Caddyfile" /etc/caddy/Caddyfile
   systemctl reload caddy || systemctl restart caddy
   command -v ufw >/dev/null && ufw allow 443/tcp >/dev/null || true
@@ -88,4 +93,4 @@ fi
 log "Holat"
 for s in "${SERVICES[@]}"; do printf '  %-16s %s\n' "$s" "$(systemctl is-active "$s")"; done
 echo
-echo "Panel: http://127.0.0.1:8800 (birinchi kirish: admin / admin123, parolni darhol almashtiring)"
+echo "Panel: http://127.0.0.1:8801 (birinchi kirish: admin / admin123, parolni darhol almashtiring)"

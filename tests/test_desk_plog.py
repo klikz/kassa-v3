@@ -12,7 +12,12 @@ T0 = datetime(2026, 10, 22, 10, 0, 0, tzinfo=UTC).timestamp()
 
 
 def person(track: int = 1) -> dict:
-    return {"id": track, "box": (10.4, 20.6, 110.2, 300.9), "conf": 0.876, "kp": np.full((65, 3), [12.6, 40.2, 0.912])}
+    return {
+        "id": track,
+        "box": (10.4, 20.6, 110.2, 300.9),
+        "conf": 0.876,
+        "kp": np.full((65, 3), [12.6, 40.2, 0.912]),
+    }
 
 
 def test_frame_record_rounds():
@@ -84,7 +89,7 @@ def test_a_writer_made_again_within_a_minute_keeps_what_was_written(tmp_path):
     first = PlogWriter(tmp_path)
     for index in range(20):
         first.write(frame_record(T0 + index * 0.1, None, index, (10, 10), [person()]))
-    first.close()                                       # a zone was saved: the thread makes a new writer
+    first.close()  # a zone was saved: the thread makes a new writer
     second = PlogWriter(tmp_path)
     for index in range(20, 40):
         second.write(frame_record(T0 + index * 0.1, None, index, (10, 10), [person()]))
@@ -123,7 +128,9 @@ def test_tail_follows_a_minute_that_was_packed(tmp_path):
     writer.write(frame_record(T0, T0, 1, (10, 10), [person()]))
     assert [record["seq"] for record in tail.read()] == [1]
     writer.write(frame_record(T0 + 30, T0 + 30, 2, (10, 10), [person()]))
-    writer.write(frame_record(T0 + 61, T0 + 61, 3, (10, 10), [person()]))   # the minute is gzipped now
+    writer.write(
+        frame_record(T0 + 61, T0 + 61, 3, (10, 10), [person()])
+    )  # the minute is gzipped now
     assert [record["seq"] for record in tail.read()] == [2, 3]
     assert tail.read() == []
 
@@ -139,7 +146,7 @@ def test_merge_orders_by_capture_time_and_waits_for_the_slower_side():
     merger = SideMerger(lag_s=1.0)
     merger.push("cashier", [{"tc": 10.0, "seq": 1}, {"tc": 12.0, "seq": 2}, {"tc": None, "seq": 9}])
     merger.push("customer", [{"tc": 10.5, "seq": 3}])
-    assert merger.ready() == []                          # the customer side may still bring frames before 10.5
+    assert merger.ready() == []  # the customer side may still bring frames before 10.5
     merger.push("customer", [{"tc": 13.5, "seq": 4}])
     assert [(tc, side) for tc, side, _ in merger.ready()] == [(10.0, "cashier"), (10.5, "customer")]
     merger.push("cashier", [{"tc": 15.0, "seq": 5}])
@@ -171,9 +178,9 @@ def test_tail_reads_a_minute_opened_again_after_it_was_packed(tmp_path):
     first = PlogWriter(tmp_path)
     tail = PlogTail(tmp_path, since=T0 - 1)
     first.write(frame_record(T0, T0, 1, (10, 10), [person()]))
-    first.close()                                          # packed
+    first.close()  # packed
     assert [record["seq"] for record in tail.read(now=T0 + 10)] == [1]
-    again = PlogWriter(tmp_path)                           # the camera worker restarted within the minute
+    again = PlogWriter(tmp_path)  # the camera worker restarted within the minute
     again.write(frame_record(T0 + 5, T0 + 5, 2, (10, 10), [person()]))
     assert [record["seq"] for record in tail.read(now=T0 + 10)] == [2]
 
@@ -183,7 +190,9 @@ def test_merge_drops_what_a_side_brings_after_it_was_given_up_on():
     merger.push("customer", [{"tc": 1.0}])
     merger.push("cashier", [{"tc": 20.0}, {"tc": 30.0}])
     assert [tc for tc, _, _ in merger.ready()] == [1.0, 20.0]
-    merger.push("customer", [{"tc": 15.0}, {"tc": 31.0}])   # it comes back with frames older than what went out
+    merger.push(
+        "customer", [{"tc": 15.0}, {"tc": 31.0}]
+    )  # it comes back with frames older than what went out
     merger.push("cashier", [{"tc": 34.0}])
     assert [tc for tc, _, _ in merger.ready()] == [30.0]
 

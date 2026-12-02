@@ -22,9 +22,17 @@ RESET_SHARE = 0.3
 RESET_MIN_CELLS = 20
 ABSORB_S = 300.0
 POINT_SCORE = 0.3
-ARMS = ((7, 9), (8, 10))          # elbow to wrist
-TORSO = (5, 6, 12, 11)            # shoulders and hips, round the body
-UPPER = (0, 1, 2, 3, 4, 5, 6)     # head and shoulders: what leans over a desk when the hips are hidden by it
+ARMS = ((7, 9), (8, 10))  # elbow to wrist
+TORSO = (5, 6, 12, 11)  # shoulders and hips, round the body
+UPPER = (
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+)  # head and shoulders: what leans over a desk when the hips are hidden by it
 HANDS = (range(23, 44), range(44, 65))
 WRISTS = (9, 10)
 
@@ -40,7 +48,15 @@ class DeskWatch:
         self.cell_w = max(1e-6, (x2 - x1) / cols)
         self.cell_h = max(1e-6, (y2 - y1) / rows)
         self.inside = np.array(
-            [[shape.contains(Point(x1 + (c + 0.5) * self.cell_w, y1 + (r + 0.5) * self.cell_h)) for c in range(cols)] for r in range(rows)]
+            [
+                [
+                    shape.contains(
+                        Point(x1 + (c + 0.5) * self.cell_w, y1 + (r + 0.5) * self.cell_h)
+                    )
+                    for c in range(cols)
+                ]
+                for r in range(rows)
+            ]
         )
         self.background: np.ndarray | None = None
         self.changed_since = np.full((rows, cols), np.nan)
@@ -80,7 +96,9 @@ class DeskWatch:
 
             torso = [sure(index) for index in TORSO]
             if all(point is not None for point in torso):
-                cv2.fillPoly(mask, [np.array([[round(x), round(y)] for x, y in torso], np.int32)], 1)
+                cv2.fillPoly(
+                    mask, [np.array([[round(x), round(y)] for x, y in torso], np.int32)], 1
+                )
             upper = [point for point in (sure(index) for index in UPPER) if point is not None]
             if sure(5) is not None and sure(6) is not None and len(upper) >= 3:
                 # Head and shoulders, two cells wider all round: the hair and back reach past the points.
@@ -95,13 +113,23 @@ class DeskWatch:
             for wrist, hand in zip(WRISTS, HANDS):
                 seen = [sure(index) for index in hand]
                 seen = [point for point in seen if point is not None]
-                centre = (sum(p[0] for p in seen) / len(seen), sum(p[1] for p in seen) / len(seen)) if len(seen) >= 5 else sure(wrist)
+                centre = (
+                    (sum(p[0] for p in seen) / len(seen), sum(p[1] for p in seen) / len(seen))
+                    if len(seen) >= 5
+                    else sure(wrist)
+                )
                 if centre is None:
                     continue
                 cv2.circle(mask, (round(centre[0]), round(centre[1])), 2, 1, -1)
                 base = sure(wrist)
                 if base is not None:
-                    cv2.line(mask, (round(base[0]), round(base[1])), (round(centre[0]), round(centre[1])), 1, 3)
+                    cv2.line(
+                        mask,
+                        (round(base[0]), round(base[1])),
+                        (round(centre[0]), round(centre[1])),
+                        1,
+                        3,
+                    )
         return mask.astype(bool)
 
     def update(self, t: float, frame, people: list[dict]) -> dict:
@@ -125,11 +153,15 @@ class DeskWatch:
         ]
         quiet = ~changed & ~covered
         # Learn the desk where nothing stands and nobody reaches; a thing left long enough becomes part of it.
-        self.changed_since = np.where(changed, np.where(np.isnan(self.changed_since), t, self.changed_since), np.nan)
+        self.changed_since = np.where(
+            changed, np.where(np.isnan(self.changed_since), t, self.changed_since), np.nan
+        )
         absorb = changed & (t - np.nan_to_num(self.changed_since, nan=t) >= ABSORB_S)
         learn = np.kron(quiet, np.ones((CELL, CELL), bool))
         take = np.kron(absorb, np.ones((CELL, CELL), bool))
-        self.background = np.where(learn, self.background * (1 - LEARN_RATE) + grey * LEARN_RATE, self.background)
+        self.background = np.where(
+            learn, self.background * (1 - LEARN_RATE) + grey * LEARN_RATE, self.background
+        )
         self.background = np.where(take, grey, self.background)
         self.changed_since[absorb] = np.nan
         return {

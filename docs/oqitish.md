@@ -29,20 +29,23 @@ $T -m train.reid_adapter --synthetic 400 --epochs 40
    chalkashlik matritsasi, macro F1).
 
 Sinflar: `pul_berish`, `qol_berish`, `boshqa_buyum`, `hodisa_emas` ("Yaroqsiz" o'qitishga
-kirmaydi). Faollashtirilgach 2-bosqich qo'l kontaktini `money_transfer` / `handshake` /
-`item_transfer` ga o'zgartiradi yoki "hodisa emas" deb rad etadi.
+kirmaydi). Rasm modeli (`train.hand_image`) hozir hukm chiqarmaydi: hukm `judge` (1a) va V-JEPA (1b) dan.
 
-### 1a. Qo'l harakatidan hukm (rasm modelisiz)
-2-bosqich har qo'l kontaktida bilaklar harakati belgilarini saqlaydi (`stage2_result.motion`:
-eng kichik masofa, ushlab turish, tegish, silkitish, o'ng qo'l–o'ng qo'l; `app/logic/handmotion.py`).
-Belgilangan ("pul berish" / "qo'l berish") hodisalar va cv_grok yozuvlaridan logistik regressiya:
+### 1a. Qo'l o'lchovlaridan taxmin (`judge`)
+Har uchrashuvda qo'llar o'lchovi saqlanadi (`data.judge.measures`: masofa, ushlash, o'ng-o'ng,
+silkitish, davomiylik, tegish). Telegram yoki panelda 30+ uchrashuv belgilangach:
 ```bash
-uv run python -m tools.train_hand_motion --cvgrok /home/ai/Desktop/cv_grok          # hisobot
-uv run python -m tools.train_hand_motion --cvgrok /home/ai/Desktop/cv_grok --save   # yoqish
+uv run python -m tools.train_judge                # hisobot
+uv run python -m tools.train_judge --save         # models/judge/vN
+uv run python -m tools.train_judge --activate vN  # yoqish
 ```
-Saqlansa va rasm modeli turini aniqlamasa: p(pul) ≥ 0.8 -> `money_transfer`, ≤ 0.2 -> `handshake`,
-oralig'i noaniq. 2026-11-30 holati: 89 namuna (cv_grok), kesishgan tekshiruv aniqligi 70%
-(hammasini "pul" deyish 75%) - saqlanmagan, o'z belgilarimiz yig'ilishi kerak.
+Salomlashishni pul deyish ko'pi bilan 3% bo'ladigan chegara tanlanadi, qolgani noaniq.
+
+### 1b. Uchrashuv videosi (V-JEPA 2.1)
+300+ belgidan keyin: `train/vjepa_export.py` (tayanch, bir marta), `python -m train.handclip features`,
+`python -m train.handclip fit --register`, `tools.models activate handclip <fayl>`. Test to'plamida
+salomlashishni pul deyish 3% dan ko'p bo'lsa reyestrga qo'shilmaydi. Video va `judge` zid bo'lsa hodisa
+turi o'zgarmaydi.
 
 ## 2. Pul va buyum detektori (T5.2)
 1. Stol kesimlari: `uv run python -m tools.build_datasets money-frames --per-clip 6`

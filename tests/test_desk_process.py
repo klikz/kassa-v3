@@ -281,6 +281,14 @@ def test_media_uses_exact_frames_and_makes_training_samples(setup, monkeypatch):
             buf.push(cam, T0 + 20.5 + k * 0.1, img)
         buf.pending.append({"camera": cam, "times": [T0 + 20.05, T0 + 20.45, T0 + 20.85]})
     assert buf.serve(None, T0 + 22) == 6
+    from app.logic.handclip import clip_times
+
+    for cam in CAMS.values():  # V-JEPA kesmasi uchun zichroq kadrlar
+        for k in range(-12, 13):
+            buf.push(cam, T0 + 20.45 + k * 0.1, img)
+        buf.pending.append({"camera": cam, "times": clip_times(T0 + 20, T0 + 20.9)})
+    buf.serve(None, T0 + 23)
+    (root / "hoi" / "in").mkdir(parents=True)
 
     def fake_cut(cam_dir, start, end, out):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -297,6 +305,36 @@ def test_media_uses_exact_frames_and_makes_training_samples(setup, monkeypatch):
         assert sorted(e.data["clips"]) == sorted(CAMS.values()) and e.data["focus"]
         kinds = sorted(s.kind for s in db.query(LabelSample))
         assert kinds == ["hand", "hand", "video"]
+        sample = db.query(LabelSample).filter_by(kind="hand").first()
+        with np.load(sample.data_path) as z:
+            assert z["clip"].shape == (16, 256, 256, 3)
+    # HOI-DETR so'rovi yozildi; javobi kelsa hodisaga dalil bo'lib qo'shiladi
+    (req,) = (root / "hoi" / "in").glob("*.json")
+    out = root / "hoi" / "out"
+    out.mkdir()
+    (out / req.name).write_text(json.dumps({"event_id": 1, "model": "m", "frames": []}))
+    proc.tick()
+    with SessionLocal() as db:
+        assert db.query(Event).one().data["hoi"]["object"] == {"cashier": 0.0, "customer": 0.0}
+
+
+def test_handclip_verdict_changes_the_type_unless_judge_disagrees():
+    from types import SimpleNamespace
+
+    from app.desk.media import MediaWorker
+    from app.storage.models import EventType
+
+    def event(judge=None):
+        return SimpleNamespace(type=EventType.hand_contact, status=EventStatus.confirmed,
+                               data={"judge": {"verdict": judge}})  # fmt: skip
+
+    verdict = {"label": "pul_berish", "probs": {}, "model": "m", "views": 2}
+    e = event()
+    MediaWorker._apply_clip(e, verdict)
+    assert e.type is EventType.money_transfer and e.status is EventStatus.changed
+    e = event("handshake")
+    MediaWorker._apply_clip(e, verdict)
+    assert e.type is EventType.hand_contact and e.data["handclip"] == verdict
 
 
 def test_frame_requests_go_through_redis(tmp_path):
@@ -311,3 +349,29 @@ def test_frame_requests_go_through_redis(tmp_path):
     assert buf.serve(r, 100.5) == 1
     assert frames.nearest(tmp_path, "cam", 100.4)[0] == pytest.approx(100.45)
     assert frames.nearest(tmp_path, "cam", 103.0) is None
+
+
+def test_hidden_events_need_no_media(setup):
+    """Kassirning stolga qo'ygani panelda turadi, lekin rasm va klip tayyorlanmaydi."""
+    root = setup
+    cells = {"box": [0, 0, 1000, 1000], "grid": [18, 32], "covered": []}
+    w = {c: PlogWriter(root / "plog" / c) for c in CAMS.values()}
+    base, t = visit(), 0.0
+    while t < 250:
+        at = round(T0 + t, 3)
+        for i, cam in enumerate(CAMS.values()):
+            people = base(round(t, 2))
+            if 24 <= t < 26:
+                people[0] = cashier((500, 500))
+            w[cam].write({"t": at, "tc": at, "seq": 0, "wh": [1000, 1000], "run": "r",
+                          "people": [{**p, "conf": 0.9, "id": p["id"] + 1000 * i}
+                                     for p in people],
+                          "desk": {**cells, "changed": [304] if t >= 25 else []}})  # fmt: skip
+        t += 0.1
+    for x in w.values():
+        x.close()
+    proc = run(root)
+    with SessionLocal() as db:
+        got = {e.type.value: e.status for e in db.query(Event)}
+    assert got == {"hand_contact": EventStatus.pending, "desk_put": EventStatus.confirmed}
+    assert len(proc.media.jobs) == 1

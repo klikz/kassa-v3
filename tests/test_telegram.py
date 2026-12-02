@@ -96,8 +96,9 @@ def test_single_permission_and_no_silent_mode(client: Client):
     with SessionLocal() as db:
         from app.storage.models import Setting
 
-        db.merge(Setting(key="telegram", value={"enabled": False, "silent_mode": True,
-                                                "bot_token": "T"}))
+        db.merge(
+            Setting(key="telegram", value={"enabled": False, "silent_mode": True, "bot_token": "T"})
+        )
         db.commit()
         assert [m.chat_id for m in enqueue(db, "x")] == ["42"]
 

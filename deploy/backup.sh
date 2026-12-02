@@ -10,7 +10,7 @@ if [[ -f .env ]]; then
   done < <(grep -E '^(DATABASE_URL|DATA_DIR)=' .env)
 fi
 : "${DATABASE_URL:?DATABASE_URL berilmagan}"
-DATA_DIR="${DATA_DIR:-/var/lib/kassa}"
+DATA_DIR="${DATA_DIR:-/var/lib/kassa3}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
 DEST="${BACKUP_DIR:-$DATA_DIR/backups}"
 mkdir -p "$DEST"

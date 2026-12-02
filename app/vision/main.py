@@ -38,11 +38,12 @@ from pydantic import BaseModel, Field
 from app.capture.source import Frame, SourceConfig, SourceKind, VideoSource
 from app.logic import identity
 from app.vision.models import Detector, PoseModel
-from app.vision.tracker import ByteTracker, Track
+from app.vision.tracker import TRACKERS, ByteTracker, Track, make_tracker
 
 PREFIX = "kassa3:"
 CHANNEL = PREFIX + "vision"
 STATUS_TTL = 10
+EMBED_MIN = 0.5  # re-ID faqat ishonchli detektsiyalarda
 
 
 @dataclass
@@ -169,7 +170,9 @@ class Pipeline:
         waiting: Any | None = None,  # WaitingStage
         staff: Any | None = None,  # StaffStage
         ignore: Any | None = None,  # IgnoreZones (e'tiborsiz joylar)
+        embedder: Any | None = None,  # BoT-SORT uchun re-ID: (kadr kesmalari) -> vektorlar
     ) -> None:
+        self.embedder = embedder
         self.ignore = ignore
         self.staff = staff
         self.waiting = waiting
@@ -232,6 +235,25 @@ class Pipeline:
         self.timing["pose"] += time.perf_counter() - t0
         return kps
 
+    def _embed(self, image: np.ndarray, dets: np.ndarray) -> np.ndarray | None:
+        """Ishonchli detektsiyalarning re-ID vektorlari (faqat BoT-SORT tanlanganda)."""
+        if self.embedder is None or not len(dets):
+            return None
+        h, w = image.shape[:2]
+        crops, idx = [], []
+        for j, (x1, y1, x2, y2, score) in enumerate(dets):
+            x1, y1 = int(max(0, x1)), int(max(0, y1))
+            x2, y2 = int(min(w, x2)), int(min(h, y2))
+            if score >= EMBED_MIN and x2 - x1 >= 8 and y2 - y1 >= 16:
+                crops.append(image[y1:y2, x1:x2])
+                idx.append(j)
+        if not crops:
+            return None
+        vecs = self.embedder(crops)
+        out = np.zeros((len(dets), vecs.shape[1]), np.float32)
+        out[idx] = vecs
+        return out
+
     def infer(self, batch: list[tuple[CameraWorker, Frame]]) -> tuple[list, list]:
         dets = self.detect(batch)
         return dets, self.estimate(batch, dets)
@@ -247,7 +269,7 @@ class Pipeline:
         pipe = self.redis.pipeline(transaction=False) if self.redis else None
         results = []
         for (w, f), d, k in zip(batch, dets, kps, strict=True):
-            tracks = w.tracker.update(d, f.ts)
+            tracks = w.tracker.update(d, f.ts, self._embed(f.image, d), f.image)
             if self.waiting is not None:
                 self.waiting.process(w.camera_id, f.image, tracks, k, f.ts)
                 for t in w.tracker.ended:
@@ -513,6 +535,7 @@ class VisionSettings(BaseModel):
     """Kameraga xos tahlil kadri eni (masalan umumiy kamerada yuz kichik: 2560-3840)."""
 
     widths: dict[str, int] = Field(default_factory=dict)
+    tracker: str = "bytetrack"  # bytetrack | botsort | mcbyte
 
 
 VISION_KEY = "vision"
@@ -540,6 +563,17 @@ def _db_sources(width: int) -> list[tuple[str, SourceConfig]]:
         return out
 
 
+def _tracker_kind(args) -> str:  # pragma: no cover - baza talab qiladi
+    if args.no_db:
+        return "bytetrack"
+    from app.storage.db import SessionLocal
+    from app.storage.settings import get_setting
+
+    with SessionLocal() as db:
+        kind = get_setting(db, VISION_KEY, VisionSettings).tracker
+    return kind if kind in TRACKERS else "bytetrack"
+
+
 def _plog_stage(args, session_factory, redis):  # pragma: no cover - GPU talab qiladi
     """Perception log: RTMW modeli bo'lmasa ham yozadi (qo'l hodisalari topilmaydi)."""
     from app.config import get_settings
@@ -549,7 +583,11 @@ def _plog_stage(args, session_factory, redis):  # pragma: no cover - GPU talab q
 
     model = None
     if not args.no_wholebody:
-        path = wholebody.available()
+        from app.vision import registry
+
+        path = registry.MODELS_DIR / args.wholebody if args.wholebody else (
+            registry.active_file("wholebody"))  # fmt: skip
+        path = path if path.is_file() else wholebody.available()
         if path is None:
             logger.error("RTMW modeli yo'q (tools.prepare_models): qo'l hodisalari topilmaydi")
         else:
@@ -581,6 +619,9 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     ap.add_argument("--no-trt", action="store_true", help="TensorRT o'rniga CUDA")
     ap.add_argument("--report", action="store_true", help="oxirida JSON hisobot")
     ap.add_argument("--plog-dir", help="perception log papkasi (replay_check, desk_replay)")
+    ap.add_argument("--tracker", choices=TRACKERS, help="kuzatuvchi (standart: sozlamadan)")
+    ap.add_argument("--detector", help="detektor fayli (standart: reyestrdagi faoli)")
+    ap.add_argument("--wholebody", help="barmoq nuqtalari modeli fayli")
     ap.add_argument("--no-wholebody", action="store_true", help="barmoq nuqtalarisiz")
     ap.add_argument(
         "--tracks-out", help="treklar ismi va chizmadagi joyini JSONL ga (har kamera, 1 s da bir)"
@@ -627,7 +668,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     if not sources:
         raise SystemExit("Yoqilgan kamera yo'q")
 
-    from app.vision.models import RTMPose, YoloxDetector
+    from app.vision.models import MODELS_DIR, RTMPose, load_detector
     from app.web.security import get_redis
 
     logger.info("Modellar yuklanmoqda (TensorRT birinchi marta bir necha daqiqa quriladi)...")
@@ -636,11 +677,23 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     reg = registry.load()
     model_versions = registry.active_versions(reg)
     logger.info("Modellar: {}", model_versions)
-    detector = YoloxDetector(registry.active_file("detector", reg), use_trt=not args.no_trt)
+    det_file = registry.active_file("detector", reg)
+    if args.detector:
+        det_file = MODELS_DIR / args.detector
+    try:
+        detector = load_detector(det_file, use_trt=not args.no_trt)
+    except Exception as e:  # noqa: BLE001 - yangi nomzod ishlamasa eskisi bilan davom etiladi
+        fallback = MODELS_DIR / registry.DEFAULTS["detector"]
+        if det_file == fallback:
+            raise
+        logger.error("{} yuklanmadi ({}), {} ishlatiladi", det_file.name, e, fallback.name)
+        detector = load_detector(fallback, use_trt=not args.no_trt)
     pose = None if args.no_pose else RTMPose(registry.active_file("pose", reg),
                                              use_trt=not args.no_trt)  # fmt: skip
     # manbalar modellar yuklangandan keyin ishga tushadi: fayl boshidagi kadrlar yo'qolmasin
-    workers = [CameraWorker(cid, VideoSource(cfg)) for cid, cfg in sources]
+    kind = args.tracker or _tracker_kind(args)
+    workers = [CameraWorker(cid, VideoSource(cfg), make_tracker(kind)) for cid, cfg in sources]
+    logger.info("Kuzatuvchi: {}", type(workers[0].tracker).__name__)
     if not args.no_db:
         from app.logic.camsync import SETTINGS_KEY as SYNC_KEY
         from app.logic.camsync import SyncSettings
@@ -728,6 +781,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         waiting=None if args.no_db else WaitingStage(SessionLocal),
         staff=staff,
         ignore=ignore,
+        embedder=extractor.model if appearance is not None and kind == "botsort" else None,
     )  # fmt: skip
 
     stop = threading.Event()
@@ -746,7 +800,11 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
     try:
         pipe.run(stop, args.duration, pipelined=not args.serial)
         if args.report:
-            print(json.dumps(pipe.report(), ensure_ascii=False, indent=2))
+            from app.logic.sysmon import gpu_stats
+
+            used = [g["mem_used_mb"] for g in gpu_stats() if g.get("mem_used_mb") is not None]
+            rep = {**pipe.report(), "gpu_mb": sum(used)}
+            print(json.dumps(rep, ensure_ascii=False, indent=2))
     finally:
         for w in workers:
             w.source.stop()

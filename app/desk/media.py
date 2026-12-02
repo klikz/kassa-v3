@@ -3,6 +3,9 @@
 Rasm `vision` saqlagan aniq kadrdan (`app/desk/frames.py`); u bo'lmasa klipdan. Kontur perception
 logdagi nuqtalardan. Kliplar ikkala kassa kamerasi yozuvidan kesiladi. Hammasi tayyor bo'lgach (yoki
 urinishlar tugagach) hodisa `confirmed` bo'ladi: Telegram zanjiri shuni kutadi.
+
+Qo'l uchrashuvida qo'shimcha: V-JEPA modeli yoqilgan bo'lsa uning hukmi (`app/vision/handclip.py`,
+`judge` bilan zid bo'lmasa turi o'zgaradi) va HOI-DETR soya dalili (`app/desk/hoi.py`).
 """
 
 from __future__ import annotations
@@ -21,8 +24,10 @@ import numpy as np
 from loguru import logger
 
 from app.desk.frames import nearest
+from app.desk.hoi import HoiSpool, summarize
 from app.desk.plog import read_range
 from app.logic import focus
+from app.logic import handclip as hc
 from app.logic import handfeat as hf
 
 CLIP_PAD_S = 3.0
@@ -30,6 +35,7 @@ FIRST_TRY_S = 4.0  # yozuv diskka tushib ulgursin
 RETRY_S = 10.0
 MAX_TRIES = 9
 OFFSETS = (-0.4, 0.0, 0.4)
+HOI_KINDS = ("hand_contact", "desk_take", "desk_pass")  # qo'lda buyum bor-yo'qligi muhim
 
 
 @dataclass
@@ -67,6 +73,7 @@ class MediaWorker:
         frames_root: Path,
         geometry: Callable[[str], Any] | None = None,
         on_ready: Callable[[Any, Any], None] | None = None,
+        handclip: Any | None = None,  # HandClipModel
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.Session = session_factory
@@ -75,6 +82,9 @@ class MediaWorker:
         self.frames_root = Path(frames_root)
         self.geometry = geometry or (lambda _cam: None)
         self.on_ready = on_ready
+        self.handclip = handclip
+        self.hoi = HoiSpool(self.data_dir)
+        self.hoi_pruned = 0.0
         self.clock = clock
         self.jobs: list[Job] = []
 
@@ -108,7 +118,25 @@ class MediaWorker:
             if finished:
                 self.jobs.remove(job)
                 done += 1
+        self._hoi_results()
         return done
+
+    def _hoi_results(self) -> None:
+        """HOI-DETR tayyor javoblari hodisalarga dalil bo'lib yoziladi."""
+        from app.storage.models import Event
+
+        for event_id, result in self.hoi.results():
+            try:
+                with self.Session() as db:
+                    e = db.get(Event, event_id)
+                    if e is not None:
+                        e.data = {**(e.data or {}), "hoi": summarize(result)}
+                        db.commit()
+            except Exception as ex:  # noqa: BLE001 - soya dalili, hodisa baribir yozilgan
+                logger.warning("HOI natijasi yozilmadi ({}): {}", event_id, ex)
+        if self.clock() - self.hoi_pruned > 600:
+            self.hoi_pruned = self.clock()
+            self.hoi.prune()
 
     # --- bitta hodisa -------------------------------------------------------------
 
@@ -123,9 +151,15 @@ class MediaWorker:
         if not complete and not last:
             job.due = self.clock() + RETRY_S
             return False
-        samples = []
+        samples, clips_in, verdict = [], [], None
         if job.kind == "hand_contact":
             samples = self._samples(job, people)
+            clips_in = self._hand_clips(job)
+            for cam, s in samples:
+                s["clip"] = dict(clips_in).get(cam)
+            verdict = self._judge_clips([c for _cam, c in clips_in])
+        if job.kind in HOI_KINDS:
+            self._ask_hoi(job, people)
         with self.Session() as db:
             e = db.get(Event, job.event_id)
             if e is None or e.status is not EventStatus.pending:
@@ -140,6 +174,8 @@ class MediaWorker:
             e.data = data
             e.image_path = image
             e.status = EventStatus.confirmed
+            if verdict is not None:
+                self._apply_clip(e, verdict)
             self._label(db, e, samples)
             if self.on_ready is not None:
                 self.on_ready(db, e)
@@ -242,6 +278,61 @@ class MediaWorker:
             if s is not None:
                 out.append((job.cams[side], s))
         return out
+
+    def _hand_clips(self, job: Job) -> list[tuple[str, np.ndarray]]:
+        """Har kameradan uchrashuv videosi kesmasi (V-JEPA uchun)."""
+        out = []
+        for cam in job.cams.values():
+            frames, seen = [], set()
+            for t in hc.clip_times(job.start, job.end):
+                hit = nearest(self.frames_root, cam, t, gap_s=0.15)
+                if hit is None or hit[1] in seen:
+                    continue
+                seen.add(hit[1])
+                who, _rec = self._people(cam, hit[0])
+                frames.append((hit[0], cv2.imread(str(hit[1])), who))
+            try:
+                clip = hc.build_clip(frames)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("uchrashuv videosi kesilmadi: {}", e)
+                clip = None
+            if clip is not None:
+                out.append((cam, clip))
+        return out
+
+    def _judge_clips(self, clips: list[np.ndarray]) -> dict[str, Any] | None:
+        if self.handclip is None or not clips:
+            return None
+        from app.vision.handclip import judge_clips
+
+        try:
+            return judge_clips(self.handclip, clips)
+        except Exception as e:  # noqa: BLE001 - model xato qilsa judge bilan qoladi
+            logger.warning("handclip hukmi olinmadi: {}", e)
+            return None
+
+    @staticmethod
+    def _apply_clip(e, verdict: dict[str, Any]) -> None:
+        from app.storage.models import EventStatus, EventType
+
+        data = dict(e.data or {})
+        data["handclip"] = verdict
+        kind = hc.combine(verdict["label"], (data.get("judge") or {}).get("verdict"))
+        if kind is not None and kind != e.type.value:
+            data.setdefault("retyped_from", e.type.value)
+            e.type, e.status = EventType(kind), EventStatus.changed
+        e.data = data
+
+    def _ask_hoi(self, job: Job, people: dict[str, list]) -> None:
+        frames = [
+            {"camera": job.cams[side], "t": round(t, 3), "path": str(path),
+             "people": [[track, role, k.round(4).tolist()] for track, role, k in who]}
+            for side, items in people.items() for t, path, who in items
+        ]  # fmt: skip
+        try:
+            self.hoi.submit(job.event_id, frames)
+        except OSError as e:
+            logger.warning("HOI so'rovi yozilmadi: {}", e)
 
     def _label(self, db, e, samples: list[tuple[str, dict]]) -> None:
         from app.storage.videosamples import add_video_sample

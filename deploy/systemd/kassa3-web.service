@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: tahlil (detektor, poza, yuz, kiyim, sessiyalar, stol hodisalari)
+Description=Kassa v3: web panel
 After=network-online.target postgresql.service redis-server.service
 Wants=network-online.target
 
@@ -7,11 +7,9 @@ Wants=network-online.target
 User=@USER@
 WorkingDirectory=@DIR@
 EnvironmentFile=@DIR@/.env
-ExecStart=@DIR@/.venv/bin/python -m app.vision.main
+ExecStart=@DIR@/.venv/bin/uvicorn app.web.main:app --host @WEB_HOST@ --port 8801 --proxy-headers
 Restart=always
 RestartSec=5
-# TensorRT engine birinchi marta ~2 daqiqa quriladi
-TimeoutStartSec=600
 
 [Install]
 WantedBy=multi-user.target

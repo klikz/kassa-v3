@@ -239,12 +239,14 @@ def test_event_lines_say_who_gave_and_which_camera_saw():
 
     both = {"views": ["cashier", "customer"]}
     assert line("hand_contact", from_role="cashier", **both).endswith(
-        "Qo'llar uchrashdi (ikkala kamera tasdiqladi)")
+        "Qo'llar uchrashdi (ikkala kamera tasdiqladi)"
+    )
     assert "faqat mijoz kamerasi" in line("handshake", views=["customer"])
     odd = line("money_transfer", from_role="other", giver_person_id=5, **both)
     assert "⚠️ Pul oldi-berdi" in odd and "bergan: kassir emas (Vali)" in odd
     assert line("desk_pass", from_role="cashier", to_role="customer").endswith(
-        "Stol orqali: kassirdan mijozga")
+        "Stol orqali: kassirdan mijozga"
+    )
     assert "kimniki ekani noaniq" in line("desk_take", to_role="customer", ambiguous=True)
 
 
@@ -507,8 +509,9 @@ def test_chains_are_not_interleaved(client: Client, monkeypatch, tmp_path):
     with SessionLocal() as db:
         _setup(db)
         if db.get(Camera, "c1") is None:
-            db.add(Camera(id="c1", name="K1", role="customer", source_kind="file",
-                          source_path="/x"))
+            db.add(
+                Camera(id="c1", name="K1", role="customer", source_kind="file", source_path="/x")
+            )
         for _ in range(2):
             s = _session(db, 100)
             s.status, s.ended_at = SessionStatus.closed, NOW
@@ -556,9 +559,15 @@ def test_only_sessions_with_shown_events_and_video_from_session_start(client: Cl
         quiet, busy = _session(db, 100), _session(db, 100)
         for s in (quiet, busy):
             s.status, s.ended_at = SessionStatus.closed, NOW
-        db.add(Event(type=EventType.desk_cross, at=NOW - timedelta(seconds=90),
-                     session_id=quiet.id, status=EventStatus.confirmed,
-                     data={"cameras": ["a"]}))  # bitta kamera ko'rgan oddiy o'tish
+        db.add(
+            Event(
+                type=EventType.desk_cross,
+                at=NOW - timedelta(seconds=90),
+                session_id=quiet.id,
+                status=EventStatus.confirmed,
+                data={"cameras": ["a"]},
+            )
+        )  # bitta kamera ko'rgan oddiy o'tish
         _shown(db, busy, -90)
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=20))

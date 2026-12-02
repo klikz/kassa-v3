@@ -2,7 +2,7 @@
 
 Tizim kassa xonasidagi kameralar orqali kim kirib-chiqqanini, kassa stolidagi harakatlarni va
 ishdan tashqari vaqtda xonada odam bo'lishini kuzatadi, hodisalarni yozadi va Telegram'ga
-xabar beradi. Panel brauzerda ochiladi: `http://<server IP>:8800` (HTTPS yoqilgan bo'lsa
+xabar beradi. Panel brauzerda ochiladi: `http://<server IP>:8801` (HTTPS yoqilgan bo'lsa
 `https://<server IP>`).
 
 ## 1. Rollar
@@ -56,27 +56,13 @@ Har bir o'zgarish **Amallar jurnali** (`/audit`) ga yoziladi: kim, qachon, niman
   ko'p ovozli shaxs. Trekda boshqa odamning yuzi chiqsa (masalan chiqib ketgan mijoz o'rniga
   kelgan yangi odam) trek sessiyadan ajratiladi va yangi odamga alohida sessiya ochiladi.
 - **Sessiyalar** (`/sessions`): hodisali tashriflar. Xonaga kirib shunday chiqib ketgan odamga
-  sessiya **ochilmaydi**, xabar ketmaydi va videosi saqlanmaydi. Sessiya tizim tasdiqlagan
-  birinchi hodisada ochiladi: kassir bilan oldi-berdi yoki qo'l berib ko'rishish, stoldan olish,
-  stolga qo'yish, kassir tomoniga o'tish, ish vaqtidan tashqari xodim bo'lmagan odam (5 s). Rad
-  etilgan hodisa va xodimning o'zi sessiya ochmaydi. Sessiya birinchi hodisadan 10 s oldin
-  boshlanadi (kirgan paytidan erta emas) va odam chiqqanda tugaydi. Xona o'rtasidagi uzilishlar
-  mavjud sessiyaga ulanadi, bir shaxsda bitta ochiq sessiya bo'ladi. Sessiya sahifasida vaqt
-  chizig'i: qaysi kamerada qaysi usul bilan tanildi, kiyim namunalari, hodisalar, qachon va
-  qanday chiqdi. **Noaniq** belgisi: tizim ikki odamni ajrata olmagan (masalan bir xil kiyim yoki
-  birga kirib keyin ajralgan) — nomzodlar ko'rsatiladi.
-- **Qo'l berib ko'rishish**: kassir bilan o'ng qo'l o'ng qo'lga, bir necha soniya ushlab
-  so'rashish (silkitib yoki mijoz kelgan zahoti) alohida hodisa: Telegram sessiya xabarida
-  "🤝 Qo'l berib ko'rishish" bo'lib chiqadi. Qo'l berish uchun cho'zilgan qo'l "kassir tomoniga
-  o'tish" hisoblanmaydi, stol yonidan o'tib ketgan odamning tanasi "stoldan olish" emas.
-- **Kassir va mijoz kimligi** xona chizmasidagi joydan aniqlanadi: odam kassa stolining qaysi
-  tomonida turibdi (barcha kameralarda bir xil). Xodim deb tanilgan odam stoldan chiqib mijoz
-  tomonida yursa ham kassir hisoblanadi: uning harakati hodisa bermaydi, unga sessiya ochilmaydi.
-  Kassirning stol tashqarisiga chiqishi alohida hodisa emas.
-- **Stoldan olish yoki qo'yish** yo'nalishi ikki kamera va oldin/keyin rasmlari bilan
-  tekshiriladi; aniqlanmasa xabarda "olindimi yoki qo'yildimi, aniq emas" deb yoziladi.
-  **Kassir tomoniga o'tishda** mijoz qo'li yetgan joyda narsa yo'qolgan bo'lsa, xabarda
-  "❗ Kassir tomonidan narsa olingan" chiqadi (bitta kamera ko'rgan bo'lsa ham).
+  sessiya ochilmaydi va undan hech narsa (mehmon, yuz, trek) qolmaydi. Sessiya mijoz kassa oldida
+  turganida boshlanadi (qo'l uchrashuvi bo'lsa darhol), ketgach `return_s` (120 s) ichida qaytmasa
+  tugaydi. Bir vaqtda turgan har mijozga alohida sessiya; hodisa uni qilgan odamniki, aniqlanmasa
+  "noaniq". Sessiya sahifasida kassa, kassir, xonaga kirgan va chiqqan vaqt, videolar (hodisaga
+  bosilsa shu joyga o'tadi). Qo'l uchrashuvini shu yerda belgilash (💵 pul, 🤝 salomlashish,
+  📦 boshqa, ❌ xato) va tizim topolmaganini video to'xtagan joyiga qo'shish mumkin.
+  Xodim (yuzidan tanilgan yoki stol ortida turgan) kassir hisoblanadi: unga sessiya ochilmaydi.
 - **Hodisalar** (`/events`): turi, vaqti, kim, sessiya, ishonch, rasm va klip. Filtrlar manzil
   qatorida saqlanadi: havolani yuborsangiz, o'sha ko'rinish ochiladi.
 
@@ -141,7 +127,6 @@ Shu vaqtdagi stol va qo'l hodisalari, kassirning o'zinikini ham, hammasi yozilad
    ruxsat bitta, chatga barcha xabarlar (sessiyalar, hodisalar, kamera ogohlantirishlari) rasm va
    videolari bilan keladi.
 3. "Panel manzili" kiritilsa, xabarda "Panelda ochish" havolasi bo'ladi.
-4. **Ovozsiz rejim**: hodisalar yoziladi, lekin xabar yuborilmaydi (sozlash davri uchun).
 
 ### 3.8. Hodisalarni belgilash va aniqlik
 Har hodisa sahifasida **To'g'ri / Noto'g'ri** belgilang (izoh bilan). Noto'g'ri odamga yozilgan
@@ -162,32 +147,20 @@ o'tkazib yuborilgan hodisalar, oldingi o'lchov bilan farq). Baza o'zgarmaydi (`-
 Panelda baholangan hodisalar qancha ko'p bo'lsa, o'lchov shuncha ishonchli.
 
 ### 3.8a. Telegramda mijoz sessiyasi
-`/settings` da **"Mijoz sessiyasi zanjiri"** yoqilgan bo'lsa ruxsatli chatlarga (sessiya va stol
-hodisalari alohida xabar bo'lib takrorlanmaydi). Sessiya davom etayotganda xabar kelmaydi;
-tugagach butun zanjir birdan yuboriladi va keyingi sessiya zanjiri oldingisi tugagach boshlanadi.
-Sessiya faqat mijoz kassir bilan qo'l kontakti qilganda (pul yoki narsa uzatish, qo'l berish),
-kassirdan boshqa odam kassa stolidan narsa olganda yoki stolga narsa qo'yganda, yoki kassir
-tomonidan narsa olganda ochiladi. Kirib, hech narsa qilmay chiqib ketgan odam yozilmaydi;
-kassirning o'z harakati (ikki kassir qo'li) ham ish vaqtida yozilmaydi. Sessiya va uning videosi
-birinchi shunday hodisadan 10 s oldin boshlanadi (`pre_event_s`). Mijoz chiqib ketgach sessiya
-2 daqiqa qaytishini kutadi, lekin kassa oldiga boshqa odam kelsa darhol yopiladi. Qaytmasa
-sessiya chiqib ketgan vaqt bilan tugaydi, video esa undan 10 s keyin tugaydi (`post_exit_s`).
-Ikkala qiymat `/settings` dagi sessiya sozlamalarida. Mijozning
-sessiyasi aniqlanmagan hodisa zanjirga tushmaydi: u darhol alohida xabar bo'lib ketadi
-("Mijoz sessiyasi aniqlanmadi").
-Tartib (barchasi birinchi xabarga javob; `#s123` heshtegi bilan sessiyaning hamma xabari topiladi):
-1. 🟢 **Sessiya boshlandi**: mijoz yuzi va tanasi rasmi, ostida vaqt, kassa, mijoz (nechanchi
-   tashrif) va kassir;
-2. hodisa rasmlari albomi (avval pul, joyi sariq kontur bilan, takrorlangan hodisaga bitta
-   rasm), ostida ixcham ro'yxat (takrorlar `×N`, ikki kamera ko'rgani belgilanadi). Ro'yxatda
-   qo'l uchrashuvlari, stoldan olish va stolga qo'yish, ishdan tashqari vaqtdagi hodisalar va
-   ikki kamera tasdiqlagan kassir tomoniga o'tish; qolganlari panelda;
-3. faqat mijoz yuzi ko'rinadigan kameradan video (roli "mijoz yuzi", o'sha kassaniki; 720p,
-   50 MB gacha qismlar; 20 daqiqadan uzunida boshi va oxiri);
-4. videolar yuborilgach 🔴 **Sessiya tugadi**: vaqt oralig'i, davomiylik, qanday tugagani,
-   "💵 Pul oldi-berdi bo'ldi" (bo'lsa) va hodisalar soni turi bo'yicha.
-Xodim sessiyalari va ro'yxatga chiqadigan hodisasi yo'q sessiyalar yuborilmaydi. Faqat
-yoqilgandan keyin boshlangan sessiyalar. Yuz rasmlari va videolar Telegram serverlariga ketadi.
+Sessiya davom etayotganda xabar kelmaydi; mijoz ketib, qaytish muddati o'tgach (~2-4 daqiqa) hammasi
+birdan keladi (heshteg `#s123` bo'yicha topiladi):
+1. 🟢 Sessiya boshlandi;
+2. mijoz yuzi va xulosa: vaqt, mijoz (nechanchi tashrif), kassir, hodisalar ro'yxati (qaysi kamera
+   ko'rgani, bergan odam kassir bo'lmasa ⚠️);
+3. har qo'l uchrashuvining rasmi, ostida **tugmalar**: 💵 Pul, 🤝 Salomlashish, 📦 Boshqa, ❌ Xato.
+   Bosilgani bazaga yoziladi va o'qitishga ketadi; qayta bosilsa oxirgisi qoladi. Tugma faqat
+   ruxsat berilgan chatda ishlaydi;
+4. boshqa hodisalar rasmlari, kassir va mijoz kamerasi videolari;
+5. 🔴 Sessiya tugadi.
+
+Darhol keladigan xabarlar: ishdan tashqari vaqtda odam, begona odam kassir joyida, ishdan tashqari
+vaqtda xodimning harakati, kamera muammolari. Hodisasiz sessiya yuborilmaydi. Yuz rasmlari va videolar
+Telegram serverlariga ketadi.
 
 ### 3.9. Sahnalashtirilgan yozuvlar (`/staged`)
 **Avtomatik videolar.** Har stol va qo'l hodisasining ikki kassa kamerasi videosi (3 s oldin va
@@ -224,10 +197,10 @@ sessiyaga bog'lanmay qolgan hodisalar, sahnalashtirilgan yozuvlar) videosi qolad
 vaqt yozuvi bir necha daqiqadan keyin o'chiriladi.
 
 ## 4. O'rnatish (Ubuntu server)
-Tez ishga tushirish (systemd'siz): `make start` (barcha xizmatlar, panel http://127.0.0.1:8800),
+Tez ishga tushirish (systemd'siz): `make start` (barcha xizmatlar, panel http://127.0.0.1:8801),
 `make stop`, `make status`, `make logs`. Doimiy ishlash uchun systemd:
 ```bash
-git clone <repo> kassa-v2 && cd kassa-v2
+git clone <repo> kassa-v3 && cd kassa-v3
 sudo deploy/install.sh          # birinchi marta .env yaratadi va to'xtaydi
 nano .env                       # DATABASE_URL, REDIS_URL, CAMERA_USER/PASSWORD, DATA_DIR
 sudo deploy/install.sh          # paketlar, muhit, frontend, migratsiya, modellar, xizmatlar
@@ -263,5 +236,5 @@ Kameralar vaqti shu serverdan olinadi (`docs/ORNATISH.md`, "Vaqt (NTP)").
 | "Kamera uzildi / to'sildi / qotdi / surildi" | Kamerani joyida tekshiring; surilgan bo'lsa qayta kalibrlang |
 | Sessiyalar ochilmayapti | Sessiya faqat hodisada ochiladi (`/events` ni qarang); pol kalibrovkasi, stol zonalari va chizmadagi eshik joyini tekshiring |
 | Xodim tanilmayapti | Xodim sahifasida yuz rakurslari to'liqligini tekshiring, kerak bo'lsa yana rasm qo'shing |
-| Telegram kelmayapti | `/settings`: token, chat ruxsati, hodisa turi tanlangani, ovozsiz rejim o'chiqligi |
+| Telegram kelmayapti | `/settings`: token, chat ruxsati; sessiyada ko'rsatiladigan hodisa borligi; bot tokeni boshqa dasturda ham ishlatilmayotgani |
 | Disk kam | `/settings` da saqlash muddati va yozuv hajmini kamaytiring |

@@ -1,11 +1,11 @@
 # Kassa: asosiy buyruqlar
 #   make start    - barcha xizmatlar: PostgreSQL/Redis tekshiruvi, migratsiya, frontend build,
-#                   web (backend + panel, :8800), vision, recorder, notifier
+#                   web (backend + panel, :8801), vision, desk, recorder, notifier
 #   make stop     - ishga tushirilgan xizmatlarni to'xtatish
 #   make status | restart | logs
 # Faqat ba'zi xizmatlar: make start SERVICES="web notifier"
 
-SERVICES ?= web vision recorder notifier
+SERVICES ?= web vision desk recorder notifier
 export SERVICES
 
 .PHONY: start stop restart status logs install build test lint dev-frontend
@@ -40,5 +40,5 @@ lint:
 	uv run ruff check . && uv run ruff format --check app tools tests train
 	cd frontend && npx oxlint src && npx tsc -b
 
-dev-frontend:  ## frontend ishlab chiqish serveri (:5173, API -> :8800)
+dev-frontend:  ## frontend ishlab chiqish serveri (:5173, API -> :8801)
 	cd frontend && npm run dev

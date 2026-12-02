@@ -140,8 +140,12 @@ class SessionStore:
     def _activate(self, db: DbSession, sid: int, start: float,
                   at: float | None = None) -> int | None:  # fmt: skip
         visit = self.visits.get(sid)
-        if visit is not None and at is not None and visit.closed_at is not None \
-                and at > visit.closed_at + CLOSE_SLACK_S:
+        if (
+            visit is not None
+            and at is not None
+            and visit.closed_at is not None
+            and at > visit.closed_at + CLOSE_SLACK_S
+        ):
             return None  # tashrif tugagandan keyingi hodisa uniki emas
         self.visits.pop(sid, None)
         if visit is None:
@@ -150,8 +154,11 @@ class SessionStore:
                 row = db.get(PersonSession, self.closed_ids[sid])
             if row is None:
                 return None
-            if at is not None and row.ended_at is not None \
-                    and _dt(at) > row.ended_at + timedelta(seconds=CLOSE_SLACK_S):
+            if (
+                at is not None
+                and row.ended_at is not None
+                and _dt(at) > row.ended_at + timedelta(seconds=CLOSE_SLACK_S)
+            ):
                 return None
             if _dt(start) < row.started_at:  # oldinroq bo'lgan hodisa kech tasdiqlandi
                 self._move_start(db, row, _dt(start))

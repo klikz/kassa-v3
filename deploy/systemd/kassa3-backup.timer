@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: har kuni zaxira (03:00)
+Description=Kassa v3: har kuni zaxira (03:00)
 
 [Timer]
 OnCalendar=*-*-* 03:00:00

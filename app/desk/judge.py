@@ -82,17 +82,27 @@ def _reversals(values: list[float], amplitude: float) -> int:
     return turns
 
 
-def side_features(frames: list[tuple[float, dict]], giver: int, taker: int | None = None) -> dict | None:
+def side_features(
+    frames: list[tuple[float, dict]], giver: int, taker: int | None = None
+) -> dict | None:
     """One camera's measures of a meeting: `frames` are its `(tc, record)` around it, `giver` the track that gave
     (the cashier), `taker` the customer's (None: whoever's hand comes nearest the giver's). None when the two were
     never within REACH."""
     rows = []
     for tc, record in frames:
-        people = {int(person["id"]): person for person in record.get("people") or [] if person.get("id") is not None}
+        people = {
+            int(person["id"]): person
+            for person in record.get("people") or []
+            if person.get("id") is not None
+        }
         mine = people.get(int(giver))
         if mine is None:
             continue
-        others = [people[taker]] if taker is not None and taker in people else [person for key, person in people.items() if key != int(giver)]
+        others = (
+            [people[taker]]
+            if taker is not None and taker in people
+            else [person for key, person in people.items() if key != int(giver)]
+        )
         found = [item for item in (_closest(mine, other) for other in others) if item is not None]
         if found:
             rows.append((tc, min(found)))
@@ -106,7 +116,7 @@ def side_features(frames: list[tuple[float, dict]], giver: int, taker: int | Non
         first -= 1
     while last < len(near) - 1 and near[last + 1][0] - near[last][0] <= GAP_S:
         last += 1
-    run = near[first:last + 1]
+    run = near[first : last + 1]
     held = run[-1][0] - run[0][0]
     step = held / max(1, len(run) - 1)
     touches = sum(1 for _, item in run if item[0] <= CONTACT)
@@ -115,7 +125,9 @@ def side_features(frames: list[tuple[float, dict]], giver: int, taker: int | Non
     return {
         "gap": round(min(item[0] for _, item in run), 3),
         "clasp": round(touches * step, 2),
-        "right_right": round(sum(1 for pair in sided if pair == ("right", "right")) / len(sided), 2) if len(sided) >= 2 else None,
+        "right_right": round(sum(1 for pair in sided if pair == ("right", "right")) / len(sided), 2)
+        if len(sided) >= 2
+        else None,
         "held": round(held, 2),
         "shakes": _reversals([item[3] for _, item in run], SHAKE_RATIO * size),
         "touch": 1.0 if touches >= 2 else 0.0,
@@ -152,7 +164,8 @@ class Weights:
     def money(self, features: dict) -> float:
         """How sure the weights are it was money (0..1)."""
         score = self.bias + sum(
-            weight * (value - mean) / std for weight, value, mean, std in zip(self.weights, vector(features), self.mean, self.std)
+            weight * (value - mean) / std
+            for weight, value, mean, std in zip(self.weights, vector(features), self.mean, self.std)
         )
         return 1.0 / (1.0 + math.exp(-score))
 
@@ -164,8 +177,19 @@ def judge(features: dict[str, dict | None], weights: Weights) -> dict:
     if side is None:
         return {"verdict": "uncertain", "p_money": None, "side": None, "band": "low"}
     p = weights.money(features[side])
-    verdict = "money" if p >= weights.money_p else "handshake" if p <= weights.handshake_p else "uncertain"
-    return {"verdict": verdict, "p_money": round(p, 3), "side": side, "band": confidence_band(verdict, p, weights)}
+    verdict = (
+        "money"
+        if p >= weights.money_p
+        else "handshake"
+        if p <= weights.handshake_p
+        else "uncertain"
+    )
+    return {
+        "verdict": verdict,
+        "p_money": round(p, 3),
+        "side": side,
+        "band": confidence_band(verdict, p, weights),
+    }
 
 
 def confidence_band(verdict: str, p: float, weights: Weights) -> str:
@@ -184,9 +208,17 @@ def meet_features(records: list[tuple[float, str, dict]], event: dict) -> dict[s
     closest there; its measures say so (`nearest`)."""
     found: dict[str, dict | None] = {}
     start, end = float(event["start"]), float(event.get("end") or event["start"])
-    views = {side: view for side, view in (event.get("features") or {}).items() if side in SIDES and isinstance(view, dict)}
+    views = {
+        side: view
+        for side, view in (event.get("features") or {}).items()
+        if side in SIDES and isinstance(view, dict)
+    }
     for side in SIDES:
-        frames = [(tc, record) for tc, name, record in records if name == side and start - PAD_S <= tc <= end + PAD_S]
+        frames = [
+            (tc, record)
+            for tc, name, record in records
+            if name == side and start - PAD_S <= tc <= end + PAD_S
+        ]
         view = views.get(side)
         if view is not None and view.get("giver") is not None:
             found[side] = side_features(frames, int(view["giver"]), view.get("taker"))
@@ -197,8 +229,17 @@ def meet_features(records: list[tuple[float, str, dict]], event: dict) -> dict[s
 
 def _nearest(frames: list[tuple[float, dict]]) -> dict | None:
     """The measures of the two people whose hands came closest in `frames`."""
-    tracks = sorted({int(person["id"]) for _, record in frames for person in record.get("people") or [] if person.get("id") is not None})
-    measured = [item for item in (side_features(frames, track) for track in tracks) if item is not None]
+    tracks = sorted(
+        {
+            int(person["id"])
+            for _, record in frames
+            for person in record.get("people") or []
+            if person.get("id") is not None
+        }
+    )
+    measured = [
+        item for item in (side_features(frames, track) for track in tracks) if item is not None
+    ]
     if not measured:
         return None
     return {**min(measured, key=lambda item: item["gap"]), "nearest": True}
@@ -213,7 +254,9 @@ def active_weights(root: Path) -> Weights | None:
         return None
 
 
-def judge_candidates(candidates: list[dict], records: list[tuple[float, str, dict]], weights: Weights | None) -> None:
+def judge_candidates(
+    candidates: list[dict], records: list[tuple[float, str, dict]], weights: Weights | None
+) -> None:
     """Each `hands_meet` candidate's guess, kept in its features as `judge` ({verdict, p_money, side, version, and
     the measures}). A guess, not the event's verdict: that waits until the guesses meet the kassa's targets on the
     user's labels (`kassa_eval.py --verdicts`)."""
@@ -223,7 +266,8 @@ def judge_candidates(candidates: list[dict], records: list[tuple[float, str, dic
         measured = meet_features(records, item)
         guess = judge(measured, weights) if weights is not None else {"verdict": None}
         item.setdefault("features", {})["judge"] = {
-            **guess, "version": weights.version if weights is not None else None,
+            **guess,
+            "version": weights.version if weights is not None else None,
             "measures": {side: value for side, value in measured.items() if value},
         }
 
@@ -231,7 +275,9 @@ def judge_candidates(candidates: list[dict], records: list[tuple[float, str, dic
 def verdict_scores(items: list[dict]) -> dict:
     """The guesses (`guess`) against the user's labels (`label`) of meetings of hands: the share of handshakes called
     money, and of money not called money (uncertain counts as missed: nobody is told)."""
-    labelled = [item for item in items if item.get("label") in ("money", "handshake", "other", "nothing")]
+    labelled = [
+        item for item in items if item.get("label") in ("money", "handshake", "other", "nothing")
+    ]
     guessed = [item for item in labelled if item.get("guess")]
     shakes = [item for item in guessed if item["label"] == "handshake"]
     money = [item for item in guessed if item["label"] == "money"]
@@ -240,8 +286,12 @@ def verdict_scores(items: list[dict]) -> dict:
         "unguessed": len(labelled) - len(guessed),
         "handshakes": len(shakes),
         "money": len(money),
-        "shake_as_money": sum(1 for item in shakes if item["guess"] == "money") / len(shakes) if shakes else 0.0,
-        "money_missed": sum(1 for item in money if item["guess"] != "money") / len(money) if money else 0.0,
+        "shake_as_money": sum(1 for item in shakes if item["guess"] == "money") / len(shakes)
+        if shakes
+        else 0.0,
+        "money_missed": sum(1 for item in money if item["guess"] != "money") / len(money)
+        if money
+        else 0.0,
         "money_uncertain": sum(1 for item in money if item["guess"] == "uncertain"),
         "bands": band_scores(guessed),
     }

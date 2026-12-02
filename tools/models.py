@@ -4,7 +4,7 @@
     uv run python -m tools.models add reid models/reid_osnet_v2.onnx --metric rank1=0.87
     uv run python -m tools.models activate reid reid_osnet_v2.onnx     # yomonroq bo'lsa rad etadi
     uv run python -m tools.models rollback reid
-Keyin: sudo systemctl restart kassa-vision
+Keyin: sudo systemctl restart kassa3-vision
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def main() -> None:
     except (KeyError, ValueError, FileNotFoundError) as e:
         raise SystemExit(f"XATO: {e}") from e
     r.save(reg)
-    print(f"{args.task}: {msg}. `sudo systemctl restart kassa-vision` bilan kuchga kiradi.")
+    print(f"{args.task}: {msg}. `sudo systemctl restart kassa3-vision` bilan kuchga kiradi.")
 
 
 if __name__ == "__main__":

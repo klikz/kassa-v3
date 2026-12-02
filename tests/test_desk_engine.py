@@ -32,8 +32,18 @@ def frames(until, scene, step=0.1, sides=("cashier", "customer")):
     while t < until:
         for i, side in enumerate(sides):
             people = [{**p, "id": p["id"] + 1000 * i} for p in scene(round(t, 2))]
-            out.append((round(t + 0.01 * i, 3), side, {
-                "wh": [1000, 1000], "people": people, "run": "r1", "tc": round(t + 0.01 * i, 3)}))
+            out.append(
+                (
+                    round(t + 0.01 * i, 3),
+                    side,
+                    {
+                        "wh": [1000, 1000],
+                        "people": people,
+                        "run": "r1",
+                        "tc": round(t + 0.01 * i, 3),
+                    },
+                )
+            )
         t += step
     return out  # fmt: skip
 

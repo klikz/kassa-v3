@@ -172,7 +172,7 @@ class Desk:
     def _keep_meets(self) -> None:
         """Yangi topilgan uchrashuv atrofidagi to'liq yozuvlar yakungacha saqlanadi."""
         found = self.watch.found_meets
-        for meet in found[self.kept_meets:]:
+        for meet in found[self.kept_meets :]:
             for tc, side, record in self.recent:
                 if meet.start - MEET_PAD_S <= tc <= meet.end + MEET_PAD_S:
                     self.kept[(tc, side)] = record

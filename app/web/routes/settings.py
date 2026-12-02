@@ -350,11 +350,14 @@ def get_vision(_: CurrentUser, db: Db) -> dict:
 
 @router.put("/vision")
 def put_vision(body: dict, p: AdminUser, db: Db) -> dict:
-    """Kameraga xos tahlil kadri eni; `vision` qayta ishga tushganda kuchga kiradi."""
+    """Kameraga xos tahlil kadri eni va kuzatuvchi; `vision` qayta ishga tushganda kuchga kiradi."""
     from app.vision.main import VISION_KEY, VisionSettings
+    from app.vision.tracker import TRACKERS
 
     vs = VisionSettings.model_validate(body)
     bad = {c: w for c, w in vs.widths.items() if w not in (1280, 1920, 2560, 3840)}
+    if vs.tracker not in TRACKERS:
+        raise HTTPException(422, f"Kuzatuvchi: {', '.join(TRACKERS)}")
     if bad:
         raise HTTPException(422, f"Ruxsat etilgan eni: 1280, 1920, 2560, 3840 ({bad})")
     put_setting(db, VISION_KEY, vs)

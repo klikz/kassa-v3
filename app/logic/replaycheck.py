@@ -195,6 +195,8 @@ def to_markdown(per_case: dict[str, dict[str, Any]], total: dict[str, Any],
               f"F1 {s2['f1']:.2f}"]  # fmt: skip
     if previous:
         p2 = previous["stage2"]
-        lines.append(f"Oldingi o'lchov: topildi {p2['found']}/{p2['expected']}, soxta "
-                     f"{p2['false']}, F1 {p2['f1']:.2f} (farq {s2['f1'] - p2['f1']:+.2f})")
+        lines.append(
+            f"Oldingi o'lchov: topildi {p2['found']}/{p2['expected']}, soxta "
+            f"{p2['false']}, F1 {p2['f1']:.2f} (farq {s2['f1'] - p2['f1']:+.2f})"
+        )
     return "\n".join(lines) + "\n"

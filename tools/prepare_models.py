@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "models"
 MM = "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk"
+RTMW = "https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk"
 ZOO = "https://github.com/opencv/opencv_zoo/raw/main/models"
 
 # nom: (manba, sha256 (yuklangan fayl), zip ichidagi fayl yoki None)
@@ -31,6 +32,18 @@ SOURCES = {
     "pose_rtmpose_x_body7_384x288.onnx": (
         f"{MM}/rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip",
         "1174dd5ccf780501",
+        "end2end.onnx",
+    ),
+    # barmoq nuqtalari: asosiy 384x288, zaxira 256x192 (sha256 hali qotirilmagan: birinchi
+    # yuklashda chiqarilgan qiymatni shu yerga yozing)
+    "wholebody_rtmw_l_384x288.onnx": (
+        f"{RTMW}/rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip",
+        "",
+        "end2end.onnx",
+    ),
+    "wholebody_rtmw_l_256x192.onnx": (
+        f"{RTMW}/rtmw-dw-x-l_simcc-cocktail14_270e-256x192_20231122.zip",
+        "",
         "end2end.onnx",
     ),
     "face_yunet_2023mar.onnx": (
@@ -62,6 +75,8 @@ def fetch(name: str) -> None:
     print(f"yuklanmoqda: {url}")
     data = urllib.request.urlopen(url, timeout=120).read()  # noqa: S310 - doimiy manzillar
     digest = hashlib.sha256(data).hexdigest()
+    if not sha_prefix:
+        print(f"{name}: sha256 {digest[:16]} (SOURCES ga yozib qo'ying)")
     if not digest.startswith(sha_prefix):
         sys.exit(f"{name}: sha256 mos emas ({digest[:16]} != {sha_prefix})")
     if member:

@@ -5,8 +5,8 @@
 #   deploy/run.sh stop      # ishga tushirilgan xizmatlarni to'xtatadi
 #   deploy/run.sh status | restart | logs
 #
-# Xizmatlar: web (backend + frontend, :8800), vision (kameralar tahlili), recorder (sessiyalar
-# videosi), notifier (Telegram). Faqat ba'zilari: SERVICES="web notifier" deploy/run.sh start
+# Xizmatlar: web (backend + frontend, :8801), vision (kameralar tahlili), desk (kassa
+# sessiyalari va hodisalari), recorder (sessiyalar videosi), notifier (Telegram). Faqat ba'zilari: SERVICES="web notifier" deploy/run.sh start
 # PID va chiqish loglari: .run/<xizmat>.pid|.log (asosiy loglar DATA_DIR/logs da).
 # Avval qo'lda ishga tushirilgan xuddi shu jarayon topilsa, qayta ishga tushirilmaydi va
 # boshqaruvga olinadi (keyin `stop` uni ham to'xtatadi). systemd xizmati faol bo'lsa tegilmaydi.
@@ -15,11 +15,11 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 RUN="${RUN_DIR:-$ROOT/.run}"
 PY="$ROOT/.venv/bin/python"
-ALL="web vision recorder notifier"
+ALL="web vision desk recorder notifier"
 SERVICES="${SERVICES:-$ALL}"
 WEB_HOST="${WEB_HOST:-$(grep -E '^WEB_HOST=' .env 2>/dev/null | cut -d= -f2- || true)}"
 WEB_HOST="${WEB_HOST:-127.0.0.1}"
-WEB_PORT="${WEB_PORT:-8800}"
+WEB_PORT="${WEB_PORT:-8801}"
 mkdir -p "$RUN"
 
 cmd_of() {  # xizmat buyrug'i (sinov uchun CMD_<nom> bilan almashtiriladi)
@@ -28,6 +28,7 @@ cmd_of() {  # xizmat buyrug'i (sinov uchun CMD_<nom> bilan almashtiriladi)
   case "$1" in
     web) echo "$ROOT/.venv/bin/uvicorn app.web.main:app --host $WEB_HOST --port $WEB_PORT --proxy-headers" ;;
     vision) echo "$PY -m app.vision.main" ;;
+    desk) echo "$PY -m app.desk.main" ;;
     recorder) echo "$PY -m app.capture.recorder" ;;
     notifier) echo "$PY -m app.notify.telegram" ;;
     *) return 1 ;;
@@ -40,14 +41,27 @@ pattern_of() {  # qo'lda ishga tushirilganini topish uchun
   case "$1" in
     web) echo "uvicorn app.web.main:app" ;;
     vision) echo "-m app.vision.main" ;;
+    desk) echo "-m app.desk.main" ;;
     recorder) echo "-m app.capture.recorder" ;;
     notifier) echo "-m app.notify.telegram" ;;
   esac
 }
 
+# shu papkadan ishlayotgan jarayonmi: kassa-v2 ham xuddi shu nomli modullarni ishlatadi, uning
+# jarayonlari boshqaruvga olinmasin va to'xtatilmasin
+ours() { [[ "$(readlink -f "/proc/$1/cwd" 2>/dev/null)" == "$ROOT" ]]; }
+
+find_running() {
+  local p
+  for p in $(pgrep -af -- "$(pattern_of "$1")" | grep -v -e "--files" -e "--duration" \
+             | awk -v me=$$ '$1 != me {print $1}'); do
+    if ours "$p"; then echo "$p"; return; fi
+  done
+}
+
 alive() { [[ -n "${1:-}" ]] && kill -0 "$1" 2>/dev/null; }
 pid_of() { [[ -f "$RUN/$1.pid" ]] && cat "$RUN/$1.pid"; }
-systemd_active() { command -v systemctl >/dev/null && systemctl is-active --quiet "kassa-$1" 2>/dev/null; }
+systemd_active() { command -v systemctl >/dev/null && systemctl is-active --quiet "kassa3-$1" 2>/dev/null; }
 
 check_deps() {
   local ok=1
@@ -83,12 +97,11 @@ build_frontend() {
 
 start_one() {
   local name=$1 pid
-  if systemd_active "$name"; then echo "  $name: systemd boshqaradi (kassa-$name), tegilmadi"; return; fi
+  if systemd_active "$name"; then echo "  $name: systemd boshqaradi (kassa3-$name), tegilmadi"; return; fi
   pid=$(pid_of "$name")
   if alive "$pid"; then echo "  $name: allaqachon ishlayapti (pid $pid)"; return; fi
   # sinov yugurishlari (--files, --duration) boshqaruvga olinmaydi
-  pid=$(pgrep -af -- "$(pattern_of "$name")" | grep -v -e "--files" -e "--duration" \
-        | awk -v me=$$ '$1 != me {print $1; exit}' || true)
+  pid=$(find_running "$name" || true)
   if alive "$pid"; then
     echo "$pid" >"$RUN/$name.pid"
     echo "  $name: qo'lda ishga tushirilgan jarayon boshqaruvga olindi (pid $pid)"
@@ -119,7 +132,7 @@ stop_one() {
 status() {
   for s in $ALL; do
     local pid; pid=$(pid_of "$s")
-    if systemd_active "$s"; then printf "  %-9s systemd (kassa-%s)\n" "$s" "$s"
+    if systemd_active "$s"; then printf "  %-9s systemd (kassa3-%s)\n" "$s" "$s"
     elif alive "$pid"; then printf "  %-9s ishlayapti (pid %s)\n" "$s" "$pid"
     else printf "  %-9s to'xtagan\n" "$s"; fi
   done

@@ -33,7 +33,10 @@ def _person(item: dict) -> dict:
         "id": None if item.get("id") is None else int(item["id"]),
         "box": [int(round(float(value))) for value in item["box"]],
         "conf": round(float(item["conf"]), 2),
-        "kp": [[int(round(float(x))), int(round(float(y))), round(float(score), 2)] for x, y, score in item["kp"]],
+        "kp": [
+            [int(round(float(x))), int(round(float(y))), round(float(score), 2)]
+            for x, y, score in item["kp"]
+        ],
     }
     who = item.get("who")
     if who:
@@ -42,7 +45,9 @@ def _person(item: dict) -> dict:
     return found
 
 
-def frame_record(t: float, tc: float | None, seq: int, size: tuple[int, int], people: list[dict]) -> dict:
+def frame_record(
+    t: float, tc: float | None, seq: int, size: tuple[int, int], people: list[dict]
+) -> dict:
     """`people`: `{"id", "box", "conf", "kp"}` with `kp` 65 rows of x, y, score (none on the general camera), and
     optionally `who`: `{pid, name, role, method, staff, gid, sid, db, side, till, edge, floored, waiting}`."""
     return {
@@ -190,7 +195,9 @@ class PlogTail:
         self.done: set[str] = set()
 
     def read(self, now: float | None = None) -> list[dict]:
-        last = datetime.fromtimestamp(now if now is not None else time.time(), UTC).replace(second=0, microsecond=0)
+        last = datetime.fromtimestamp(now if now is not None else time.time(), UTC).replace(
+            second=0, microsecond=0
+        )
         found: list[dict] = []
         minute = self.cursor
         settled = True
@@ -302,7 +309,9 @@ class SideMerger:
         return out
 
 
-def read_sides(folder: Path, start: float, end: float, sides: tuple[str, ...] = ("cashier", "customer")) -> Iterator[tuple[float, str, dict]]:
+def read_sides(
+    folder: Path, start: float, end: float, sides: tuple[str, ...] = ("cashier", "customer")
+) -> Iterator[tuple[float, str, dict]]:
     """Both camera sides' records of `[start, end]` with a capture time, as `(tc, side, record)` in capture-time
     order, streamed a minute file at a time (a day of a desk's records does not fit in memory)."""
     import heapq

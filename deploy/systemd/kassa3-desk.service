@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: sessiyalar videosi
+Description=Kassa v3: kassa sessiyalari va hodisalari
 After=network-online.target postgresql.service redis-server.service
 Wants=network-online.target
 
@@ -7,10 +7,9 @@ Wants=network-online.target
 User=@USER@
 WorkingDirectory=@DIR@
 EnvironmentFile=@DIR@/.env
-ExecStart=@DIR@/.venv/bin/python -m app.capture.recorder
+ExecStart=@DIR@/.venv/bin/python -m app.desk.main
 Restart=always
 RestartSec=5
-KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target

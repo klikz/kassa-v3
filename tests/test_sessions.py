@@ -564,8 +564,11 @@ def test_staff_gets_no_session_and_written_one_is_removed(client):
         db.add(cashier)
         db.flush()
         # yuzi tanilgan xodim: sessiya yaratilmaydi
-        store.apply(db, _visit(1, 100.0, 1) + [
-            SessionEvent("person", 1, 101.0, 1, {"person_id": cashier.id})], {})
+        store.apply(
+            db,
+            _visit(1, 100.0, 1) + [SessionEvent("person", 1, 101.0, 1, {"person_id": cashier.id})],
+            {},
+        )
         assert store.activate(db, 1, 105.0) is None
         assert db.query(PersonSession).count() == 0
         # yuzi kech tanilgan: yozilgan sessiya o'chiriladi, hodisa boshqa nomzodga o'tadi

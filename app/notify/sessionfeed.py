@@ -366,8 +366,9 @@ def _queue(
     return m
 
 
-def session_photos(db: Session, s: PersonSession, person: Person | None,
-                   events: list[Event]) -> list[str | None]:
+def session_photos(
+    db: Session, s: PersonSession, person: Person | None, events: list[Event]
+) -> list[str | None]:
     """Sessiya rasmi: faqat yuz, mijoz kamerasidan (`till_cameras`), shu sessiya vaqtida. Tana
     rasmi yo'q (eshik kamerasi tanasi kerak emas). Mijoz kamerasidan yuz bo'lmasa eng yaxshi
     saqlangan yuz qoladi."""
@@ -499,8 +500,7 @@ def plan(db: Session, now: datetime | None = None) -> int:
         ).all()  # fmt: skip
         for s in sessions:
             for chat in chats:
-                total += _plan_session(db, cfg, chat, s, now, times.post_exit_s,
-                                       times.pre_event_s)
+                total += _plan_session(db, cfg, chat, s, now, times.post_exit_s, times.pre_event_s)
     db.commit()
     return total
 

@@ -157,6 +157,68 @@ class YoloxDetector:
         return out
 
 
+class RFDETRDetector:
+    """RF-DETR (ONNX, Apache-2.0: N/S/M/L o'lchamlari). Kirish RGB, ImageNet me'yori, kadr modelga
+    cho'zib keltiriladi; chiqish `dets` (cxcywh, 0..1) va `labels` (sinf logitlari), NMS kerak
+    emas. Rasmiy COCO vaznida odam - 1-sinf (siyrak COCO raqamlari)."""
+
+    MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+    STD = np.array([0.229, 0.224, 0.225], np.float32)
+    PERSON = 1
+    DUP_IOU = 0.85  # DETR kamdan-kam bir odamga ikki ramka beradi
+
+    def __init__(self, path: Path, score_thr: float = 0.15, use_trt: bool = True,
+                 max_batch: int = 8):  # fmt: skip
+        self.name = path.stem
+        import onnx
+
+        dims = onnx.load(str(path), load_external_data=False).graph.input[0].type.tensor_type
+        n, _c, h, w = (d.dim_value for d in dims.shape.dim)
+        self.max_batch = int(n) if n else max_batch
+        self.wh = (int(w), int(h))
+        shape = lambda b: f"{b}x3x{h}x{w}"  # noqa: E731
+        profile = {"input": (shape(1), shape(min(3, max_batch)), shape(max_batch))}
+        self.sess = _session(path, use_trt=use_trt, profile=None if n else profile)
+        self.input = self.sess.get_inputs()[0].name
+        names = [o.name for o in self.sess.get_outputs()]
+        self.boxes = next(i for i, x in enumerate(names) if "dets" in x)
+        self.logits = next(i for i, x in enumerate(names) if "labels" in x)
+        self.score_thr = score_thr
+
+    def __call__(self, images: list[np.ndarray]) -> list[np.ndarray]:
+        out: list[np.ndarray] = []
+        for k in range(0, len(images), self.max_batch):
+            part = images[k : k + self.max_batch]
+            blob = np.stack([self._blob(im) for im in part])
+            res = self.sess.run(None, {self.input: blob})
+            boxes, logits = res[self.boxes], res[self.logits]
+            for i, im in enumerate(part):
+                out.append(self._decode(boxes[i], logits[i], im.shape[:2]))
+        return out
+
+    def _blob(self, im: np.ndarray) -> np.ndarray:
+        x = cv2.resize(im, self.wh, interpolation=cv2.INTER_LINEAR)[..., ::-1]
+        return ((x.astype(np.float32) / 255.0 - self.MEAN) / self.STD).transpose(2, 0, 1)
+
+    def _decode(self, boxes: np.ndarray, logits: np.ndarray, hw: tuple[int, int]) -> np.ndarray:
+        h, w = hw
+        scores = 1.0 / (1.0 + np.exp(-np.clip(logits[:, self.PERSON], -88, 88)))
+        cx, cy, bw, bh = boxes.T
+        xyxy = np.stack([cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2], 1)
+        xyxy = (xyxy * [w, h, w, h]).astype(np.float32)
+        d = nms(xyxy, scores.astype(np.float32), self.score_thr, self.DUP_IOU)
+        d[:, [0, 2]] = d[:, [0, 2]].clip(0, w - 1)
+        d[:, [1, 3]] = d[:, [1, 3]].clip(0, h - 1)
+        return d
+
+
+def load_detector(path: Path, use_trt: bool = True) -> Detector:
+    """Reyestrdagi faol detektor fayli nomidan turi aniqlanadi."""
+    if "rfdetr" in path.stem:
+        return RFDETRDetector(path, use_trt=use_trt)
+    return YoloxDetector(path, use_trt=use_trt)
+
+
 def box_to_center_scale(box: np.ndarray, aspect: float, padding: float = 1.25):
     x1, y1, x2, y2 = box[:4]
     c = np.array([(x1 + x2) / 2, (y1 + y2) / 2], np.float32)

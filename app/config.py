@@ -23,8 +23,8 @@ class CameraSeed(BaseModel):
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://kassa:CHANGE_ME@localhost:5432/kassa"
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: str = "postgresql+psycopg://kassa:CHANGE_ME@localhost:5432/kassa_v3"
+    redis_url: str = "redis://localhost:6379/1"
 
     camera_user: str = ""
     camera_password: SecretStr = SecretStr("")
@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     cam_k1_customer_host: str = "192.168.0.24"
     cam_k1_cashier_host: str = "192.168.0.21"
 
-    data_dir: Path = Path("/var/lib/kassa")
+    data_dir: Path = Path("/var/lib/kassa3")
     log_level: str = "INFO"
 
     session_ttl_hours: int = 12

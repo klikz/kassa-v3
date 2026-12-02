@@ -53,7 +53,8 @@ def save_samples(db, e, samples: list[tuple[str, dict[str, Any]]]) -> int:
         name = uuid.uuid4().hex[:12]
         img_path, data_path = root / f"{name}.jpg", root / f"{name}.npz"
         cv2.imwrite(str(img_path), s["image"], [cv2.IMWRITE_JPEG_QUALITY, 90])
-        np.savez_compressed(data_path, crops=s["crops"])
+        extra = {} if s.get("clip") is None else {"clip": s["clip"]}  # V-JEPA o'qitish uchun
+        np.savez_compressed(data_path, crops=s["crops"], **extra)
         db.add(LabelSample(
             kind="hand", event_id=e.id, camera_id=cam, at=e.at, image_path=str(img_path),
             data_path=str(data_path), suggestion=sug, suggestion_source=src if sug else None,

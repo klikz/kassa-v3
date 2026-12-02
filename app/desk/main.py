@@ -28,12 +28,14 @@ from typing import Any
 from loguru import logger
 
 from app.desk import frames
+from app.desk.candidates import shown
 from app.desk.config import PINS_KEY, SETTINGS_KEY, SIDES, ZONE_NAMES, DeskSettings
 from app.desk.desk import Desk, DeskSession
 from app.desk.judge import active_weights
 from app.desk.media import FIRST_TRY_S, MediaWorker, job_of, moment_times
 from app.desk.plog import PlogTail, SideMerger, read_range
 from app.logic.deskgeom import DeskGeometry
+from app.logic.handclip import clip_times
 from app.vision.guests import ask, resolved
 
 PINS_TTL_S = 90
@@ -119,6 +121,7 @@ class DeskProcess:
         clock: Callable[[], float] = time.time,
         judge_root: Path | None = None,
         models: dict[str, str] | None = None,
+        handclip: Any | None = None,
     ) -> None:
         self.Session = session_factory
         self.redis = redis
@@ -134,7 +137,7 @@ class DeskProcess:
         self.next_config = 0.0
         self.next_pins = 0.0
         self.media = MediaWorker(session_factory, self.data_dir, self.plog_root, self.frames_root,
-                                 self._geometry, clock=clock)  # fmt: skip
+                                 self._geometry, handclip=handclip, clock=clock)  # fmt: skip
         self.resumed = False
 
     # --- sozlash -----------------------------------------------------------------
@@ -236,10 +239,18 @@ class DeskProcess:
 
     def _ask_frames(self, t: Till) -> None:
         """Yangi topilgan hodisalar kadrlarini vision xotirasidan so'rash (u 25 s saqlaydi)."""
-        meets, desk = t.desk.watch.found_meets, t.desk.watch.found_desk + t.desk.watch.found_cross
+        watch = t.desk.watch
+        # faqat ko'rsatilishi mumkin bo'lganlar (kassirning qo'ygani va olgani panelda rasmsiz)
+        desk = [
+            e
+            for e in watch.found_desk + watch.found_cross
+            if t.desk.off or e["kind"] == "desk_cross" or shown(e["kind"], e["to_role"])
+        ]
+        meets = watch.found_meets
         t.asked, t.asked_desk = min(t.asked, len(meets)), min(t.asked_desk, len(desk))
-        times = [x for m in meets[t.asked:] for x in moment_times(m.start, m.end)]
-        times += [x for e in desk[t.asked_desk:] for x in moment_times(e["start"], e["end"])]
+        times = [x for m in meets[t.asked:]
+                 for x in moment_times(m.start, m.end) + clip_times(m.start, m.end)]  # fmt: skip
+        times += [x for e in desk[t.asked_desk :] for x in moment_times(e["start"], e["end"])]
         t.asked, t.asked_desk = len(meets), len(desk)
         if times and self.redis is not None:
             for cam in t.conf.cams.values():
@@ -282,7 +293,7 @@ class DeskProcess:
             for eid in saved.event_ids:
                 jobs.append(job_of(db.get(Event, eid), t.conf.cams, self.clock() + FIRST_TRY_S))
             db.commit()
-        if saved.event_ids:
+        if saved.session_id is not None or saved.event_ids:
             logger.info("kassa {}: sessiya S{}, {} hodisa", t.conf.till, saved.session_id,
                         len(saved.event_ids))  # fmt: skip
         for job in jobs:
@@ -398,8 +409,11 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
     models = {}
     with contextlib.suppress(Exception):
         models = registry.active_versions(registry.load())
+    from app.vision.handclip import load_active
+
     proc = DeskProcess(SessionLocal, get_redis(), get_settings().data_dir,
-                       judge_root=MODELS_DIR / "judge", models=models)  # fmt: skip
+                       judge_root=MODELS_DIR / "judge", models=models,
+                       handclip=load_active())  # fmt: skip
     logger.info("desk ishga tushdi")
     while not stop.is_set():
         try:

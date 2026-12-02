@@ -22,9 +22,15 @@ def foot_point(person: dict) -> tuple[float, float]:
     x1, y1, x2, y2 = person["box"]
     # Ankles below the box are the model's guess at legs a desk hides, not where one stands.
     below = y2 + FEET_OUTSIDE * (y2 - y1)
-    feet = [points[index] for index in FEET if index < len(points) and points[index][2] >= FEET_SCORE and points[index][1] <= below]
+    feet = [
+        points[index]
+        for index in FEET
+        if index < len(points) and points[index][2] >= FEET_SCORE and points[index][1] <= below
+    ]
     if len(feet) == len(FEET):
-        return sum(point[0] for point in feet) / len(feet), sum(point[1] for point in feet) / len(feet)
+        return sum(point[0] for point in feet) / len(feet), sum(point[1] for point in feet) / len(
+            feet
+        )
     return (x1 + x2) / 2, y2
 
 
@@ -93,7 +99,12 @@ def at_desk(person: dict, zone, till: int | None, near_m: float, min_px: float =
 
 
 def presence(
-    record: dict, zone, staff_tracks: set[int], min_height: float = 0.0, till: int | None = None, near_m: float = 1.2
+    record: dict,
+    zone,
+    staff_tracks: set[int],
+    min_height: float = 0.0,
+    till: int | None = None,
+    near_m: float = 1.2,
 ) -> set[int]:
     """The tracks of one camera's frame standing in its customer zone: not the desk's staff, and (for the customer
     camera, where the waiting sofa is further off) at least `min_height` of the picture tall."""
@@ -125,7 +136,13 @@ class SessionMachine:
     closes it; nobody back within `return_s` finalizes it, or discards it when it lasted under `min_session_s`.
     Several people at the desk together are one session."""
 
-    def __init__(self, customer_min_s: float = 3.0, leave_s: float = 20.0, return_s: float = 120.0, min_session_s: float = 8.0) -> None:
+    def __init__(
+        self,
+        customer_min_s: float = 3.0,
+        leave_s: float = 20.0,
+        return_s: float = 120.0,
+        min_session_s: float = 8.0,
+    ) -> None:
         self.customer_min_s = customer_min_s
         self.leave_s = leave_s
         self.return_s = return_s
@@ -156,7 +173,9 @@ class SessionMachine:
         self.start, self.last_seen, self.end = start, last_seen, end
         self.prev_tc = last_seen
 
-    def force_open(self, tc: float, start: float, customers: dict[str, set[int]]) -> list[SessionEvent]:
+    def force_open(
+        self, tc: float, start: float, customers: dict[str, set[int]]
+    ) -> list[SessionEvent]:
         """Hands met before the customer had stood there long enough: the session opens at once and is kept."""
         self.keep = True
         if self.state != "idle":
@@ -169,10 +188,20 @@ class SessionMachine:
         return [self._event("open", tc)]
 
     def _event(self, kind: str, at: float) -> SessionEvent:
-        return SessionEvent(kind, at, self.start, self.end, {side: set(tracks) for side, tracks in self.tracks.items()})
+        return SessionEvent(
+            kind,
+            at,
+            self.start,
+            self.end,
+            {side: set(tracks) for side, tracks in self.tracks.items()},
+        )
 
     def step(
-        self, tc: float, customers: dict[str, set[int]], allowed: bool = True, opens: bool | None = None
+        self,
+        tc: float,
+        customers: dict[str, set[int]],
+        allowed: bool = True,
+        opens: bool | None = None,
     ) -> list[SessionEvent]:
         """`customers`: per camera side, the tracks standing in its customer zone now. `allowed`: a new session may
         open (work hours, or the desk's own people at work). A gap in the records longer than `leave_s` (the desk's
@@ -199,7 +228,12 @@ class SessionMachine:
                     self.pending_since = tc
                 self.pending_seen = tc
                 if tc - self.pending_since >= self.customer_min_s:
-                    self.state, self.start, self.last_seen, self.end = "open", self.pending_since, tc, None
+                    self.state, self.start, self.last_seen, self.end = (
+                        "open",
+                        self.pending_since,
+                        tc,
+                        None,
+                    )
                     self.tracks = {"cashier": set(at_desk), "customer": set(kept)}
                     self.pending_since = self.pending_seen = None
                     events.append(self._event("open", tc))
@@ -220,7 +254,11 @@ class SessionMachine:
             self.tracks["customer"] |= kept
             events.append(self._event("reopen", tc))
         elif tc - self.end >= self.return_s:
-            kind = "finalize" if self.keep or self.end - self.start >= self.min_session_s else "discard"
+            kind = (
+                "finalize"
+                if self.keep or self.end - self.start >= self.min_session_s
+                else "discard"
+            )
             events.append(self._event(kind, tc))
             self.state, self.start, self.last_seen, self.end = "idle", None, None, None
             self.keep = False
@@ -258,24 +296,35 @@ class DeskPresence:
                 self.zones[(side, key)] = polygons.get(key)
         return self.zones.get((side, name))
 
-    def observe(self, tc: float, side: str, record: dict, staff_tracks: set[int] = frozenset()) -> dict[str, set[int]]:
+    def observe(
+        self, tc: float, side: str, record: dict, staff_tracks: set[int] = frozenset()
+    ) -> dict[str, set[int]]:
         if record.get("wh"):
             size = (int(record["wh"][0]), int(record["wh"][1]))
             if self.sizes.get(side) != size:
                 self.sizes[side] = size
                 self.zones = {key: value for key, value in self.zones.items() if key[0] != side}
-        min_height = float(self.config.get("customer_min_height", 0.35)) if side == "customer" else 0.0
+        min_height = (
+            float(self.config.get("customer_min_height", 0.35)) if side == "customer" else 0.0
+        )
         till, near = self.config.get("till"), float(self.config.get("customer_near_m", 1.2))
-        self.latest[side] = (tc, presence(record, self._zone(side), set(staff_tracks), min_height, till, near))
+        self.latest[side] = (
+            tc,
+            presence(record, self._zone(side), set(staff_tracks), min_height, till, near),
+        )
         # The floor plan sees both cameras' people in one place: someone it puts at the desk may open a session from
         # the customer camera too (by its drawn zone alone that camera only keeps one going).
         if side == "customer":
             floored = {
-                int(person["id"]) for person in record.get("people") or []
+                int(person["id"])
+                for person in record.get("people") or []
                 if person.get("id") is not None and desk_place(person, till) == "customer"
             }
             self.floored = (tc, self.latest[side][1] & floored)
-        out = {name: (found if tc - seen <= FRESH_S else set()) for name, (seen, found) in self.latest.items()}
+        out = {
+            name: (found if tc - seen <= FRESH_S else set())
+            for name, (seen, found) in self.latest.items()
+        }
         at, found = self.floored
         self.opens = bool(out.get("cashier")) or (tc - at <= FRESH_S and bool(found))
         return out
@@ -293,7 +342,9 @@ def replay(records, config: dict) -> list[SessionEvent]:
     return events
 
 
-def presence_spans(records: dict[str, list[dict]], config: dict, tracks: dict[str, set[int]]) -> list[tuple[float, float, str, int]]:
+def presence_spans(
+    records: dict[str, list[dict]], config: dict, tracks: dict[str, set[int]]
+) -> list[tuple[float, float, str, int]]:
     """When each of the session's customer `tracks` stood in its camera's customer zone: `(first, last, side, track)`,
     from its first moment there to its last (people step out of the zone and back, and frames go missing; one track
     is one person). `records`: each side's perception records in time order."""

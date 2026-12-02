@@ -61,14 +61,20 @@ def test_cells_under_a_hand_are_covered_not_changed():
 def test_cells_outside_the_desk_polygon_never_count():
     from shapely.geometry import Point, Polygon
 
-    triangle = [(100, 100), (540, 100), (100, 300)]       # the thing straddles its long edge
+    triangle = [(100, 100), (540, 100), (100, 300)]  # the thing straddles its long edge
     watch = DeskWatch(triangle)
     t = learn(watch)
     found = watch.update(t, desk_frame(thing=True), [])
     x1, y1, x2, y2 = found["box"]
     rows, cols = found["grid"]
     shape = Polygon(triangle)
-    centres = [(x1 + (index % cols + 0.5) * (x2 - x1) / cols, y1 + (index // cols + 0.5) * (y2 - y1) / rows) for index in found["changed"]]
+    centres = [
+        (
+            x1 + (index % cols + 0.5) * (x2 - x1) / cols,
+            y1 + (index // cols + 0.5) * (y2 - y1) / rows,
+        )
+        for index in found["changed"]
+    ]
     assert centres and all(shape.contains(Point(*centre)) for centre in centres)
 
 
@@ -76,7 +82,7 @@ def test_points_given_as_an_array_work_too():
     watch = DeskWatch(DESK)
     t = learn(watch)
     person = hand_over(330, 200)
-    person["kp"] = np.array(person["kp"])                 # as the perception thread has them
+    person["kp"] = np.array(person["kp"])  # as the perception thread has them
     assert watch.update(t, desk_frame(thing=True), [person])["covered"]
 
 
@@ -85,10 +91,12 @@ def test_a_body_leaning_over_the_desk_covers_it_without_hips():
     watch = DeskWatch(DESK)
     t = learn(watch)
     kp = np.zeros((65, 3))
-    kp[0] = [330, 195, 0.9]                                # nose
-    kp[3], kp[4] = [315, 190, 0.9], [345, 190, 0.9]        # ears
-    kp[5], kp[6] = [295, 225, 0.9], [365, 225, 0.9]        # shoulders; hips (11, 12) unseen
-    found = watch.update(t, desk_frame(thing=True), [{"id": 1, "box": [280, 150, 380, 360], "kp": kp}])
+    kp[0] = [330, 195, 0.9]  # nose
+    kp[3], kp[4] = [315, 190, 0.9], [345, 190, 0.9]  # ears
+    kp[5], kp[6] = [295, 225, 0.9], [365, 225, 0.9]  # shoulders; hips (11, 12) unseen
+    found = watch.update(
+        t, desk_frame(thing=True), [{"id": 1, "box": [280, 150, 380, 360], "kp": kp}]
+    )
     assert found["changed"] == [], found["changed"]
 
 
@@ -97,13 +105,20 @@ def test_the_infrared_switch_is_learnt_at_once():
     watch = DeskWatch(DESK)
     t = learn(watch)
     rng = np.random.default_rng(11)
-    night = cv2.cvtColor(cv2.GaussianBlur(rng.integers(60, 180, (360, 640), dtype=np.uint8), (5, 5), 0), cv2.COLOR_GRAY2BGR)
+    night = cv2.cvtColor(
+        cv2.GaussianBlur(rng.integers(60, 180, (360, 640), dtype=np.uint8), (5, 5), 0),
+        cv2.COLOR_GRAY2BGR,
+    )
     found = watch.update(t, night, [])
     assert found["changed"] == [] and found.get("reset") is True
     later = watch.update(t + 0.1, night, [])
-    assert later["changed"] == [] and later.get("reset") is True   # until the camera has written it down
+    assert (
+        later["changed"] == [] and later.get("reset") is True
+    )  # until the camera has written it down
     watch.reported()
     assert "reset" not in watch.update(t + 0.15, night, [])
     thing = night.copy()
-    thing[180:220, 300:360] = np.where((np.indices((40, 60)).sum(axis=0) % 8 < 4)[..., None], 230, 20)
-    assert watch.update(t + 0.2, thing, [])["changed"]   # and things put on it afterwards are seen
+    thing[180:220, 300:360] = np.where(
+        (np.indices((40, 60)).sum(axis=0) % 8 < 4)[..., None], 230, 20
+    )
+    assert watch.update(t + 0.2, thing, [])["changed"]  # and things put on it afterwards are seen

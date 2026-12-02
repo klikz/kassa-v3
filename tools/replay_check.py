@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -215,19 +216,65 @@ def cmd_list(_a: argparse.Namespace) -> None:
         print(f"{c['name']:12} {c['duration']:6.0f} s  {c['source']:14} {exp}")
 
 
-def replay(case: dict[str, Any], log: Path) -> list[dict[str, Any]]:
-    events = log.with_suffix(".jsonl")
-    cmd = [sys.executable, "-m", "app.vision.main", "--dry-run",
-           "--duration", str(max(5.0, case["duration"] - 0.5)), "--events-out", str(events)]
+def run_vision(case: dict[str, Any], log: Path, flags: list[str] | None = None
+               ) -> tuple[Path, dict[str, Any]]:  # fmt: skip
+    """Video -> perception log. Qaytaradi: (log papkasi, vision hisoboti)."""
+    plog = log.with_suffix("")
+    shutil.rmtree(plog, ignore_errors=True)
+    cmd = [sys.executable, "-m", "app.vision.main", "--dry-run", "--report",
+           "--duration", str(max(5.0, case["duration"] - 0.5)), "--plog-dir", str(plog),
+           *(flags or [])]  # fmt: skip
     for cam, path in case["files"].items():
         cmd += ["--files", f"{cam}={ROOT / path}"]  # fmt: skip
     env = {**os.environ, "REDIS_URL": REDIS_DB}
     with open(log, "w") as fh:
-        subprocess.run(cmd, cwd=ROOT, env=env, stdout=fh, stderr=subprocess.STDOUT,
-                       timeout=case["duration"] + 600, check=False)  # fmt: skip
-    if not events.exists():
-        raise RuntimeError(f"hodisalar fayli yo'q, jurnal: {log}")
-    return [json.loads(x) for x in events.read_text().splitlines() if x.strip()]
+        r = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=fh, text=True,
+                           timeout=case["duration"] + 900, check=False)  # fmt: skip
+    if not plog.is_dir():
+        raise RuntimeError(f"perception log yo'q, jurnal: {log}")
+    try:
+        report = json.loads(r.stdout[r.stdout.index("{") :])
+    except ValueError:
+        report = {}
+    return plog, report
+
+
+def replay(case: dict[str, Any], log: Path, flags: list[str] | None = None
+           ) -> tuple[list[dict[str, Any]], dict[str, Any]]:  # fmt: skip
+    """Video -> log -> dvigatel: hodisalar (oyna boshidan soniyalarda) va vision hisoboti."""
+    from app.desk.desk import replay as run_desk
+    from app.desk.judge import active_weights
+    from app.desk.plog import read_range
+    from app.vision.models import MODELS_DIR
+    from tools.desk_replay import load_till, merged, to_records
+
+    plog, report = run_vision(case, log, flags)
+    t = load_till(case.get("till"), {})
+    folders = {s: plog / c for s, c in t.cams.items()}
+    starts = [r["t"] for c in plog.iterdir() for r in list(read_range(c, 0, 4e9))[:1]]
+    if not starts:
+        return [], report
+    t0 = min(starts)
+    sessions = run_desk(merged(folders, t0 - 1, t0 + case["duration"] + 60), t.config,
+                        active_weights(MODELS_DIR / "judge"))  # fmt: skip
+    return to_records(sessions, t0), report
+
+
+def measure(cases: dict[str, dict], flags: list[str]
+            ) -> tuple[dict[str, Any], list[dict[str, Any]]]:  # fmt: skip
+    """Barcha oynalar bo'yicha yig'indi va vision hisobotlari (`tools.compare_models`)."""
+    from app.logic.replaycheck import Expect, Got, match_case, summarize
+
+    per, reports = {}, []
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, c in cases.items():
+            recs, rep = replay(c, Path(tmp) / f"{name}.log", flags)
+            exp = [Expect(e["kind"], e.get("at"), e.get("tol", 4.0), e.get("note", ""))
+                   for e in c["expect"]]  # fmt: skip
+            got = [Got.from_record(r) for r in recs]
+            per[name] = {f"stage{i}": match_case(exp, got, stage2=i == 2) for i in (1, 2)}
+            reports.append(rep)
+    return summarize(per), reports
 
 
 def cmd_run(a: argparse.Namespace) -> None:
@@ -242,7 +289,7 @@ def cmd_run(a: argparse.Namespace) -> None:
     for n in names:
         c = cases[n]
         print(f"{n}: {c['duration']:.0f} s o'ynatilmoqda...", flush=True)
-        recs = replay(c, run_dir / f"{n}.log")
+        recs, _report = replay(c, run_dir / f"{n}.log")
         raw[n] = recs
         exp = [Expect(e["kind"], e.get("at"), e.get("tol", 4.0), e.get("note", ""))
                for e in c["expect"]]  # fmt: skip

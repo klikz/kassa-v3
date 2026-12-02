@@ -21,9 +21,15 @@ def hand_points(person: dict) -> list[tuple[str, float, float]]:
         points = []
     found = []
     for name, indexes in (("left", LEFT), ("right", RIGHT)):
-        sure = [points[index] for index in indexes if index < len(points) and points[index][2] >= POINT_SCORE]
+        sure = [
+            points[index]
+            for index in indexes
+            if index < len(points) and points[index][2] >= POINT_SCORE
+        ]
         if len(sure) >= MIN_POINTS:
-            found.append((name, sum(p[0] for p in sure) / len(sure), sum(p[1] for p in sure) / len(sure)))
+            found.append(
+                (name, sum(p[0] for p in sure) / len(sure), sum(p[1] for p in sure) / len(sure))
+            )
             continue
         wrist = WRISTS[name]
         if wrist < len(points) and points[wrist][2] >= POINT_SCORE:

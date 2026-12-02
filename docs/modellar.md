@@ -10,6 +10,7 @@ orqali ko'rsatkichi bilan qo'shiladi va faqat yomon bo'lmasa faollashadi (T5.6).
 |---|---|---|---|---|
 | Odam detektori | YOLOX-X Human-Art | Apache-2.0 | OpenMMLab (mmpose rtmposev1) | NMS dan oldin kesilgan, paket dinamik |
 | Tana nuqtalari | RTMPose-x body7 384x288 | Apache-2.0 | OpenMMLab | 17 nuqta |
+| Barmoq nuqtalari | RTMW-l 384x288 (zaxira 256x192) | Apache-2.0 | OpenMMLab | 65 nuqta; qo'l AP 66.3 / 59.8 (COCO-WholeBody); kassa kameralarida 10 fps |
 | Yuz aniqlash | YuNet 2023mar | Apache-2.0 (OpenCV Zoo) | opencv_zoo | CPU |
 | Yuz vektori | SFace 2021dec | Apache-2.0 (OpenCV Zoo) | opencv_zoo | CPU |
 | Yuz vektori (2-model) | AuraFace-v1 `glintr100` (ResNet100) | Apache-2.0 | huggingface.co/fal/AuraFace-v1 | GPU, ~5 ms/yuz; SFace bilan o'rtacha |
@@ -23,7 +24,11 @@ orqali ko'rsatkichi bilan qo'shiladi va faqat yomon bo'lmasa faollashadi (T5.6).
 | Odam detektori | RT-DETRv2 | Apache-2.0 | yuklab olinmagan |
 | Odam detektori | RF-DETR (base/large) | Apache-2.0 (ba'zi variantlari boshqa litsenziyada — tekshirish kerak) | yuklab olinmagan |
 | Poza (bitta bosqich) | RTMO | Apache-2.0 | yuklab olinmagan |
-| Barmoq nuqtalari | RTMW (133 nuqta) | Apache-2.0 | yuklab olinmagan; qo'l harakati (T5.3) uchun |
+| Odam detektori | RF-DETR-L | Apache-2.0 | kodi tayyor (`deploy/rfdetr_env.sh`), o'lchanmagan; XL/2XL PML 1.0: olinmaydi |
+| Kuzatuv | BoT-SORT + ReID | o'z kodimiz | `/settings` da tanlanadi, o'lchanmagan |
+| Kuzatuv | McByte (`roboflow/trackers`) | Apache-2.0; SAM va Cutie vaznlari tekshirilsin | ixtiyoriy paket, o'lchanmagan |
+| Qo'ldagi buyum | HOI-DETR | repo MIT; vaznlar Hands23 da o'qitilgan, shartlari tekshirilsin | soya rejimi (`deploy/hoi_env.sh`) |
+| Qo'l uchrashuvi | V-JEPA 2.1 ViT-B | repo MIT / Apache-2.0; vazn shartlari tekshirilsin | 300+ belgidan keyin (`train/handclip.py`) |
 | Re-ID | OSNet (torchreid) | kod MIT; o'qitilgan vaznlar ma'lumot to'plami shartlariga bog'liq — tekshirish kerak | tayyor ONNX topilmadi |
 | Re-ID | OpenVINO person-reidentification-retail | Apache-2.0 | faqat OpenVINO IR formatida |
 
@@ -32,6 +37,10 @@ orqali ko'rsatkichi bilan qo'shiladi va faqat yomon bo'lmasa faollashadi (T5.6).
 |---|---|
 | YOLOv5/v8/v11 (Ultralytics) | AGPL-3.0 |
 | InsightFace (ArcFace, SCRFD vaznlari) | tijoratsiz (faqat tadqiqot) |
+| Sapiens2 | litsenziyasi kuzatuv va biometrikani taqiqlaydi |
+| DEIMv2 | faqat notijoriy |
+| CIGPose | ruxsat bor, lekin qo'lda 62.6 AP: RTMW-384 dan past |
+| VLM tekshiruvchi (Qwen, Ollama) | foydalanuvchi qarori (2026-12-02) |
 
 Yuklab olish uchun ruxsat kerak: nomzodni tanlab, manba va hajmini ko'rsatib so'raladi. Keyin
 `tools/prepare_models.py` ga sha256 bilan qo'shiladi va `tools/benchmark.py` da o'lchanadi.

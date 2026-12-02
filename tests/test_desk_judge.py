@@ -34,13 +34,26 @@ def frames(path, fps=10.0, start=100.0):
     `path` (x, y) per frame."""
     found = []
     for index, (x, y, mine_y) in enumerate(path):
-        found.append((start + index / fps, {"people": [body(1, (500, mine_y), left=(300, 300)), body(2, (x, y), left=(900, 300))]}))
+        found.append(
+            (
+                start + index / fps,
+                {
+                    "people": [
+                        body(1, (500, mine_y), left=(300, 300)),
+                        body(2, (x, y), left=(900, 300)),
+                    ]
+                },
+            )
+        )
     return found
 
 
 def shake():
     # Right in right, two seconds, pumped up and down by 20 px (of a 400 px person).
-    return [(500, 200 + (20 if (index // 3) % 2 else 0), 200 + (20 if (index // 3) % 2 else 0)) for index in range(20)]
+    return [
+        (500, 200 + (20 if (index // 3) % 2 else 0), 200 + (20 if (index // 3) % 2 else 0))
+        for index in range(20)
+    ]
 
 
 def hand_over():
@@ -76,15 +89,36 @@ def test_without_the_taker_the_nearest_other_hand_counts():
 
 def weights(money_p=0.6, handshake_p=0.4):
     # More money the longer apart the hands stay; less the more they clasp, right to right, and pump.
-    return Weights({
-        "version": "vt", "mean": [0.0] * len(FEATURES), "std": [1.0] * len(FEATURES),
-        "weights": [8.0, -2.0, -1.0, 0.0, -1.0, 0.0], "bias": 1.5, "money_p": money_p, "handshake_p": handshake_p,
-    })
+    return Weights(
+        {
+            "version": "vt",
+            "mean": [0.0] * len(FEATURES),
+            "std": [1.0] * len(FEATURES),
+            "weights": [8.0, -2.0, -1.0, 0.0, -1.0, 0.0],
+            "bias": 1.5,
+            "money_p": money_p,
+            "handshake_p": handshake_p,
+        }
+    )
 
 
 def test_the_verdict_needs_to_be_sure_either_way():
-    sure_shake = {"gap": 0.0, "clasp": 1.5, "right_right": 1.0, "held": 2.0, "shakes": 3, "touch": 1.0}
-    sure_money = {"gap": 0.1, "clasp": 0.0, "right_right": 0.0, "held": 0.5, "shakes": 0, "touch": 0.0}
+    sure_shake = {
+        "gap": 0.0,
+        "clasp": 1.5,
+        "right_right": 1.0,
+        "held": 2.0,
+        "shakes": 3,
+        "touch": 1.0,
+    }
+    sure_money = {
+        "gap": 0.1,
+        "clasp": 0.0,
+        "right_right": 0.0,
+        "held": 0.5,
+        "shakes": 0,
+        "touch": 0.0,
+    }
     assert judge({"cashier": sure_shake}, weights())["verdict"] == "handshake"
     assert judge({"cashier": sure_money}, weights())["verdict"] == "money"
     assert judge({"cashier": sure_money}, weights(money_p=0.999))["verdict"] == "uncertain"
@@ -95,18 +129,37 @@ def test_the_cashier_camera_judges_first_and_none_is_uncertain():
     shaking = {"gap": 0.0, "clasp": 1.5, "right_right": 1.0, "held": 2.0, "shakes": 3, "touch": 1.0}
     assert judge({"customer": money, "cashier": shaking}, weights())["side"] == "cashier"
     assert judge({"customer": money, "cashier": None}, weights())["side"] == "customer"
-    assert judge({}, weights()) == {"verdict": "uncertain", "p_money": None, "side": None, "band": "low"}
+    assert judge({}, weights()) == {
+        "verdict": "uncertain",
+        "p_money": None,
+        "side": None,
+        "band": "low",
+    }
 
 
 def test_a_missing_measure_is_as_the_training_rows_had_it():
-    value = weights().money({"gap": None, "clasp": None, "right_right": None, "held": None, "shakes": None, "touch": None})
+    value = weights().money(
+        {
+            "gap": None,
+            "clasp": None,
+            "right_right": None,
+            "held": None,
+            "shakes": None,
+            "touch": None,
+        }
+    )
     assert value == pytest.approx(1 / (1 + np.exp(-(1.5 + 8.0))))
 
 
 def test_each_meeting_of_hands_gets_a_guess():
     records = [(tc, "cashier", record) for tc, record in frames(shake())]
     candidates = [
-        {"kind": "hands_meet", "start": 100.0, "end": 101.9, "features": {"cashier": {"giver": 1, "taker": 2}}},
+        {
+            "kind": "hands_meet",
+            "start": 100.0,
+            "end": 101.9,
+            "features": {"cashier": {"giver": 1, "taker": 2}},
+        },
         {"kind": "desk_put", "start": 100.0, "end": 101.0, "features": {"cashier": {"track": 1}}},
     ]
     judge_candidates(candidates, records, weights())
@@ -122,7 +175,15 @@ def test_each_meeting_of_hands_gets_a_guess():
 def test_active_weights(tmp_path):
     assert active_weights(tmp_path) is None
     (tmp_path / "v1").mkdir()
-    data = {"version": "v1", "mean": [0] * 6, "std": [1] * 6, "weights": [0] * 6, "bias": 0, "money_p": 0.6, "handshake_p": 0.3}
+    data = {
+        "version": "v1",
+        "mean": [0] * 6,
+        "std": [1] * 6,
+        "weights": [0] * 6,
+        "bias": 0,
+        "money_p": 0.6,
+        "handshake_p": 0.3,
+    }
     (tmp_path / "v1" / "weights.json").write_text(json.dumps(data), encoding="utf-8")
     assert active_weights(tmp_path) is None
     (tmp_path / "active.json").write_text(json.dumps({"version": "v1"}), encoding="utf-8")
@@ -130,14 +191,16 @@ def test_active_weights(tmp_path):
 
 
 def test_verdict_scores():
-    found = verdict_scores([
-        {"label": "handshake", "guess": "money"},
-        {"label": "handshake", "guess": "handshake"},
-        {"label": "money", "guess": "money"},
-        {"label": "money", "guess": "uncertain"},
-        {"label": "money", "guess": None},
-        {"label": None, "guess": "money"},
-    ])
+    found = verdict_scores(
+        [
+            {"label": "handshake", "guess": "money"},
+            {"label": "handshake", "guess": "handshake"},
+            {"label": "money", "guess": "money"},
+            {"label": "money", "guess": "uncertain"},
+            {"label": "money", "guess": None},
+            {"label": None, "guess": "money"},
+        ]
+    )
     assert found["labelled"] == 5 and found["unguessed"] == 1
     assert found["shake_as_money"] == 0.5
     assert found["money_missed"] == 0.5 and found["money_uncertain"] == 1
@@ -153,20 +216,36 @@ def test_confidence_bands_say_how_far_past_the_bound():
 
 
 def test_band_scores_count_the_labels_that_agreed():
-    found = verdict_scores([
-        {"label": "money", "guess": "money", "band": "high"},
-        {"label": "handshake", "guess": "money", "band": "mid"},
-        {"label": "money", "guess": "uncertain", "band": "low"},
-    ])["bands"]
-    assert found == {"high": {"n": 1, "right": 1}, "mid": {"n": 1, "right": 0}, "low": {"n": 1, "right": 0}}
+    found = verdict_scores(
+        [
+            {"label": "money", "guess": "money", "band": "high"},
+            {"label": "handshake", "guess": "money", "band": "mid"},
+            {"label": "money", "guess": "uncertain", "band": "low"},
+        ]
+    )["bands"]
+    assert found == {
+        "high": {"n": 1, "right": 1},
+        "mid": {"n": 1, "right": 0},
+        "low": {"n": 1, "right": 0},
+    }
 
 
 def test_a_camera_that_missed_the_meeting_is_measured_by_the_nearest_hands():
-    records = [(tc, "cashier", record) for tc, record in frames(shake())] + [(100.0, "customer", {"people": []})]
-    event = {"kind": "hands_meet", "start": 100.0, "end": 101.9, "features": {"customer": {"giver": 44}}}
+    records = [(tc, "cashier", record) for tc, record in frames(shake())] + [
+        (100.0, "customer", {"people": []})
+    ]
+    event = {
+        "kind": "hands_meet",
+        "start": 100.0,
+        "end": 101.9,
+        "features": {"customer": {"giver": 44}},
+    }
     found = meet_features(records, event)
     assert found["cashier"]["nearest"] is True and found["cashier"]["shakes"] >= 3
     assert found["customer"] is None
     assert judge(found, weights())["side"] == "cashier"
     # A candidate no camera found is not measured.
-    assert meet_features(records, {"kind": "hands_meet", "start": 100.0, "end": 101.9, "features": {}}) == {}
+    assert (
+        meet_features(records, {"kind": "hands_meet", "start": 100.0, "end": 101.9, "features": {}})
+        == {}
+    )

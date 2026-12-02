@@ -1,8 +1,8 @@
 """Tugagan kassa sessiyasini bazaga yozish: sessiya va uning hodisalari.
 
-Hodisalar `pending` holatda yoziladi: rasm va kliplari tayyor bo'lgach (`app/desk/media.py`)
-`confirmed` bo'ladi, Telegram zanjiri shuni kutadi. Takror yozilmaydi (jarayon qayta ishga
-tushib loglarni qayta o'qisa ham).
+Ko'rsatiladigan hodisalar `pending` holatda yoziladi: rasm va kliplari tayyor bo'lgach
+(`app/desk/media.py`) `confirmed` bo'ladi, Telegram zanjiri shuni kutadi. Takror
+yozilmaydi (jarayon qayta ishga tushib loglarni qayta o'qisa ham).
 """
 
 from __future__ import annotations
@@ -53,11 +53,13 @@ def _active_floorplan(db: Session) -> int | None:
 
 def already(db: Session, till: int | None, m: Moment) -> bool:
     lo, hi = _dt(m.start - SAME_S), _dt(m.start + SAME_S)
-    cond = [Event.type == EventType(EVENT_TYPES[m.kind]), Event.at >= lo, Event.at <= hi]
+    # turi keyin o'zgargan bo'lishi mumkin (model yoki odam belgilagan): vaqti va treklari bo'yicha
+    cond = [Event.at >= lo, Event.at <= hi]
     cond.append(Event.till == till if till is not None else Event.till.is_(None))
     for e in db.scalars(select(Event).where(*cond)):
         data = e.data or {}
-        if data.get("desk") and data.get("tracks") == _tracks(m):
+        kind = data.get("retyped_from") or e.type.value
+        if data.get("desk") and kind == EVENT_TYPES[m.kind] and data.get("tracks") == _tracks(m):
             return True
     return False
 
@@ -106,9 +108,12 @@ def save(db: Session, s: DeskSession, cams: dict[str, str], pid: int | None,
         if not ok:
             e.status = EventStatus.rejected
             e.stage2_result = {"verdict": "rejected", "reason": "chegaradan past"}
+        elif not m.shown:
+            e.status = EventStatus.confirmed  # panelda turadi: rasm va klip tayyorlanmaydi
         db.add(e)
         db.flush()
-        out.event_ids.append(e.id)
+        if ok and m.shown:
+            out.event_ids.append(e.id)
         if row is None and ok and m.shown:
             out.notify.append(e.id)
     return out
@@ -145,8 +150,13 @@ def _session(db: Session, s: DeskSession, person, cashier, entered, left) -> Per
 def _event(m: Moment, kind: str, conf: float, s: DeskSession, cams, row, person,
            cashier) -> Event:  # fmt: skip
     cameras = [cams[v] for v in m.views if v in cams]
-    persons: list[dict[str, Any]] = [{"role": "customer", "person_id": person.id if person else
-                                      None, "session_id": row.id if row is not None else None}]
+    persons: list[dict[str, Any]] = [
+        {
+            "role": "customer",
+            "person_id": person.id if person else None,
+            "session_id": row.id if row is not None else None,
+        }
+    ]
     if m.from_role == "cashier" or m.to_role == "cashier":
         persons.append({"role": "cashier", "person_id": cashier.id if cashier else None})
     elif m.from_role in ("other", "staff"):

@@ -8,7 +8,7 @@ Reyestr bo'lmasa yoki vazifa unda bo'lmasa standart fayllar ishlatiladi (`DEFAUL
 Yangi model faqat sinov ko'rsatkichi (`metrics[key]`) faol modelnikidan yomon bo'lmasa faol
 bo'ladi (`--force` bundan mustasno). `vision` ishga tushganda faol versiyalarni oladi va har
 hodisaga qaysi model versiyalari ishlatilgani yoziladi. Almashtirish: `tools.models activate`,
-keyin `systemctl restart kassa-vision`.
+keyin `systemctl restart kassa3-vision`.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ DEFAULTS = {
 # har vazifa uchun asosiy sinov ko'rsatkichi (katta = yaxshi)
 METRIC = {"detector": "map50", "pose": "ap", "face_recognizer": "tar_at_far",
           "reid": "rank1", "reid_adapter": "rank1", "hand_action": "macro_f1",
-          "money_detector": "map50"}  # fmt: skip
+          "money_detector": "map50", "wholebody": "recall", "handclip": "macro_f1"}  # fmt: skip
 
 
 def sha256(path: Path) -> str:

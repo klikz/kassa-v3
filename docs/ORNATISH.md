@@ -64,7 +64,7 @@ make logs       # xizmatlar chiqishi (.run/*.log)
 make restart
 make start SERVICES="web notifier"    # faqat ba'zilari
 ```
-Xizmatlar: `web` (backend va panel, http://127.0.0.1:8800; boshqa kompyuterdan kirish uchun
+Xizmatlar: `web` (backend va panel, http://127.0.0.1:8801; boshqa kompyuterdan kirish uchun
 `.env` da `WEB_HOST=0.0.0.0` yoki Caddy), `vision` (kameralar tahlili, GPU), `recorder`
 (sessiyalar videosi), `notifier` (Telegram). PID va chiqish loglari `.run/` da, asosiy loglar
 `DATA_DIR/logs` da. Avval qo'lda ishga tushirilgan jarayon topilsa qayta ishga tushirilmaydi,

@@ -297,20 +297,24 @@ const RETENTION_FIELDS: Field<RetentionSettings>[] = [
   ['min_free_ratio', "Minimal bo'sh disk ulushi", '0.10 = 10%', 0.01],
 ]
 
+interface VisionT { widths: Record<string, number>; tracker: string }
+
 function VisionCard() {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['settings', 'vision'], queryFn: () => api<{ widths: Record<string, number> }>('/api/settings/vision') })
+  const q = useQuery({ queryKey: ['settings', 'vision'], queryFn: () => api<VisionT>('/api/settings/vision') })
   const cams = useQuery({ queryKey: ['live-cameras'], queryFn: () => api<{ id: string; name: string }[]>('/api/live/cameras') })
   const [w, setW] = useState<Record<string, number> | null>(null)
+  const [tr, setTr] = useState<string | null>(null)
   const cur = w ?? q.data?.widths ?? {}
+  const kind = tr ?? q.data?.tracker ?? 'bytetrack'
   const save = useMutation({
-    mutationFn: () => api<{ widths: Record<string, number> }>('/api/settings/vision', { method: 'PUT', json: { widths: cur } }),
-    onSuccess: (d) => { qc.setQueryData(['settings', 'vision'], d); setW(null) },
+    mutationFn: () => api<VisionT>('/api/settings/vision', { method: 'PUT', json: { widths: cur, tracker: kind } }),
+    onSuccess: (d) => { qc.setQueryData(['settings', 'vision'], d); setW(null); setTr(null) },
   })
   if (q.isPending || cams.isPending) return <Card className="p-5"><Loading /></Card>
   return (
     <Card className="space-y-3 p-5">
-      <h2 className="font-semibold">Tahlil kadri o'lchami</h2>
+      <h2 className="font-semibold">Tahlil</h2>
       <p className="text-xs text-zinc-500">Kattaroq kadrda uzoqdagi yuz aniqroq, lekin GPU yuklamasi oshadi. Standart 1920. Tahlil jarayoni qayta ishga tushganda kuchga kiradi.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {cams.data?.map((c) => (
@@ -321,9 +325,17 @@ function VisionCard() {
             </Select>
           </label>
         ))}
+        <label className="block">
+          <Label>Kuzatuvchi</Label>
+          <Select value={kind} onChange={(e) => setTr(e.target.value)}>
+            <option value="bytetrack">ByteTrack</option>
+            <option value="botsort">BoT-SORT + ReID</option>
+            <option value="mcbyte">McByte (og'ir, qo'shimcha paket)</option>
+          </Select>
+        </label>
       </div>
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
-      <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!w}><Save className="size-4" /> Saqlash</Button>
+      <Button onClick={() => save.mutate()} loading={save.isPending} disabled={!w && !tr}><Save className="size-4" /> Saqlash</Button>
     </Card>
   )
 }

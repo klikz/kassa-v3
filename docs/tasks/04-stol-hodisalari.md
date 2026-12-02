@@ -1,5 +1,8 @@
 # 4-bosqich: Stol hodisalari (qoidalar)
 
+> **kassa-v3:** bu fayldagi dvigatel (`app/vision/deskstage.py`, `app/logic/desk.py`) kassa-v2 niki va
+> bu repoda yo'q. O'rnida cv_grok dvigateli (`app/desk/`). Tarix va o'lchovlar uchun saqlangan.
+
 Hammasi stol kalibrovkasidan avtomatik hosil bo'ladigan zonalar (`desk`, `desk_divider`, `cashier_side`, `customer_side`) ustida ishlaydi; zonalar bo'lmasa bosqich o'chiq.
 
 Maqsad: o'qitilgan modellarsiz, qoidalar asosida stol hodisalarini aniqlash. 3-bosqich yozuvlarida sinab boriladi.

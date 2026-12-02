@@ -54,9 +54,24 @@ class Meet:
 
 
 class _Episode:
-    def __init__(self, tc: float, cashier: int, customer: int, hands: tuple[str, str], point, ratio: float, role: str) -> None:
+    def __init__(
+        self,
+        tc: float,
+        cashier: int,
+        customer: int,
+        hands: tuple[str, str],
+        point,
+        ratio: float,
+        role: str,
+    ) -> None:
         self.start = self.last = tc
-        self.cashier, self.customer, self.hands, self.point, self.ratio = cashier, customer, hands, point, ratio
+        self.cashier, self.customer, self.hands, self.point, self.ratio = (
+            cashier,
+            customer,
+            hands,
+            point,
+            ratio,
+        )
         self.role = role
 
 
@@ -73,9 +88,17 @@ class MeetWatch:
         # Per side: (tc, the nearest a customer's and anyone else's hands came in that frame, None when no two were seen).
         self.closest: dict[str, list[tuple[float, float | None]]] = {}
 
-    def step(self, tc: float, side: str, record: dict, cashier_tracks: set[int], customer_tracks: set[int]) -> list[Meet]:
+    def step(
+        self,
+        tc: float,
+        side: str,
+        record: dict,
+        cashier_tracks: set[int],
+        customer_tracks: set[int],
+    ) -> list[Meet]:
         people = {
-            int(person["id"]): person for person in record.get("people") or []
+            int(person["id"]): person
+            for person in record.get("people") or []
             if person.get("id") is not None and not (person.get("who") or {}).get("waiting")
         }
         best = None
@@ -120,13 +143,31 @@ class MeetWatch:
         episode = self.open.pop(side)
         if episode.last - episode.start < self.min_s:
             return []
-        return [Meet(side, episode.start, episode.last, episode.cashier, episode.customer, episode.hands, episode.point, episode.ratio, episode.role)]
+        return [
+            Meet(
+                side,
+                episode.start,
+                episode.last,
+                episode.cashier,
+                episode.customer,
+                episode.hands,
+                episode.point,
+                episode.ratio,
+                episode.role,
+            )
+        ]
 
     def angle_only(self, meet: Meet) -> bool:
         """The other camera saw the two apart all along: the meeting is the angle of `meet.side`'s camera."""
-        rows = [ratio for at, ratio in self.closest.get(OTHER_SIDE[meet.side], []) if meet.start - VETO_PAD_S <= at <= meet.end + VETO_PAD_S]
+        rows = [
+            ratio
+            for at, ratio in self.closest.get(OTHER_SIDE[meet.side], [])
+            if meet.start - VETO_PAD_S <= at <= meet.end + VETO_PAD_S
+        ]
         seen = [ratio for ratio in rows if ratio is not None]
-        return len(seen) >= VETO_MIN_FRAMES and len(seen) >= 0.5 * len(rows) and min(seen) > VETO_RATIO
+        return (
+            len(seen) >= VETO_MIN_FRAMES and len(seen) >= 0.5 * len(rows) and min(seen) > VETO_RATIO
+        )
 
     def flush(self, tc: float) -> list[Meet]:
         """The meetings still going when the session ends."""
@@ -142,12 +183,17 @@ def fuse_meets(meets: list[Meet]) -> list[dict]:
     candidates: list[dict] = []
     for meet in sorted(meets, key=lambda item: item.start):
         view = {
-            "hands": list(meet.hands), "ratio": round(meet.closest_ratio, 3), "point": [round(meet.point[0]), round(meet.point[1])],
-            "giver": meet.cashier_track, "taker": meet.customer_track, "giver_role": meet.giver_role,
+            "hands": list(meet.hands),
+            "ratio": round(meet.closest_ratio, 3),
+            "point": [round(meet.point[0]), round(meet.point[1])],
+            "giver": meet.cashier_track,
+            "taker": meet.customer_track,
+            "giver_role": meet.giver_role,
         }
         joined = next(
             (
-                item for item in candidates
+                item
+                for item in candidates
                 if meet.side not in item["views"]
                 and meet.start <= item["end"] + FUSE_S
                 and meet.end >= item["start"] - FUSE_S
@@ -202,13 +248,24 @@ class DeskPasses:
         rows, cols = state["grid"]
         col = int((x - x1) / max(1e-6, (x2 - x1) / cols))
         row = int((y - y1) / max(1e-6, (y2 - y1) / rows))
-        return [r * cols + c for r in range(row - 1, row + 2) for c in range(col - 1, col + 2) if 0 <= r < rows and 0 <= c < cols]
+        return [
+            r * cols + c
+            for r in range(row - 1, row + 2)
+            for c in range(col - 1, col + 2)
+            if 0 <= r < rows and 0 <= c < cols
+        ]
 
-    def _who(self, state: dict, cells, before: float, roles: dict[int, str]) -> tuple[int, str] | None:
+    def _who(
+        self, state: dict, cells, before: float, roles: dict[int, str]
+    ) -> tuple[int, str] | None:
         best = None
         for cell in cells:
             for at, track in state["hands"].get(cell, []):
-                if before - HAND_BEFORE_S <= at <= before and track in roles and (best is None or at > best[0]):
+                if (
+                    before - HAND_BEFORE_S <= at <= before
+                    and track in roles
+                    and (best is None or at > best[0])
+                ):
                     best = (at, track)
         return None if best is None else (best[1], roles[best[1]])
 
@@ -248,7 +305,14 @@ class DeskPasses:
             if cell not in changed and cell not in covered and info["gone"] is None:
                 info["gone"] = tc
         events: list[dict] = []
-        settled = [cell for cell, info in cells.items() if info["state"] == "new" and info["gone"] is None and cell not in covered and tc - info["since"] >= SETTLE_S]
+        settled = [
+            cell
+            for cell, info in cells.items()
+            if info["state"] == "new"
+            and info["gone"] is None
+            and cell not in covered
+            and tc - info["since"] >= SETTLE_S
+        ]
         puts: dict[tuple[int, str], list[int]] = {}
         for cell in settled:
             actor = self._who(state, [cell], cells[cell]["since"], roles)
@@ -263,14 +327,51 @@ class DeskPasses:
             if direction <= -DIR_MIN:
                 # There is less on the desk than it had when learnt: a thing that stood there was taken.
                 for cell in group:
-                    cells[cell].update(state="taken", track=track, role=role, group=self.next_group, put_at=start)
-                features = {"cells": len(group), "track": track, "dir": round(direction, 2), "stood": True}
-                events.append({"kind": "desk_take", "start": start, "end": tc, "from_role": None, "to_role": role, "views": [side], "features": {side: features}, "live_cells": sorted(group)})
+                    cells[cell].update(
+                        state="taken", track=track, role=role, group=self.next_group, put_at=start
+                    )
+                features = {
+                    "cells": len(group),
+                    "track": track,
+                    "dir": round(direction, 2),
+                    "stood": True,
+                }
+                events.append(
+                    {
+                        "kind": "desk_take",
+                        "start": start,
+                        "end": tc,
+                        "from_role": None,
+                        "to_role": role,
+                        "views": [side],
+                        "features": {side: features},
+                        "live_cells": sorted(group),
+                    }
+                )
                 continue
             for cell in group:
-                cells[cell].update(state="put", track=track, role=role, group=self.next_group, put_at=start)
-            events.append({"kind": "desk_put", "start": start, "end": tc, "from_role": role, "to_role": None, "views": [side], "features": {side: {"cells": len(group), "track": track, "dir": round(direction, 2)}}, "live_cells": sorted(group)})
-        gone = [cell for cell, info in cells.items() if info["gone"] is not None and tc - info["gone"] >= SETTLE_S]
+                cells[cell].update(
+                    state="put", track=track, role=role, group=self.next_group, put_at=start
+                )
+            events.append(
+                {
+                    "kind": "desk_put",
+                    "start": start,
+                    "end": tc,
+                    "from_role": role,
+                    "to_role": None,
+                    "views": [side],
+                    "features": {
+                        side: {"cells": len(group), "track": track, "dir": round(direction, 2)}
+                    },
+                    "live_cells": sorted(group),
+                }
+            )
+        gone = [
+            cell
+            for cell, info in cells.items()
+            if info["gone"] is not None and tc - info["gone"] >= SETTLE_S
+        ]
         takes: dict[tuple, list[int]] = {}
         for cell in gone:
             info = cells.pop(cell)
@@ -282,9 +383,31 @@ class DeskPasses:
             if actor is None:
                 continue
             track, role = actor
-            events.append({"kind": "desk_take", "start": tc - SETTLE_S, "end": tc, "from_role": None, "to_role": role, "views": [side], "features": {side: {"cells": len(group), "track": track}}, "live_cells": sorted(group)})
+            events.append(
+                {
+                    "kind": "desk_take",
+                    "start": tc - SETTLE_S,
+                    "end": tc,
+                    "from_role": None,
+                    "to_role": role,
+                    "views": [side],
+                    "features": {side: {"cells": len(group), "track": track}},
+                    "live_cells": sorted(group),
+                }
+            )
             if role != put_role:
-                events.append({"kind": "desk_pass", "start": put_at, "end": tc, "from_role": put_role, "to_role": role, "views": [side], "features": {side: {"cells": len(group), "track": track}}, "live_cells": sorted(group)})
+                events.append(
+                    {
+                        "kind": "desk_pass",
+                        "start": put_at,
+                        "end": tc,
+                        "from_role": put_role,
+                        "to_role": role,
+                        "views": [side],
+                        "features": {side: {"cells": len(group), "track": track}},
+                        "live_cells": sorted(group),
+                    }
+                )
         return events
 
 
@@ -295,7 +418,8 @@ def join_views(events: list[dict]) -> list[dict]:
         side = event["views"][0]
         match = next(
             (
-                item for item in joined
+                item
+                for item in joined
                 if item["kind"] == event["kind"]
                 and (item["from_role"], item["to_role"]) == (event["from_role"], event["to_role"])
                 and side not in item["views"]
@@ -305,7 +429,9 @@ def join_views(events: list[dict]) -> list[dict]:
             None,
         )
         if match is None:
-            joined.append({**event, "views": list(event["views"]), "features": dict(event["features"])})
+            joined.append(
+                {**event, "views": list(event["views"]), "features": dict(event["features"])}
+            )
             continue
         match["start"] = min(match["start"], event["start"])
         match["end"] = max(match["end"], event["end"])
@@ -323,7 +449,11 @@ CONFIRM_WAIT_S = 5.0
 
 def _span(event: dict) -> tuple[float, float]:
     """When a desk event happened: a pass at its take."""
-    return (event["end"] - SETTLE_S, event["end"]) if event["kind"] == "desk_pass" else (event["start"], event["end"])
+    return (
+        (event["end"] - SETTLE_S, event["end"])
+        if event["kind"] == "desk_pass"
+        else (event["start"], event["end"])
+    )
 
 
 def _family(kind: str) -> str:
@@ -356,7 +486,9 @@ class CrossWatch:
         self.open: dict[tuple[str, int], list[float]] = {}
         self.said: set[tuple[str, int]] = set()
 
-    def step(self, tc: float, side: str, record: dict, cashiers: set[int], customers: set[int]) -> list[dict]:
+    def step(
+        self, tc: float, side: str, record: dict, cashiers: set[int], customers: set[int]
+    ) -> list[dict]:
         shape = self.geometry.get(side)
         width, height = (record.get("wh") or [0, 0])[:2]
         if shape is None or not width or not height:
@@ -379,7 +511,9 @@ class CrossWatch:
             if key not in self.said and tc - span[0] >= CROSS_HOLD_S:
                 found += self._event(key, span)
                 self.said.add(key)
-        for key in [key for key, span in self.open.items() if key[0] == side and tc - span[1] > CROSS_GAP_S]:
+        for key in [
+            key for key, span in self.open.items() if key[0] == side and tc - span[1] > CROSS_GAP_S
+        ]:
             span = self.open.pop(key)
             if key in self.said:
                 self.said.discard(key)
@@ -393,13 +527,23 @@ class CrossWatch:
             return []
         return [
             {
-                "kind": "desk_cross", "start": span[0], "end": span[1], "from_role": "customer", "to_role": "cashier",
-                "views": [side], "features": {side: {"track": track, "depth": round(span[2], 3)}},
+                "kind": "desk_cross",
+                "start": span[0],
+                "end": span[1],
+                "from_role": "customer",
+                "to_role": "cashier",
+                "views": [side],
+                "features": {side: {"track": track, "depth": round(span[2], 3)}},
             }
         ]
 
     def flush(self) -> list[dict]:
-        found = [event for key, span in self.open.items() if key not in self.said for event in self._event(key, span)]
+        found = [
+            event
+            for key, span in self.open.items()
+            if key not in self.said
+            for event in self._event(key, span)
+        ]
         self.open, self.said = {}, set()
         return found
 
@@ -429,7 +573,9 @@ class CandidateWatch:
         # (side, track) -> [frames seen, frames in the cashier's seat]
         self.seated: dict[tuple[str, int], list[int]] = {}
 
-    def _cashiers(self, side: str, people: list[dict], seat, height: float, known: set[int]) -> set[int]:
+    def _cashiers(
+        self, side: str, people: list[dict], seat, height: float, known: set[int]
+    ) -> set[int]:
         found = set()
         for person in people:
             track = int(person["id"])
@@ -437,11 +583,24 @@ class CandidateWatch:
             count[0] += 1
             here = seated(person, seat, height, self.config.get("till"))
             count[1] += int(here)
-            if here or track in known or is_staff(person) or (count[0] >= SEAT_MIN_FRAMES and count[1] >= SEAT_SHARE * count[0]):
+            if (
+                here
+                or track in known
+                or is_staff(person)
+                or (count[0] >= SEAT_MIN_FRAMES and count[1] >= SEAT_SHARE * count[0])
+            ):
                 found.add(track)
         return found
 
-    def step(self, tc: float, side: str, record: dict, seat, customer_tracks: set[int], known_cashiers: set[int] = frozenset()) -> None:
+    def step(
+        self,
+        tc: float,
+        side: str,
+        record: dict,
+        seat,
+        customer_tracks: set[int],
+        known_cashiers: set[int] = frozenset(),
+    ) -> None:
         """`known_cashiers`: this side's tracks whose face is on the desk's cashier list."""
         people = [person for person in record.get("people") or [] if person.get("id") is not None]
         height = float((record.get("wh") or [0, 0])[1])
@@ -450,7 +609,9 @@ class CandidateWatch:
         self.meets_waiting += self.meets.step(tc, side, record, cashier, customers)
         self._judge_meets(tc)
         roles = {track: "cashier" for track in cashier} | {track: "customer" for track in customers}
-        self.desk_waiting = [item for item in self.desk_waiting if tc - item["seen"] <= CONFIRM_WAIT_S]
+        self.desk_waiting = [
+            item for item in self.desk_waiting if tc - item["seen"] <= CONFIRM_WAIT_S
+        ]
         for event in self.passes.step(tc, side, record, roles):
             self._confirm(tc, side, event)
         self.found_cross += self.cross.step(tc, side, record, cashier, customers)
@@ -464,12 +625,26 @@ class CandidateWatch:
                 continue
             self.found_meets.append(meet)
             self.fresh.append(
-                {"kind": "hands_meet", "side": meet.side, "start": meet.start, "end": meet.end, "from_role": meet.giver_role, "to_role": "customer", "point": list(meet.point)}
+                {
+                    "kind": "hands_meet",
+                    "side": meet.side,
+                    "start": meet.start,
+                    "end": meet.end,
+                    "from_role": meet.giver_role,
+                    "to_role": "customer",
+                    "point": list(meet.point),
+                }
             )
 
     def _confirm(self, tc: float, side: str, event: dict) -> None:
         """Keep `event` and the other camera's like it once both cameras saw it."""
-        item = {"event": event, "side": side, "cells": event.pop("live_cells", []), "seen": tc, "kept": False}
+        item = {
+            "event": event,
+            "side": side,
+            "cells": event.pop("live_cells", []),
+            "seen": tc,
+            "kept": False,
+        }
         start, end = _span(event)
         self._agree(item)
         for other in self.desk_waiting:
@@ -481,7 +656,9 @@ class CandidateWatch:
                     if not found["kept"]:
                         found["kept"] = True
                         self.found_desk.append(found["event"])
-                        self.fresh.append({**found["event"], "side": found["side"], "cells": found["cells"]})
+                        self.fresh.append(
+                            {**found["event"], "side": found["side"], "cells": found["cells"]}
+                        )
         self.desk_waiting.append(item)
 
     def _agree(self, item: dict) -> None:
@@ -495,12 +672,20 @@ class CandidateWatch:
         for other in self.desk_waiting:
             seen, where = other["event"], other["side"]
             theirs = (seen.get("features") or {}).get(where, {}).get("dir")
-            if where == side or other["kept"] or theirs is None or _family(seen["kind"]) == _family(event["kind"]):
+            if (
+                where == side
+                or other["kept"]
+                or theirs is None
+                or _family(seen["kind"]) == _family(event["kind"])
+            ):
                 continue
             begun, done = _span(seen)
             if start > done + FUSE_S or end < begun - FUSE_S:
                 continue
-            weight = abs(mine) * event["features"][side]["cells"] - abs(theirs) * seen["features"][where]["cells"]
+            weight = (
+                abs(mine) * event["features"][side]["cells"]
+                - abs(theirs) * seen["features"][where]["cells"]
+            )
             winner, loser = (event, seen) if weight >= 0 else (seen, event)
             role = loser["from_role"] or loser["to_role"]
             loser["kind"] = winner["kind"]
@@ -520,10 +705,13 @@ class CandidateWatch:
         self.meets_waiting += self.meets.flush(tc)
         self._judge_meets(None)
         crossings = [
-            item for item in self.found_cross + self.cross.flush()
+            item
+            for item in self.found_cross + self.cross.flush()
             if not any(
-                meet.side == item["views"][0] and meet.customer_track == item["features"][meet.side]["track"]
-                and meet.start - CROSS_PAD_S <= item["end"] and item["start"] <= meet.end + CROSS_PAD_S
+                meet.side == item["views"][0]
+                and meet.customer_track == item["features"][meet.side]["track"]
+                and meet.start - CROSS_PAD_S <= item["end"]
+                and item["start"] <= meet.end + CROSS_PAD_S
                 for meet in self.found_meets
             )
         ]
@@ -557,7 +745,11 @@ def group_repeats(moments: list[dict], gap_s: float = GROUP_GAP_S) -> list[list[
         key = (moment["kind"], moment.get("from_role"), moment.get("to_role"))
         end = moment.get("end") if moment.get("end") is not None else moment["start"]
         group = last.get(key)
-        if group is not None and moment["kind"] != "missed" and moment["start"] <= group["end"] + gap_s:
+        if (
+            group is not None
+            and moment["kind"] != "missed"
+            and moment["start"] <= group["end"] + gap_s
+        ):
             group["members"].append(moment)
             group["end"] = max(group["end"], end)
             continue
@@ -569,9 +761,19 @@ def group_repeats(moments: list[dict], gap_s: float = GROUP_GAP_S) -> list[list[
 def candidate_recall(events: list[dict]) -> dict:
     """From the user's labels: candidates that were something (money, a handshake, something else) are found, the
     `missed` ones the user added are not; `nothing` labels count the candidates that were nothing."""
-    found = sum(1 for item in events if item["kind"] != "missed" and item.get("label") in ("money", "handshake", "other"))
+    found = sum(
+        1
+        for item in events
+        if item["kind"] != "missed" and item.get("label") in ("money", "handshake", "other")
+    )
     missed = sum(1 for item in events if item["kind"] == "missed")
     false = sum(1 for item in events if item["kind"] != "missed" and item.get("label") == "nothing")
     unlabelled = sum(1 for item in events if item["kind"] != "missed" and not item.get("label"))
     total = found + missed
-    return {"found": found, "missed": missed, "recall": found / total if total else 0.0, "false": false, "unlabelled": unlabelled}
+    return {
+        "found": found,
+        "missed": missed,
+        "recall": found / total if total else 0.0,
+        "false": false,
+        "unlabelled": unlabelled,
+    }

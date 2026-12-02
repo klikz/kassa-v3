@@ -1,5 +1,5 @@
 [Unit]
-Description=Kassa nazorati: Telegram xabarlari
+Description=Kassa v3: Telegram xabarlari
 After=network-online.target postgresql.service
 Wants=network-online.target
 
