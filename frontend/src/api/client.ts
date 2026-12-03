@@ -60,6 +60,13 @@ export interface User {
   created_at: string
 }
 
+// Panelga kirib turgan brauzer: qaysi foydalanuvchi, qaysi kompyuterdan (IP)
+export interface Connection {
+  id: string; user_id: number; username: string; full_name: string; role: Role
+  ip: string; device: string; agent: string; last_seen_at: string; login_at: string
+  online: boolean; current: boolean
+}
+
 export const roleLabel: Record<Role, string> = { admin: 'Admin', kuzatuvchi: 'Kuzatuvchi' }
 
 export type CameraRole = 'general' | 'customer' | 'cashier'
@@ -210,7 +217,7 @@ export const methodLabel: Record<string, string> = {
 }
 export interface SessionRow {
   id: number; status: 'open' | 'closed'; started_at: string; ended_at: string | null; duration_s: number | null
-  close_reason: string | null; person_id: number | null; person_name: string | null; person_role: PersonRole | null
+  close_reason: string | null; person_id: number | null; person_name: string | null; person_role: PersonRole | null; photo_face_id: number | null
   faceless: boolean; ambiguous: boolean; split_from_id: number | null; methods: string[]; event_count: number
   till: number | null; cashier_id: number | null; cashier_name: string | null; entered_at: string | null; left_at: string | null
 }

@@ -148,15 +148,13 @@ Panelda baholangan hodisalar qancha ko'p bo'lsa, o'lchov shuncha ishonchli.
 
 ### 3.8a. Telegramda mijoz sessiyasi
 Sessiya davom etayotganda xabar kelmaydi; mijoz ketib, qaytish muddati o'tgach (~2-4 daqiqa) hammasi
-birdan keladi (heshteg `#s123` bo'yicha topiladi):
-1. 🟢 Sessiya boshlandi;
-2. mijoz yuzi va xulosa: vaqt, mijoz (nechanchi tashrif), kassir, hodisalar ro'yxati (qaysi kamera
-   ko'rgani, bergan odam kassir bo'lmasa ⚠️);
-3. har qo'l uchrashuvining rasmi, ostida **tugmalar**: 💵 Pul, 🤝 Salomlashish, 📦 Boshqa, ❌ Xato.
-   Bosilgani bazaga yoziladi va o'qitishga ketadi; qayta bosilsa oxirgisi qoladi. Tugma faqat
-   ruxsat berilgan chatda ishlaydi;
-4. boshqa hodisalar rasmlari, kassir va mijoz kamerasi videolari;
-5. 🔴 Sessiya tugadi.
+birdan keladi (heshteg `#s123` bo'yicha topiladi). Reply yo'q, har sessiya boshi va oxiri `▬▬▬`
+chizig'i bilan ajratilgan:
+1. mijoz yuzi, ostida 🟢 Sessiya boshlandi, vaqt va mijoz (nechanchi tashrif);
+2. hodisa rasmlari bitta albomda;
+3. kassir va mijoz kamerasi videolari bitta albomda;
+4. 🔴 Sessiya tugadi: vaqt, kassir, hodisalar ro'yxati (qaysi kamera ko'rgani, bergan odam kassir
+   bo'lmasa ⚠️) va hodisalar soni.
 
 Darhol keladigan xabarlar: ishdan tashqari vaqtda odam, begona odam kassir joyida, ishdan tashqari
 vaqtda xodimning harakati, kamera muammolari. Hodisasiz sessiya yuborilmaydi. Yuz rasmlari va videolar

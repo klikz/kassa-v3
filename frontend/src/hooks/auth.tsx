@@ -13,6 +13,9 @@ export function useMe() {
       }
     },
     staleTime: 60_000,
+    // server kim ulanganini shu so'rovlardan biladi (foydalanuvchilar sahifasi, "Ulangan")
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
   })
 }
 

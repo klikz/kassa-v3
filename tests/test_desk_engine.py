@@ -180,7 +180,7 @@ def test_people_waiting_or_staff_do_not_count():
     assert replay(frames(260, scene), CONFIG) == []
 
 
-def test_giver_who_is_not_the_cashier_is_named():
+def test_giver_who_is_not_the_cashier_is_named_off_hours_only():
     def scene(t):
         touch = 20 <= t < 21
         out = [cashier()]
@@ -191,8 +191,10 @@ def test_giver_who_is_not_the_cashier_is_named():
                               box=(500, 400, 600, 900), pid=8, method="YUZ", gid=6))  # fmt: skip
         return out
 
-    (s,) = replay(frames(260, scene), CONFIG)
-    assert s.moments[0].from_role == "other" and s.moments[0].giver_pid == 8
+    assert replay(frames(260, scene), CONFIG) == []
+    (s,) = replay(frames(260, scene), CONFIG, off_hours=lambda _t: True)
+    (meet,) = [m for m in s.moments if m.from_role == "other"]
+    assert meet.giver_pid == 8
 
 
 def test_two_tills_do_not_mix():

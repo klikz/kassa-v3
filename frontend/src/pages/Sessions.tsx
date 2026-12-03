@@ -4,6 +4,7 @@ import { api, closeReasonLabel, fmtDuration, methodLabel, personPath, type Page,
 import { dayParam, useUrlFilters } from '@/hooks/filters'
 import { fmtDate } from '@/lib/utils'
 import { Pager } from '@/components/Pager'
+import { SessionPhoto } from '@/components/SessionPhoto'
 import { Badge, Card, Empty, ErrorState, Input, Loading, PageHeader, Select } from '@/components/ui'
 
 const LIMIT = 50
@@ -64,7 +65,10 @@ export default function Sessions() {
                   <tr key={s.id} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
                     <td className="px-4 py-2"><Link className="font-medium hover:underline" to={`/sessions/${s.id}`}>S{s.id}</Link></td>
                     <td className="px-4 py-2">
-                      {s.person_id && s.person_role ? <Link className="hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> : <span className="text-zinc-500">Yuzsiz</span>}
+                      <div className="flex items-center gap-3">
+                        <SessionPhoto session={s} />
+                        {s.person_id && s.person_role ? <Link className="hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> : <span className="text-zinc-500">Yuzsiz</span>}
+                      </div>
                     </td>
                     <td className="px-4 py-2">{s.till != null ? `${s.till}-kassa` : '—'}{s.cashier_name && <span className="block text-xs text-zinc-500">{s.cashier_name}</span>}</td>
                     <td className="px-4 py-2 text-zinc-500">{fmtDate(s.started_at)}</td>

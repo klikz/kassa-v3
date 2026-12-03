@@ -41,6 +41,7 @@ from app.vision.models import Detector, PoseModel
 from app.vision.tracker import TRACKERS, ByteTracker, Track, make_tracker
 
 PREFIX = "kassa3:"
+ERROR_LOG_S = 60.0  # bir xil xato log'ni to'ldirmasin
 CHANNEL = PREFIX + "vision"
 STATUS_TTL = 10
 EMBED_MIN = 0.5  # re-ID faqat ishonchli detektsiyalarda
@@ -262,6 +263,18 @@ class Pipeline:
         dets, kps = self.infer(batch)
         self.post(batch, dets, kps)
 
+    def _safe(self, fn, *args) -> None:
+        """Bitta siklda kutilmagan xato: yoziladi, tahlil keyingi kadrlar bilan davom etadi
+        (aks holda jarayon to'xtab, qayta ishga tushirilguncha tahlil bo'lmaydi)."""
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001
+            self.errors = getattr(self, "errors", 0) + 1
+            now = time.monotonic()
+            if now - getattr(self, "error_logged", -1e9) > ERROR_LOG_S:
+                self.error_logged = now
+                logger.exception("vision siklida xato (jami {}): {}", self.errors, e)
+
     def post(self, batch: list[tuple[CameraWorker, Frame]], dets: list, kps: list) -> None:
         """Kuzatuv va keyingi bosqichlar (CPU ko'p), natijalarni yozish."""
         self.timing["cycles"] += 1
@@ -443,13 +456,13 @@ class Pipeline:
                     batch, dets, kps = q_pose.get(timeout=0.05)
                 except queue.Empty:
                     continue
-                self.post(batch, dets, kps)
+                self._safe(self.post, batch, dets, kps)
             else:
                 batch = self.collect()
                 if not batch:
                     time.sleep(0.002)
                     continue
-                self.step(batch)
+                self._safe(self.step, batch)
             if time.monotonic() - last_log > 10:
                 last_log = time.monotonic()
                 if self.redis is not None:

@@ -107,3 +107,26 @@ def test_retype_wrong_event(client: Client, root):
     # belgilangan: qo'l guruhida "pul_berish" deb hisoblanadi
     counts = client.get("/api/labeling/videos?state=labeled").json()["counts"]
     assert counts["hand"] == {"pul_berish": 1}
+
+
+def test_back_to_back_repeats_give_one_video(client: Client, root):
+    """Bitta harakat bir necha hodisa bo'lib yozilsa (S450: 8 ta "stoldan olish"), video bitta."""
+
+    def take(db, start, end, role="customer", kind=EventType.desk_take):
+        e = _event(db, root, kind, NOW + timedelta(seconds=start))
+        e.ended_at = NOW + timedelta(seconds=end)
+        e.data = {**e.data, "from_role": None, "to_role": role}
+        db.flush()
+        return videosamples.add_video_sample(db, e) is not None
+
+    with SessionLocal() as db:
+        assert take(db, 4.0, 5.0)
+        assert not take(db, 6.5, 7.5)  # 2 s ichida: shu harakat
+        assert not take(db, 9.0, 10.0)  # zanjir: oraliq kengaygan
+        assert not take(db, 1.0, 2.5)  # kechikib tayyor bo'lgan oldingi bo'lak
+        assert take(db, 13.0, 14.0)  # uzoqroq: yangi harakat
+        assert take(db, 13.0, 14.0, role="cashier")
+        assert take(db, 13.0, 14.0, kind=EventType.desk_put)
+        db.commit()
+        assert db.query(Event).count() == 7
+        assert db.query(LabelSample).filter_by(kind="video").count() == 4

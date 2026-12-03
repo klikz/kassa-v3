@@ -63,6 +63,13 @@ alive() { [[ -n "${1:-}" ]] && kill -0 "$1" 2>/dev/null; }
 pid_of() { [[ -f "$RUN/$1.pid" ]] && cat "$RUN/$1.pid"; }
 systemd_active() { command -v systemctl >/dev/null && systemctl is-active --quiet "kassa3-$1" 2>/dev/null; }
 
+# `deploy/autostart.sh` o'rnatgan xizmat (sinovda CMD_<nom> berilsa hisobga olinmaydi)
+user_unit() {
+  local override="CMD_$1"
+  [[ -z "${!override:-}" ]] && command -v systemctl >/dev/null \
+    && [[ "$(systemctl --user show -p WorkingDirectory --value "kassa3-$1" 2>/dev/null)" == "$ROOT" ]]
+}
+
 check_deps() {
   local ok=1
   if ! pg_isready -q -h "${PGHOST:-127.0.0.1}" -p "${PGPORT:-5432}" 2>/dev/null; then
@@ -98,6 +105,11 @@ build_frontend() {
 start_one() {
   local name=$1 pid
   if systemd_active "$name"; then echo "  $name: systemd boshqaradi (kassa3-$name), tegilmadi"; return; fi
+  if user_unit "$name"; then
+    if systemctl --user start "kassa3-$name"; then echo "  $name: ishga tushdi (systemd --user)"
+    else echo "  $name: XATO (journalctl --user -u kassa3-$name)"; fi
+    return
+  fi
   pid=$(pid_of "$name")
   if alive "$pid"; then echo "  $name: allaqachon ishlayapti (pid $pid)"; return; fi
   # sinov yugurishlari (--files, --duration) boshqaruvga olinmaydi
@@ -116,6 +128,10 @@ start_one() {
 
 stop_one() {
   local name=$1 pid
+  if user_unit "$name" && systemctl --user is-active --quiet "kassa3-$name"; then
+    systemctl --user stop "kassa3-$name" && echo "  $name: to'xtatildi (systemd --user)"
+    return
+  fi
   pid=$(pid_of "$name")
   if ! alive "$pid"; then rm -f "$RUN/$name.pid"; return; fi
   kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
@@ -133,6 +149,8 @@ status() {
   for s in $ALL; do
     local pid; pid=$(pid_of "$s")
     if systemd_active "$s"; then printf "  %-9s systemd (kassa3-%s)\n" "$s" "$s"
+    elif user_unit "$s"; then
+      printf "  %-9s systemd --user: %s\n" "$s" "$(systemctl --user is-active "kassa3-$s")"
     elif alive "$pid"; then printf "  %-9s ishlayapti (pid %s)\n" "$s" "$pid"
     else printf "  %-9s to'xtagan\n" "$s"; fi
   done

@@ -9,6 +9,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
+from app.capture.ffbin import ffmpeg_bin
 from app.capture.source import (
     SourceConfig,
     SourceKind,
@@ -76,7 +77,7 @@ def grab_snapshot(cfg: SourceConfig, out: Path, width: int = 1280, timeout: floa
     """Manbadan bitta kadrni JPEG qilib saqlaydi."""
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp.jpg")
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+    cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
     if cfg.kind is SourceKind.rtsp:
         cmd += ["-rtsp_transport", "tcp", "-timeout", "8000000"]
     elif cfg.kind is SourceKind.webcam:

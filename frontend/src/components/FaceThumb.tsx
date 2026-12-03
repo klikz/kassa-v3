@@ -2,7 +2,7 @@ import { UserRound } from 'lucide-react'
 import { faceUrl, type Person } from '@/api/client'
 
 // Shaxsning kichik rasmi; rasmi bo'lmasa odam belgisi.
-export function FaceThumb({ person }: { person: Person }) {
+export function FaceThumb({ person }: { person: Pick<Person, 'id' | 'photo_face_id'> }) {
   return person.photo_face_id ? (
     <img src={faceUrl(person.id, person.photo_face_id)} alt="" loading="lazy" className="size-14 shrink-0 rounded-md object-cover" />
   ) : (

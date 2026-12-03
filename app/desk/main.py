@@ -109,7 +109,7 @@ class Till:
     merger: SideMerger
     waiting: list[Waiting] = field(default_factory=list)
     asked: int = 0
-    asked_desk: int = 0
+    asked_desk: set[tuple] = field(default_factory=set)  # kadri so'ralgan stol hodisalari
 
 
 class DeskProcess:
@@ -247,11 +247,14 @@ class DeskProcess:
             if t.desk.off or e["kind"] == "desk_cross" or shown(e["kind"], e["to_role"])
         ]
         meets = watch.found_meets
-        t.asked, t.asked_desk = min(t.asked, len(meets)), min(t.asked_desk, len(desk))
+        t.asked = min(t.asked, len(meets))
+        # ikki ro'yxat alohida o'sadi: tartib raqami bo'yicha emas, hodisaning o'zi bo'yicha
+        new = {(e["kind"], e["start"], e["end"], tuple(e["views"])): e for e in desk}
+        fresh = [e for key, e in new.items() if key not in t.asked_desk]
         times = [x for m in meets[t.asked:]
                  for x in moment_times(m.start, m.end) + clip_times(m.start, m.end)]  # fmt: skip
-        times += [x for e in desk[t.asked_desk :] for x in moment_times(e["start"], e["end"])]
-        t.asked, t.asked_desk = len(meets), len(desk)
+        times += [x for e in fresh for x in moment_times(e["start"], e["end"])]
+        t.asked, t.asked_desk = len(meets), set(new)
         if times and self.redis is not None:
             for cam in t.conf.cams.values():
                 with contextlib.suppress(Exception):

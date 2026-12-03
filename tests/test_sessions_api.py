@@ -8,6 +8,7 @@ from app.storage.models import (
     AuditLog,
     Event,
     EventType,
+    FaceEmbedding,
     Person,
     PersonRole,
     PersonSession,
@@ -37,6 +38,8 @@ def _seed(tmp_path):
         s2 = PersonSession(started_at=now - timedelta(minutes=10), ambiguous=True)
         db.add_all([s1, s2])
         db.flush()
+        face = FaceEmbedding(person_id=ali.id, model="m", vector=b"x", image_path=str(img))
+        db.add(face)
         db.add_all([
             SessionLink(session_id=s1.id, person_id=ali.id, methods=["KUZATUV"], confidence=1,
                         at=s1.started_at, evidence={"gid": 1, "cameras": {"cam-general": 1}}),
@@ -71,6 +74,9 @@ def test_sessions_and_events_api(client: Client, tmp_path, monkeypatch):
     closed = client.get("/api/sessions", params={"status": "closed"}).json()["items"]
     assert [x["id"] for x in closed] == [s1]
     assert closed[0]["person_name"] == "Ali" and closed[0]["duration_s"] == 600
+    with SessionLocal() as db:
+        fid = db.query(FaceEmbedding.id).scalar()
+    assert closed[0]["photo_face_id"] == fid and amb["items"][0]["photo_face_id"] is None
     assert closed[0]["methods"] == ["KUZATUV", "KIYIM"] and closed[0]["event_count"] == 2
 
     d = client.get(f"/api/sessions/{s1}").json()

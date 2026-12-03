@@ -33,7 +33,7 @@ kirmaydi). Rasm modeli (`train.hand_image`) hozir hukm chiqarmaydi: hukm `judge`
 
 ### 1a. Qo'l o'lchovlaridan taxmin (`judge`)
 Har uchrashuvda qo'llar o'lchovi saqlanadi (`data.judge.measures`: masofa, ushlash, o'ng-o'ng,
-silkitish, davomiylik, tegish). Telegram yoki panelda 30+ uchrashuv belgilangach:
+silkitish, davomiylik, tegish). Panelda 30+ uchrashuv belgilangach:
 ```bash
 uv run python -m tools.train_judge                # hisobot
 uv run python -m tools.train_judge --save         # models/judge/vN

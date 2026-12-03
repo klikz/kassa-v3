@@ -33,6 +33,7 @@ from app.storage.models import (
 from app.storage.reviews import apply_review
 from app.storage.videosamples import HAND_EVENTS
 from app.web.deps import AdminUser, CurrentUser, Db
+from app.web.routes.persons import best_photos
 
 router = APIRouter(prefix="/api", tags=["sessions"])
 
@@ -71,6 +72,7 @@ class SessionOut(BaseModel):
     person_id: int | None
     person_name: str | None
     person_role: str | None
+    photo_face_id: int | None  # shaxsning eng yaxshi yuz rasmi
     faceless: bool
     ambiguous: bool
     split_from_id: int | None
@@ -83,13 +85,14 @@ class SessionOut(BaseModel):
     left_at: datetime | None
 
 
-def _session_out(s: PersonSession, names, methods, events) -> SessionOut:
+def _session_out(s: PersonSession, names, methods, events, photos) -> SessionOut:
     n = names.get(s.person_id or 0)
     dur = int((s.ended_at - s.started_at).total_seconds()) if s.ended_at else None
     return SessionOut(
         id=s.id, status=s.status, started_at=s.started_at, ended_at=s.ended_at, duration_s=dur,
         close_reason=s.close_reason.value if s.close_reason else None, person_id=s.person_id,
-        person_name=n[0] if n else None, person_role=n[1] if n else None, faceless=s.faceless,
+        person_name=n[0] if n else None, person_role=n[1] if n else None,
+        photo_face_id=photos.get(s.person_id), faceless=s.faceless,
         ambiguous=s.ambiguous, split_from_id=s.split_from_id, methods=methods.get(s.id, []),
         event_count=events.get(s.id, 0), till=s.till, cashier_id=s.cashier_person_id,
         cashier_name=(names.get(s.cashier_person_id or 0) or (None,))[0],
@@ -148,7 +151,9 @@ def list_sessions(
     events = dict(db.execute(select(Event.session_id, func.count()).where(Event.session_id.in_(ids))
                              .group_by(Event.session_id)).all())  # fmt: skip
     names = _names(db, {i for r in rows for i in (r.person_id, r.cashier_person_id)})
-    return SessionPage(total=total, items=[_session_out(r, names, methods, events) for r in rows])
+    photos = best_photos(db, [r.person_id for r in rows if r.person_id])
+    items = [_session_out(r, names, methods, events, photos) for r in rows]
+    return SessionPage(total=total, items=items)
 
 
 class LinkOut(BaseModel):
@@ -240,7 +245,8 @@ def get_session(sid: int, _: CurrentUser, db: Db) -> SessionDetail:
     names = _names(db, {s.person_id, s.cashier_person_id} | {e.person_id for e in events})
     methods = {sid: list(dict.fromkeys(m for lk in links if not lk.superseded_by_id
                                        for m in lk.methods or []))}  # fmt: skip
-    base = _session_out(s, names, methods, {sid: len(events)})
+    photos = best_photos(db, [s.person_id] if s.person_id else [])
+    base = _session_out(s, names, methods, {sid: len(events)}, photos)
     samples = db.scalars(select(AppearanceSample).where(AppearanceSample.session_id == sid)
                          .order_by(AppearanceSample.captured_at)).all()  # fmt: skip
     tracks = db.scalars(select(Track).where(Track.session_id == sid).order_by(Track.started_at))

@@ -3,12 +3,13 @@
 #                   web (backend + panel, :8801), vision, desk, recorder, notifier
 #   make stop     - ishga tushirilgan xizmatlarni to'xtatish
 #   make status | restart | logs
+#   make autostart - tizim yonganda o'zi ishga tushsin (autostart-off: bekor qilish)
 # Faqat ba'zi xizmatlar: make start SERVICES="web notifier"
 
 SERVICES ?= web vision desk recorder notifier
 export SERVICES
 
-.PHONY: start stop restart status logs install build test lint dev-frontend
+.PHONY: autostart autostart-off start stop restart status logs install build test lint dev-frontend
 
 start:
 	@deploy/run.sh start
@@ -24,6 +25,12 @@ status:
 
 logs:
 	@deploy/run.sh logs
+
+autostart:
+	@deploy/autostart.sh install
+
+autostart-off:
+	@deploy/autostart.sh remove
 
 install:  ## Python va frontend kutubxonalari
 	uv sync

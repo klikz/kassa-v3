@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
-import { api, roleLabel, type Role, type User } from '@/api/client'
+import { api, roleLabel, type Connection, type Role, type User } from '@/api/client'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
 import { useIsAdmin } from '@/hooks/auth'
@@ -14,6 +14,8 @@ export default function Users() {
   const [creating, setCreating] = useState(false)
   const isAdmin = useIsAdmin()
   const users = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('/api/users') })
+  const conns = useQuery({ queryKey: ['connections'], queryFn: () => api<Connection[]>('/api/users/connections'), refetchInterval: 15_000 })
+  const online = new Set((conns.data ?? []).filter((c) => c.online).map((c) => c.user_id))
 
   function setFilter(key: string, value: string) {
     const p = new URLSearchParams(params)
@@ -78,7 +80,10 @@ export default function Users() {
                     <Badge tone={u.role === 'admin' ? 'blue' : 'zinc'}>{roleLabel[u.role]}</Badge>
                   </td>
                   <td className="px-4 py-2">
-                    {u.is_active ? <Badge tone="green">Faol</Badge> : <Badge tone="red">O'chirilgan</Badge>}
+                    <span className="flex flex-wrap gap-1">
+                      {u.is_active ? <Badge tone="green">Faol</Badge> : <Badge tone="red">O'chirilgan</Badge>}
+                      {online.has(u.id) && <Badge tone="blue">Ulangan</Badge>}
+                    </span>
                   </td>
                   <td className="px-4 py-2 text-zinc-500">{fmtDate(u.last_login_at)}</td>
                 </tr>
@@ -87,8 +92,63 @@ export default function Users() {
           </table>
         )}
       </Card>
+      <Connections q={conns} />
       <CreateUser open={creating} onClose={() => setCreating(false)} />
     </>
+  )
+}
+
+const ago = (s: string) => {
+  const sec = Math.max(0, Math.round((Date.now() - new Date(s).getTime()) / 1000))
+  return sec < 60 ? `${sec} s oldin` : sec < 3600 ? `${Math.floor(sec / 60)} daq oldin` : fmtDate(s)
+}
+
+// Panelga kirib turgan kompyuterlar: IP manzil, brauzer, oxirgi faollik.
+function Connections({ q }: { q: { data?: Connection[]; isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown } }) {
+  const rows = q.data ?? []
+  const n = rows.filter((c) => c.online).length
+  return (
+    <Card className="mt-4 overflow-x-auto">
+      <div className="flex items-baseline justify-between gap-2 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <h2 className="font-semibold">Ulangan kompyuterlar</h2>
+        <span className="text-xs text-zinc-500">hozir {n} ta · panel ochiq turgan brauzer 30 s da bir xabar beradi</span>
+      </div>
+      {q.isPending ? <Loading /> : q.isError ? <ErrorState error={q.error} onRetry={() => q.refetch()} /> : rows.length === 0 ? (
+        <Empty title="Ulangan kompyuter yo'q" />
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
+            <tr>
+              <th className="px-4 py-2 font-medium">Holat</th>
+              <th className="px-4 py-2 font-medium">IP manzil</th>
+              <th className="px-4 py-2 font-medium">Foydalanuvchi</th>
+              <th className="px-4 py-2 font-medium">Qurilma</th>
+              <th className="px-4 py-2 font-medium">Oxirgi faollik</th>
+              <th className="px-4 py-2 font-medium">Kirgan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.id} className="border-b border-zinc-100 last:border-0 dark:border-zinc-800">
+                <td className="px-4 py-2">{c.online ? <Badge tone="green">Ulangan</Badge> : <Badge tone="zinc">Faol emas</Badge>}</td>
+                <td className="px-4 py-2 font-mono">
+                  {c.ip || '—'}
+                  {(c.ip === '127.0.0.1' || c.ip === '::1') && <span className="ml-1 font-sans text-xs text-zinc-500">(serverning o'zi)</span>}
+                  {c.current && <span className="ml-1 font-sans text-xs text-sky-600">(siz)</span>}
+                </td>
+                <td className="px-4 py-2">
+                  <Link className="hover:underline" to={`/users/${c.user_id}`}>{c.username}</Link>
+                  {c.full_name && <span className="block text-xs text-zinc-500">{c.full_name}</span>}
+                </td>
+                <td className="px-4 py-2" title={c.agent}>{c.device}</td>
+                <td className="px-4 py-2 text-zinc-500">{ago(c.last_seen_at)}</td>
+                <td className="px-4 py-2 text-zinc-500">{fmtDate(c.login_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
   )
 }
 

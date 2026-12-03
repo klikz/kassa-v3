@@ -241,7 +241,8 @@ class SessionStore:
         if e.kind == "person_revoked":
             self.staff_sids.discard(sid)
             return
-        p = db.get(Person, pid) if pid is not None else None
+        # manfiy raqam: bazaga hali yozilmagan vaqtinchalik mehmon
+        p = db.get(Person, pid) if pid is not None and pid > 0 else None
         if p is None or p.role.value == GUEST_ROLE:
             self.staff_sids.discard(sid)
             return

@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 from loguru import logger
 
-from app.desk.frames import nearest
+from app.desk.frames import KEEP_S, nearest
 from app.desk.hoi import HoiSpool, summarize
 from app.desk.plog import read_range
 from app.logic import focus
@@ -146,6 +146,10 @@ class MediaWorker:
         job.tries += 1
         last = job.tries >= MAX_TRIES
         image, marks, people, ready = self._image(job)
+        # `vision` xotirasida kadr qolmagan: endi kelmaydi, rasm yozuvdan olinadi
+        if not ready and (last or self.clock() - job.end > KEEP_S):
+            image, marks = self._recorded_image(job)
+            ready = image is not None
         clips = self._clips(job)
         complete = ready and len(clips) == len(job.cams)
         if not complete and not last:
@@ -227,12 +231,34 @@ class MediaWorker:
             return None, [], people, False
         side = next(s for s in (*job.views, *job.cams) if s in found)
         at, src = found[side]
-        day = datetime.fromtimestamp(job.start).strftime("%Y-%m-%d")
-        out = self.data_dir / "events" / day / f"{uuid.uuid4().hex[:12]}.jpg"
-        out.parent.mkdir(parents=True, exist_ok=True)
+        out = self._image_path(job)
         shutil.copyfile(src, out)
         marks = self._focus(job, side, at, out)
         return str(out), marks, people, True
+
+    def _image_path(self, job: Job) -> Path:
+        day = datetime.fromtimestamp(job.start).strftime("%Y-%m-%d")
+        out = self.data_dir / "events" / day / f"{uuid.uuid4().hex[:12]}.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        return out
+
+    def _recorded_image(self, job: Job) -> tuple[str | None, list]:
+        """Hodisa o'rtasidagi kadr kamera yozuvidan, uni ko'rgan kameradan boshlab."""
+        from app.capture.recorder import grab_frame
+
+        mid = (job.start + job.end) / 2
+        out = self._image_path(job)
+        for side in dict.fromkeys((*job.views, *job.cams)):
+            cam = job.cams.get(side)
+            if cam is None:
+                continue
+            try:
+                grab_frame(self.data_dir / "recordings" / cam, datetime.fromtimestamp(mid), out)
+            except Exception as e:  # noqa: BLE001 - segment hali yopilmagan bo'lishi mumkin
+                logger.debug("yozuvdan kadr olinmadi ({}): {}", cam, e)
+                continue
+            return str(out), self._focus(job, side, mid, out)
+        return None, []
 
     def _focus(self, job: Job, side: str, at: float, image: Path) -> list:
         try:

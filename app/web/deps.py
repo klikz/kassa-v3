@@ -66,6 +66,7 @@ def api_guard(request: Request, db: Db, store: Store) -> Principal:
         if not p.is_admin:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Kuzatuvchi o'zgartira olmaydi")
     request.state.principal = p
+    store.touch(p.session, client_ip(request), request.headers.get("user-agent", ""))
     return p
 
 

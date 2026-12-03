@@ -1,16 +1,15 @@
 """Telegramda sessiya zanjiri (`notifier` ichida, `vision` ga tegmaydi).
 
 Sessiya davom etayotganda hech narsa yuborilmaydi. Tugagach butun zanjir birdan navbatga
-qo'yiladi, ildiz xabar va unga javoblar (heshteg `#s123` bo'yicha sessiyaning hamma xabari
-Telegram qidiruvida topiladi). Ko'rinishi cv_grok kassa xabarlari bo'yicha:
-1. 🟢 "Sessiya boshlandi";
-2. mijoz yuzi va to'liq xulosa: vaqt, mijoz (nechanchi tashrif), kassir, hodisalar tartib bilan
-   (takrorlar bitta qatorda, qaysi kamera ko'rgani, bergan odam kassir bo'lmasa ogohlantirish);
-3. har qo'l uchrashuvining rasmi va belgilash tugmalari (`app/notify/labels.py`), qolgan hodisalar
-   rasmlari albomi;
-4. kassir va mijoz kamerasi videosi, sessiyadan `pre_event_s` oldin boshlanib `post_exit_s`
-   keyin tugaydi; yuborib bo'lmasa o'rniga sababi yoziladi;
-5. 🔴 "Sessiya tugadi" (zanjirning oxirgi xabari).
+qo'yiladi va reply'siz ketma-ket ketadi (heshteg `#s123` bo'yicha sessiyaning hamma xabari
+Telegram qidiruvida topiladi). Sessiya `SEPARATOR` chiziqlari orasida bitta xabardek ko'rinadi:
+1. mijoz yuzi, izohida "Sessiya boshlandi", vaqt va mijoz (nechanchi tashrif);
+2. hodisa rasmlari albomi, vaqt tartibida (har guruhdan bitta rasm);
+3. kassir va mijoz kamerasi videolari bitta albomda, sessiyadan `pre_event_s` oldin boshlanib
+   `post_exit_s` keyin tugaydi; yuborib bo'lmasa o'rniga sababi yoziladi;
+4. 🔴 "Sessiya tugadi" va to'liq ma'lumot: vaqt, kassir, hodisalar tartib bilan (takrorlar bitta
+   qatorda, qaysi kamera ko'rgani; bergan odam kassir bo'lmasa ogohlantirish, bu faqat ishdan
+   tashqari vaqtda bo'ladi).
 Ko'rsatiladigan hodisalar: qo'l uchrashuvlari, mijoz stoldan olgani (yoki kassir qo'yganini
 olgani), ikki kamera tasdiqlagan kassir tomoniga o'tish va ishdan tashqari vaqtdagi hamma hodisa
 (`shown`); qolganlari panelda. Ko'rsatiladigan hodisasi yo'q sessiya zanjirga chiqmaydi.
@@ -72,9 +71,10 @@ RENDER_WAIT_S = 8  # oxirgi segment diskka yozilib ulgurishi uchun
 SETTLE_S = 10  # tugagandan keyin oxirgi hodisalar yozilib ulgurishi uchun
 PENDING_WAIT_S = 600  # tekshirilayotgan hodisa shundan uzoq kutilmaydi
 EVENT_LINES = 25  # xulosadagi hodisalar
-MAX_MEETS = 10  # tugmali uchrashuv xabarlari
+MAX_PHOTOS = 20  # hodisa rasmlari
 ALBUM_MAX = 10  # Telegram albomi chegarasi
 MONEY = {"money_transfer"}
+SEPARATOR = "▬" * 14  # sessiya boshi va oxiri
 MAX_RENDER_ATTEMPTS = 5
 CLOSE_UZ = {"exit_line": "eshikdan chiqdi", "timeout": "ko'rinmay qoldi",
             "manual": "tahlil to'xtatildi"}  # fmt: skip
@@ -258,30 +258,29 @@ def _off_hours(events: list[Event]) -> bool:
                for e in events)  # fmt: skip
 
 
-def open_text(s: PersonSession, events: list[Event]) -> str:
-    """Zanjir boshi."""
-    lines = [f"🟢 <b>Sessiya boshlandi</b> {tag(s.id)}"]
+def open_text(db: Session, s: PersonSession, person: Person | None, events: list[Event]) -> str:
+    """Zanjir boshi (mijoz rasmi izohi): vaqt va mijoz."""
+    lines = [SEPARATOR, f"🟢 <b>Sessiya boshlandi</b> {tag(s.id)}"]
     if _off_hours(events):
         lines.append("🚨 <b>Ishdan tashqari vaqt</b>")
     lines.append(f"{_place(s, events)} · {_local(s.started_at)}")
+    lines.append(f"Mijoz: {_customer(db, s, person)}")
     return "\n".join(lines)
 
 
-def summary_text(db: Session, s: PersonSession, person: Person | None, events: list[Event],
-                 groups: list[list[Event]], panel: str = "") -> str:  # fmt: skip
-    """To'liq xulosa: kim, qachon, kassir va hodisalar tartib bilan."""
+def close_text(db: Session, s: PersonSession, events: list[Event], groups: list[list[Event]],
+               panel: str = "") -> str:  # fmt: skip
+    """Zanjir oxiri: vaqt, kassir va hodisalar tartib bilan."""
     end = s.ended_at or datetime.now(UTC)
     cashier = cashier_of(db, s, events)
-    start = s.started_at.astimezone()
     givers = {(e.data or {}).get("giver_person_id") for e in events} - {None}
     names = {p.id: p.name for p in db.scalars(select(Person).where(Person.id.in_(givers)))}
-    lines = [f"🧾 <b>Kassa nazorati</b> · {_place(s, events)} · {tag(s.id)}"]
+    lines = [f"🔴 <b>Sessiya tugadi</b> {tag(s.id)}"]
     if any(e.type.value in MONEY for e in events):
         lines.append("✅ <b>Hodisa: pul oldi-berdi</b>")
     lines += [
-        f"Vaqt: {start:%d.%m.%Y} {_clock(s.started_at)}–{_clock(end)}"
+        f"Vaqt: {_clock(s.started_at)}–{_clock(end)}"
         f" ({_dur((end - s.started_at).total_seconds())})",
-        f"Mijoz: {_customer(db, s, person)}",
         f"Kassir: {escape(cashier.name) if cashier else 'aniqlanmadi'}",
     ]
     if s.entered_at is not None:
@@ -291,21 +290,13 @@ def summary_text(db: Session, s: PersonSession, person: Person | None, events: l
     if len(moments) > EVENT_LINES:
         rest = len(moments) - EVENT_LINES
         moments = [*moments[:EVENT_LINES], f"… yana {rest} ta hodisa (panelda)"]
-    lines += ["Hodisalar:", f"{_clock(s.started_at)} Sessiya ochildi", *moments,
-              f"{_clock(end)} Sessiya yopildi"]  # fmt: skip
-    if panel:
-        lines.append(f'<a href="{escape(panel.rstrip("/"))}/sessions/{s.id}">Panelda ochish</a>')
-    return "\n".join(lines)
-
-
-def close_text(s: PersonSession, events: list[Event], groups: list[list[Event]]) -> str:
-    """Zanjir oxiri (videolardan keyin)."""
-    end = s.ended_at or datetime.now(UTC)
-    lines = [f"🔴 <b>Sessiya tugadi</b> {tag(s.id)}",
-             f"{_place(s, events)} · {_clock(end)}"
-             f" ({_dur((end - s.started_at).total_seconds())})"]  # fmt: skip
+    if moments:
+        lines += ["Hodisalar:", *moments]
     if summary := counts(groups):
         lines.append(f"📊 {summary}")
+    if panel:
+        lines.append(f'<a href="{escape(panel.rstrip("/"))}/sessions/{s.id}">Panelda ochish</a>')
+    lines.append(SEPARATOR)
     return "\n".join(lines)
 
 
@@ -421,26 +412,18 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
     root = next((r for r in rows if r.kind == "open"), None)
     added = 0
     if root is None:
-        root = _queue(db, chat, s.id, "open", open_text(s, events))
-        added += 1
-    if not any(r.kind == "summary" for r in rows):
         photo = compose(session_photos(db, s, person, events), _session_dir(s.id) / "open.jpg")
-        _queue(db, chat, s.id, "summary", summary_text(db, s, person, events, groups,
-                                                       cfg.panel_url), root=root,
-               image=photo)  # fmt: skip
+        root = _queue(db, chat, s.id, "open", open_text(db, s, person, events), image=photo)
         added += 1
-        meets = [g for g in groups if g[0].type.value in HAND_TYPES]
-        for g in meets[:MAX_MEETS]:
-            _queue(db, chat, s.id, "meet", f"{event_line(g)} · {tag(s.id)}", root=root,
-                   image=event_image(g[0], s.id), event_id=g[0].id,
-                   meta={"buttons": True, "events": [e.id for e in g]})  # fmt: skip
-            added += 1
-        others = [g for g in groups if g[0].type.value not in HAND_TYPES]
-        album = [p for g in others if (p := event_image(g[0], s.id))][:ALBUM_MAX]
-        if album:
-            text = "\n".join(event_line(g) for g in others[:ALBUM_MAX])
+        # guruhdan bitta rasm: birinchi hodisaniki bo'lmasa keyingisiniki
+        pictures = [(g, p) for g in groups
+                    if (p := next(filter(None, (event_image(e, s.id) for e in g)), None))
+                    ][:MAX_PHOTOS]  # fmt: skip
+        for i in range(0, len(pictures), ALBUM_MAX):
+            part = pictures[i : i + ALBUM_MAX]
+            text = "\n".join(event_line(g) for g, _ in part)
             _queue(db, chat, s.id, "album", f"{text}\n{tag(s.id)}", root=root,
-                   meta={"album": album})  # fmt: skip
+                   meta={"album": [p for _, p in part]})  # fmt: skip
             added += 1
     if cfg.send_video:
         # kassa sessiyasi odam kelgan paytdan boshlanadi; vision tashrifi hodisadan oldin ochilgan
@@ -465,7 +448,7 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
                 )
                 added += 1
     # videolardan keyin ketadi (yuboruvchi videolar tugashini kutadi)
-    _queue(db, chat, s.id, "close", close_text(s, events, groups), root=root)
+    _queue(db, chat, s.id, "close", close_text(db, s, events, groups, cfg.panel_url), root=root)
     return added + 1
 
 

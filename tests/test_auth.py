@@ -137,3 +137,23 @@ def test_password_policy(client: Client, pw):
     client.login("admin", "admin123")
     r = client.post("/api/users", json={"username": "abc", "password": pw, "role": "admin"})
     assert r.status_code == 422
+
+
+def test_connections_show_ip_device_and_who_is_online(client: Client):
+    from app.web.routes.users import device_label
+    from app.web.security import PRESENCE_KEY, get_redis
+
+    chrome = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/140.0 Safari/537.36")  # fmt: skip
+    assert device_label(chrome) == "Chrome, Windows"
+    assert device_label("") == "noma'lum"
+    client.headers["user-agent"] = chrome
+    client.login("admin", "admin123")
+    rows = client.get("/api/users/connections").json()
+    assert len(rows) == 1
+    me = rows[0]
+    assert me["username"] == "admin" and me["online"] and me["current"]
+    assert me["ip"] and me["device"] == "Chrome, Windows" and "token" not in me
+    # chiqib ketgan sessiya ro'yxatdan yo'qoladi
+    client.post("/api/auth/logout")
+    assert not get_redis().hgetall(PRESENCE_KEY)

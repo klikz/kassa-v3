@@ -6,6 +6,7 @@ import {
   api, closeReasonLabel, eventNote, eventTypeLabel, fmtDuration, HAND_TYPES, LABEL_CODES, methodLabel, personPath, personRoleLabel,
   type EventRow, type SessionDetailT, type SessionVideoT,
 } from '@/api/client'
+import { SessionPhoto } from '@/components/SessionPhoto'
 import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
@@ -206,6 +207,7 @@ export default function SessionDetail() {
         <div className="space-y-4">
           <Card className="space-y-2 p-5 text-sm">
             <h2 className="font-semibold">Kim</h2>
+            <SessionPhoto session={s} />
             {s.person_id && s.person_role ? (
               <div><Link className="font-medium hover:underline" to={personPath({ id: s.person_id, role: s.person_role })}>{s.person_name}</Link> <span className="text-zinc-500">({personRoleLabel[s.person_role]})</span></div>
             ) : <div className="text-zinc-500">Yuzi ko'rinmagan (yuzsiz sessiya)</div>}

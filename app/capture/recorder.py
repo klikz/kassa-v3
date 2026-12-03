@@ -30,6 +30,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from app.capture.ffbin import ffmpeg_bin
 from app.capture.source import SourceConfig, SourceKind, redact_text, redact_url
 
 SEGMENT_FMT = "%Y%m%d-%H%M%S"
@@ -90,7 +91,7 @@ def cut_clip(cam_dir: Path, start: datetime, end: datetime, out: Path) -> Path:
     tmp = out.with_name(out.stem + ".part" + out.suffix)
     try:
         cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
             "-f", "concat", "-safe", "0", "-i", listfile,
             "-c", "copy", "-an", "-tag:v", "hvc1" if _is_hevc(segs[0].path) else "avc1",
             "-movflags", "+faststart", str(tmp),
@@ -102,6 +103,24 @@ def cut_clip(cam_dir: Path, start: datetime, end: datetime, out: Path) -> Path:
     finally:
         os.unlink(listfile)
         tmp.unlink(missing_ok=True)
+    return out
+
+
+def grab_frame(cam_dir: Path, at: datetime, out: Path, width: int = 1600) -> Path:
+    """Yozuvdagi `at` paytining bitta kadri (jpg)."""
+    segs = find_segments(cam_dir, at, at + timedelta(milliseconds=100))
+    if not segs:
+        raise FileNotFoundError(f"{cam_dir.name}: {at:%H:%M:%S} uchun yozuv yo'q")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    offset = max(0.0, (at - segs[0].start).total_seconds())
+    cmd = [
+        ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-ss", f"{offset:.3f}", "-i", str(segs[0].path), "-frames:v", "1",
+        "-vf", f"scale='min({width},iw)':-2", "-q:v", "3", str(out),
+    ]  # fmt: skip
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0 or not out.is_file():
+        raise RuntimeError(redact_text(r.stderr.strip())[-300:] or "kadr olinmadi")
     return out
 
 
@@ -265,7 +284,7 @@ def _free_ratio(path: Path) -> float:
 
 
 def record_command(cfg: SourceConfig, cam_dir: Path, segment_s: int = 60) -> list[str]:
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"]
+    cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin"]
     if cfg.kind is SourceKind.rtsp:
         cmd += [
             "-rtsp_transport",

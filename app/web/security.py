@@ -19,6 +19,9 @@ CSRF_COOKIE = "kassa3_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 
 PREFIX = "kassa3:"
+PRESENCE_KEY = f"{PREFIX}presence"  # login token -> {user_id, ip, agent, at}
+ONLINE_S = 90  # shundan yaqinda so'rov yuborgan sessiya "ulangan" (panel 30 s da bir so'raydi)
+TOUCH_EVERY_S = 15.0
 MAX_FAILS = 5  # shuncha noto'g'ri urinishdan keyin bloklanadi
 FAIL_WINDOW_S = 15 * 60
 
@@ -103,6 +106,7 @@ class SessionStore:
     def delete(self, token: str) -> None:
         raw = self.r.get(self._key(token))
         self.r.delete(self._key(token))
+        self.r.hdel(PRESENCE_KEY, token)
         if raw:
             self.r.srem(self._user_key(json.loads(raw)["user_id"]), token)
 
@@ -115,8 +119,46 @@ class SessionStore:
                 continue
             self.r.delete(self._key(t))
             self.r.srem(self._user_key(user_id), t)
+            self.r.hdel(PRESENCE_KEY, t)
             n += 1
         return n
+
+    # --- kim ulangan --------------------------------------------------------------
+    _touched: dict[str, tuple[float, str]] = {}  # jarayon ichida: token -> (yozilgan vaqt, ip)
+
+    def touch(self, s: LoginSession, ip: str, agent: str, now: float | None = None) -> None:
+        """Sessiyaning oxirgi so'rovi: qaysi kompyuterdan (IP) va brauzerdan. Redis'ga har so'rovda
+        emas, `TOUCH_EVERY_S` da bir (yoki IP o'zgarsa) yoziladi."""
+        now = time.time() if now is None else now
+        last = self._touched.get(s.token)
+        if last is not None and now - last[0] < TOUCH_EVERY_S and last[1] == ip:
+            return
+        self._touched[s.token] = (now, ip)
+        if len(self._touched) > 1000:
+            self._touched.clear()
+        row = {"user_id": s.user_id, "ip": ip, "agent": agent[:300], "at": now,
+               "since": s.created_at}  # fmt: skip
+        self.r.hset(PRESENCE_KEY, s.token, json.dumps(row))
+
+    def presence(self) -> list[tuple[str, dict]]:
+        """Amaldagi sessiyalarning oxirgi so'rovlari; tugagan sessiyalar o'chiriladi."""
+        rows = self.r.hgetall(PRESENCE_KEY)
+        if not rows:
+            return []
+        tokens = list(rows)
+        pipe = self.r.pipeline()
+        for t in tokens:
+            pipe.exists(self._key(t))
+        flags = pipe.execute()
+        out, dead = [], []
+        for t, ok in zip(tokens, flags, strict=True):
+            if ok:
+                out.append((t, json.loads(rows[t])))
+            else:
+                dead.append(t)
+        if dead:
+            self.r.hdel(PRESENCE_KEY, *dead)
+        return out
 
 
 def get_session_store() -> SessionStore:

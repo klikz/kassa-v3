@@ -15,6 +15,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
+from app.capture.ffbin import ffmpeg_bin, nvenc_available
 from app.config import get_settings
 from app.logic.scenarios import BY_ID, SCENARIOS
 from app.storage.audit import audit
@@ -215,13 +216,23 @@ def make_preview(src: Path) -> Path:
     os.close(fd)
     tmp = Path(name)
     try:
-        cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(src),
-            "-vf", f"scale='min({PREVIEW_WIDTH},iw)':-2", "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "26", "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(tmp),
-        ]  # fmt: skip
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if r.returncode != 0 or not tmp.stat().st_size:
+        for gpu in (True, False) if nvenc_available() else (False,):
+            # GPU: dekodlash, kichraytirish va kodlash (CPU'da libx264 ko'p yadroni band qiladi)
+            decode = ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"] if gpu else []
+            picture = (f"scale_cuda=w='min({PREVIEW_WIDTH},iw)':h=-2:format=nv12" if gpu
+                       else f"scale='min({PREVIEW_WIDTH},iw)':-2")  # fmt: skip
+            video = (["-c:v", "h264_nvenc", "-cq", "26"] if gpu
+                     else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                           "-pix_fmt", "yuv420p"])  # fmt: skip
+            cmd = [
+                ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *decode,
+                "-i", str(src), "-vf", picture, *video, "-an", "-movflags", "+faststart",
+                str(tmp),
+            ]  # fmt: skip
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if r.returncode == 0 and tmp.stat().st_size:
+                break
+        else:
             raise RuntimeError(r.stderr.strip()[-300:] or "ko'rinish tayyorlanmadi")
         tmp.replace(out)
     finally:

@@ -76,9 +76,10 @@ class _Episode:
 
 
 class MeetWatch:
-    """Per camera side: a customer's hands and anyone else's (the cashier's, or someone who is not the cashier: money
-    may be handed by them too) closer than `contact_ratio` of the smaller person's size, for `meet_min_s` at least,
-    breaks of up to `meet_gap_s` not counting. The session's customers meeting each other do not count."""
+    """Per camera side: a customer's hands and the cashier's closer than `contact_ratio` of the smaller person's size,
+    for `meet_min_s` at least, breaks of up to `meet_gap_s` not counting. All of the cashier's meetings count, the
+    waiting area's too. With `anyone` (off hours) someone who is not the cashier may be the giver as well, and then
+    nobody in the waiting area counts. The session's customers meeting each other never count."""
 
     def __init__(self, config: dict) -> None:
         self.ratio = float(config.get("contact_ratio", 0.35))
@@ -95,16 +96,19 @@ class MeetWatch:
         record: dict,
         cashier_tracks: set[int],
         customer_tracks: set[int],
+        anyone: bool = False,
     ) -> list[Meet]:
         people = {
             int(person["id"]): person
             for person in record.get("people") or []
-            if person.get("id") is not None and not (person.get("who") or {}).get("waiting")
+            if person.get("id") is not None
+            and not (anyone and (person.get("who") or {}).get("waiting"))
         }
         best = None
         nearest = None
         customers = (customer_tracks - cashier_tracks) & set(people)
-        for giver in set(people) - customers:
+        givers = set(people) - customers
+        for giver in givers if anyone else givers & cashier_tracks:
             for customer in customers:
                 if _covered(people[giver]["box"], people[customer]["box"]) >= SAME_BODY_COVER:
                     continue
@@ -600,13 +604,15 @@ class CandidateWatch:
         seat,
         customer_tracks: set[int],
         known_cashiers: set[int] = frozenset(),
+        anyone: bool = False,
     ) -> None:
-        """`known_cashiers`: this side's tracks whose face is on the desk's cashier list."""
+        """`known_cashiers`: this side's tracks whose face is on the desk's cashier list. `anyone`: meetings of the
+        customers with someone who is not the cashier count too (`MeetWatch`)."""
         people = [person for person in record.get("people") or [] if person.get("id") is not None]
         height = float((record.get("wh") or [0, 0])[1])
         cashier = self._cashiers(side, people, seat, height, set(known_cashiers))
         customers = set(customer_tracks) - cashier
-        self.meets_waiting += self.meets.step(tc, side, record, cashier, customers)
+        self.meets_waiting += self.meets.step(tc, side, record, cashier, customers, anyone)
         self._judge_meets(tc)
         roles = {track: "cashier" for track in cashier} | {track: "customer" for track in customers}
         self.desk_waiting = [

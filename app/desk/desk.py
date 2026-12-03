@@ -195,7 +195,7 @@ class Desk:
         if self.off and not self._has_customer(side, record, tracks):
             # xonada faqat kassir: uning o'z harakati ham yoziladi
             seat, record = None, self._plain(record)
-        self.watch.step(tc, side, record, seat, tracks)
+        self.watch.step(tc, side, record, seat, tracks, anyone=self.off)
         self.watch.drain()
 
     def _has_customer(self, side: str, record: dict, tracks: set[int]) -> bool:

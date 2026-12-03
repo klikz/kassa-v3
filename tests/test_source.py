@@ -9,6 +9,9 @@ from app.capture.source import (
     SourceKind,
     VideoSource,
     build_rtsp_url,
+    cuda_available,
+    ffmpeg_command,
+    nv12_to_bgr,
     probe,
     redact_url,
 )
@@ -102,3 +105,55 @@ def test_redact_text_hides_passwords_in_ffmpeg_errors():
     assert "S3cr" not in out and ":et@" not in out and "u:p@" not in out
     assert "rtsp://admin:***@192.168.0.24:554" in out and "http://u:***@h/x" in out
     assert "rtsp://onlyhost/path" in out
+
+
+def test_nv12_full_range_matches_ffmpeg_colors():
+    """To'liq diapazonli kamera kadri: OpenCV aylantirishi ffmpeg (swscale) bilan bir xil rang."""
+    import numpy as np
+
+    w, h = 64, 32
+    buf = bytearray(np.full(w * h * 3 // 2, 128, np.uint8).tobytes())
+    buf[: w * h] = bytes([255]) * (w * h)  # to'liq oq (Y=255 to'liq diapazonda)
+    white = nv12_to_bgr(bytearray(buf), w, h, full_range=True)
+    assert white.shape == (h, w, 3) and white.min() >= 250
+    clipped = nv12_to_bgr(bytearray(buf), w, h, full_range=False)
+    assert clipped.min() >= 250  # cheklangan diapazonda ham oq, lekin kulrang tonlar siljiydi
+    buf[: w * h] = bytes([128]) * (w * h)
+    gray = nv12_to_bgr(bytearray(buf), w, h, full_range=True)
+    assert abs(int(gray.mean()) - 128) <= 2
+
+
+def test_gpu_command_scales_on_gpu():
+    from app.capture.source import StreamInfo
+
+    info = StreamInfo(3840, 2160, 20, "hevc", True)
+    cfg = SourceConfig(SourceKind.rtsp, "rtsp://x/y", width=2560)
+    cmd = " ".join(ffmpeg_command(cfg, info, gpu=True))
+    assert "-hwaccel_output_format cuda" in cmd and "scale_cuda=2560:1440:format=nv12" in cmd
+    assert cmd.endswith("-pix_fmt nv12 pipe:1")
+    assert "scale=2560:1440" in " ".join(ffmpeg_command(cfg, info, gpu=False))
+
+
+@needs_ffmpeg
+@pytest.mark.skipif(not shutil.which("nvidia-smi"), reason="GPU yo'q")
+def test_gpu_path_gives_same_picture_as_cpu(tmp_path):
+    import numpy as np
+
+    if not cuda_available():
+        pytest.skip("CUDA yo'q")
+    path = tmp_path / "full.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=640x360:rate=10:duration=1", "-c:v", "libx264",
+                    "-pix_fmt", "yuvj420p", str(path)], check=True)  # fmt: skip
+    got = {}
+    for gpu in (True, False):
+        cfg = SourceConfig(SourceKind.file, str(path), width=320, realtime=False, loop=False)
+        src = VideoSource(cfg)
+        info = probe(cfg)
+        assert info.full_range
+        read = src._read_loop
+        src._read_loop = lambda i, w, h, n, g=False, f=read, gpu=gpu: f(i, w, h, n, gpu)
+        with src:
+            got[gpu] = next(src.frames(timeout=10)).image.astype(int)
+    assert got[True].shape == got[False].shape == (180, 320, 3)
+    assert np.abs(got[True] - got[False]).mean() < 4

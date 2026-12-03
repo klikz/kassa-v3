@@ -649,3 +649,31 @@ def test_dry_run_drops_reference_to_rolled_back_session(client):
         db.add(e)
         db.commit()
         assert e.id and e.session_id is None
+
+
+def test_temporary_guest_name_never_hits_the_database():
+    """Vaqtinchalik mehmonning manfiy raqami int32 dan katta: bazadan qidirilsa `vision` qulardi."""
+    from types import SimpleNamespace
+
+    from app.vision.sessionstage import SessionStage
+
+    def no_db():
+        raise AssertionError("baza so'ralmasligi kerak")
+
+    stage = SessionStage(SimpleNamespace(), session_factory=no_db)
+    assert stage._name(-1796274770001) == ("#-1796274770001", "mehmon")
+
+
+def test_one_bad_cycle_does_not_stop_vision():
+    from app.vision.main import Pipeline
+
+    pipe = Pipeline.__new__(Pipeline)
+    calls = []
+
+    def boom(x):
+        calls.append(x)
+        raise ValueError("buzuq kadr")
+
+    pipe._safe(boom, 1)
+    pipe._safe(boom, 2)
+    assert calls == [1, 2] and pipe.errors == 2

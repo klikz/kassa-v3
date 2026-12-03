@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import re
+import time
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
@@ -12,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.storage.audit import audit
 from app.storage.models import User, UserRole
 from app.web.deps import AdminUser, CurrentUser, Db, Store
-from app.web.security import hash_password
+from app.web.security import ONLINE_S, hash_password
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -65,6 +68,62 @@ def _active_admins(db: Session) -> int:
 @router.get("", response_model=list[UserOut])
 def list_users(_: CurrentUser, db: Db) -> list[User]:
     return list(db.scalars(select(User).order_by(User.id)))
+
+
+class ConnectionOut(BaseModel):
+    """Panelga kirgan bitta brauzer (kompyuter yoki telefon)."""
+
+    id: str  # login tokenidan olingan qisqa belgi (tokenning o'zi berilmaydi)
+    user_id: int
+    username: str
+    full_name: str
+    role: UserRole
+    ip: str
+    device: str  # "Chrome, Windows"
+    agent: str
+    last_seen_at: datetime
+    login_at: datetime
+    online: bool  # oxirgi `ONLINE_S` ichida so'rov yuborgan
+    current: bool  # so'rov yuborayotgan sessiyaning o'zi
+
+
+_BROWSERS = (("Edg/", "Edge"), ("YaBrowser", "Yandex"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+             ("Chrome/", "Chrome"), ("Safari/", "Safari"))  # fmt: skip
+_SYSTEMS = (("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+            ("Windows", "Windows"), ("Mac OS X", "macOS"), ("Linux", "Linux"))  # fmt: skip
+
+
+def device_label(agent: str) -> str:
+    """Brauzer va tizim nomi (User-Agent dan, taxminiy)."""
+    browser = next((name for key, name in _BROWSERS if key in agent), "")
+    system = next((name for key, name in _SYSTEMS if key in agent), "")
+    if not browser and agent:
+        browser = re.split(r"[/ ]", agent, maxsplit=1)[0][:30]
+    return ", ".join(x for x in (browser, system) if x) or "noma'lum"
+
+
+@router.get("/connections", response_model=list[ConnectionOut])
+def connections(p: CurrentUser, db: Db, store: Store) -> list[ConnectionOut]:
+    """Panelga kirib turgan brauzerlar: qaysi foydalanuvchi, qaysi IP dan, oxirgi faollik."""
+    rows = store.presence()
+    users = {u.id: u for u in db.scalars(select(User).where(
+        User.id.in_({r["user_id"] for _t, r in rows})))}  # fmt: skip
+    now = time.time()
+    out = []
+    for token, r in rows:
+        u = users.get(r["user_id"])
+        if u is None:
+            continue
+        agent = r.get("agent") or ""
+        out.append(ConnectionOut(
+            id=hashlib.sha256(token.encode()).hexdigest()[:12], user_id=u.id,
+            username=u.username, full_name=u.full_name, role=u.role, ip=r.get("ip") or "",
+            device=device_label(agent), agent=agent,
+            last_seen_at=datetime.fromtimestamp(r["at"], UTC),
+            login_at=datetime.fromtimestamp(r.get("since") or r["at"], UTC),
+            online=now - r["at"] <= ONLINE_S, current=token == p.session.token,
+        ))  # fmt: skip
+    return sorted(out, key=lambda c: (not c.online, -c.last_seen_at.timestamp()))
 
 
 @router.get("/{user_id}", response_model=UserOut)

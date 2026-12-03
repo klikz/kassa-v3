@@ -1,8 +1,12 @@
 """Video manbalari: RTSP kamera, video fayl, veb-kamera.
 
-Hammasi bitta interfeys orqali o'qiladi: FFmpeg jarayoni kadrlarni `bgr24` formatida
-stdout'ga chiqaradi, alohida oqim (thread) ularni o'qib eng oxirgi kadrni saqlaydi.
-NVIDIA GPU bo'lsa dekodlash NVDEC (`-hwaccel cuda`) da bajariladi.
+Hammasi bitta interfeys orqali o'qiladi: FFmpeg jarayoni kadrlarni stdout'ga chiqaradi,
+alohida oqim (thread) ularni o'qib eng oxirgi kadrni (BGR) saqlaydi.
+
+NVIDIA GPU bo'lsa dekodlash (NVDEC) va kichraytirish (`scale_cuda`) GPU'da bajariladi, kadr
+NV12 bo'lib keladi va BGR ga OpenCV'da aylantiriladi. Avval 4K kadr CPU'ga tushirilib, u yerda
+kichraytirilib BGR qilinardi: kamera boshiga ~0.6 yadro, endi ~0.1 (o'lchov: 2026-12-03).
+GPU yo'li ishlamasa (kodek yoki filtr yo'q) shu manba CPU yo'li bilan qayta ulanadi.
 
 Manba uzilsa (kamera o'chsa, tarmoq uzilsa) avtomatik qayta ulanadi, kutish vaqti
 asta-sekin oshadi (1 s dan 30 s gacha).
@@ -24,8 +28,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from urllib.parse import quote
 
+import cv2
 import numpy as np
 from loguru import logger
+
+from app.capture.ffbin import ffmpeg_bin
 
 
 class SourceKind(StrEnum):
@@ -108,6 +115,24 @@ class StreamInfo:
     height: int
     fps: float
     codec: str
+    full_range: bool = False  # yuvj420p / color_range=pc (kameralarda ko'p): 0..255 yorqinlik
+
+
+GPU_RETRY_S = 600.0  # GPU yo'li ishlamagan manbada shundan keyin yana sinab ko'riladi
+GPU_CODECS = {"h264", "hevc", "av1", "vp9"}  # NVDEC + scale_cuda yo'li sinalgan kodeklar
+# to'liq diapazonli (0..255) YUV -> OpenCV kutadigan cheklangan (16..235 / 16..240) diapazon
+_Y = np.arange(256)
+_LUT_Y = np.clip(np.round(16 + _Y * 219 / 255), 0, 255).astype(np.uint8)
+_LUT_C = np.clip(np.round(128 + (_Y - 128) * 224 / 255), 0, 255).astype(np.uint8)
+
+
+def nv12_to_bgr(buf: bytearray, w: int, h: int, full_range: bool) -> np.ndarray:
+    """ffmpeg'dan kelgan NV12 kadr -> BGR (swscale natijasiga mos: o'rtacha farq ~1 daraja)."""
+    yuv = np.frombuffer(buf, np.uint8).reshape(h * 3 // 2, w)
+    if full_range:
+        cv2.LUT(yuv[:h], _LUT_Y, dst=yuv[:h])
+        cv2.LUT(yuv[h:], _LUT_C, dst=yuv[h:])
+    return cv2.cvtColor(yuv, cv2.COLOR_YUV2BGR_NV12)
 
 
 @dataclass
@@ -148,7 +173,7 @@ def probe(cfg: SourceConfig, timeout: float = 15.0) -> StreamInfo:
         "-select_streams",
         "v:0",
         "-show_entries",
-        "stream=codec_name,width,height,avg_frame_rate,r_frame_rate",
+        "stream=codec_name,width,height,avg_frame_rate,r_frame_rate,pix_fmt,color_range",
         "-of",
         "json",
         cfg.uri,
@@ -161,7 +186,8 @@ def probe(cfg: SourceConfig, timeout: float = 15.0) -> StreamInfo:
         raise RuntimeError("video oqim topilmadi")
     s = streams[0]
     fps = _parse_rate(s.get("avg_frame_rate", "0")) or _parse_rate(s.get("r_frame_rate", "0"))
-    return StreamInfo(int(s["width"]), int(s["height"]), fps, s.get("codec_name", ""))
+    full = str(s.get("pix_fmt", "")).startswith("yuvj") or s.get("color_range") == "pc"
+    return StreamInfo(int(s["width"]), int(s["height"]), fps, s.get("codec_name", ""), full)
 
 
 _HAS_CUDA: bool | None = None
@@ -171,18 +197,28 @@ def cuda_available() -> bool:
     global _HAS_CUDA
     if _HAS_CUDA is None:
         try:
-            out = subprocess.run(
-                ["ffmpeg", "-hide_banner", "-hwaccels"], capture_output=True, text=True, timeout=5
-            ).stdout
+            cmd = [ffmpeg_bin(), "-hide_banner", "-hwaccels"]
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout
             _HAS_CUDA = "cuda" in out.split() and shutil.which("nvidia-smi") is not None
         except (OSError, subprocess.SubprocessError):
             _HAS_CUDA = False
     return _HAS_CUDA
 
 
-def ffmpeg_command(cfg: SourceConfig, info: StreamInfo) -> list[str]:
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"]
-    if cfg.hwaccel and cuda_available() and cfg.kind is not SourceKind.webcam:
+def gpu_path(cfg: SourceConfig, info: StreamInfo) -> bool:
+    """Kadr GPU'da kichraytirilib NV12 bo'lib keladimi (aks holda CPU'da, BGR)."""
+    w, h = out_size(cfg, info)
+    return (cfg.hwaccel and cfg.kind is not SourceKind.webcam and info.codec in GPU_CODECS
+            and w % 2 == 0 and h % 2 == 0 and cuda_available())  # fmt: skip
+
+
+def ffmpeg_command(cfg: SourceConfig, info: StreamInfo, gpu: bool | None = None) -> list[str]:
+    if gpu is None:
+        gpu = gpu_path(cfg, info)
+    cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin"]
+    if gpu:
+        cmd += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+    elif cfg.hwaccel and cuda_available() and cfg.kind is not SourceKind.webcam:
         cmd += ["-hwaccel", "cuda"]
     if cfg.kind is SourceKind.rtsp:
         cmd += ["-rtsp_transport", "tcp", "-timeout", "5000000", "-fflags", "nobuffer"]
@@ -199,11 +235,13 @@ def ffmpeg_command(cfg: SourceConfig, info: StreamInfo) -> list[str]:
     if cfg.fps:
         filters.append(f"fps={cfg.fps}")
     w, h = out_size(cfg, info)
-    if (w, h) != (info.width, info.height):
+    if gpu:
+        filters += [f"scale_cuda={w}:{h}:format=nv12", "hwdownload", "format=nv12"]
+    elif (w, h) != (info.width, info.height):
         filters.append(f"scale={w}:{h}")
     if filters:
         cmd += ["-vf", ",".join(filters)]
-    cmd += ["-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
+    cmd += ["-f", "rawvideo", "-pix_fmt", "nv12" if gpu else "bgr24", "pipe:1"]
     return cmd
 
 
@@ -234,6 +272,7 @@ class VideoSource:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._proc: subprocess.Popen[bytes] | None = None
+        self._gpu_failed_at: float | None = None  # GPU yo'li kadr bermagan vaqt
 
     # --- boshqaruv --------------------------------------------------------
     def start(self) -> VideoSource:
@@ -300,7 +339,18 @@ class VideoSource:
                 info = self.stats.info or probe(self.cfg)
                 self.stats.info = info
                 w, h = out_size(self.cfg, info)
-                index = self._read_loop(info, w, h, index)
+                failed = self._gpu_failed_at
+                gpu = (failed is None or time.monotonic() - failed > GPU_RETRY_S) and gpu_path(
+                    self.cfg, info
+                )
+                frames = self.stats.frames
+                try:
+                    index = self._read_loop(info, w, h, index, gpu)
+                finally:
+                    if gpu and self.stats.frames == frames and not self._stop.is_set():
+                        self._gpu_failed_at = time.monotonic()
+                        logger.warning("{}: GPU yo'li kadr bermadi, CPU yo'li ishlatiladi",
+                                       self.name)  # fmt: skip
                 if self.stats.connected:
                     backoff = 1.0
             except Exception as e:  # noqa: BLE001 - manba xatosi qayta ulanishga olib keladi
@@ -320,9 +370,9 @@ class VideoSource:
             # Kamera sozlamasi o'zgargan bo'lishi mumkin: keyingi ulanishda qayta aniqlanadi
             self.stats.info = None
 
-    def _read_loop(self, info: StreamInfo, w: int, h: int, index: int) -> int:
-        size = w * h * 3
-        cmd = ffmpeg_command(self.cfg, info)
+    def _read_loop(self, info: StreamInfo, w: int, h: int, index: int, gpu: bool = False) -> int:
+        size = w * h * 3 // 2 if gpu else w * h * 3
+        cmd = ffmpeg_command(self.cfg, info, gpu)
         logger.debug("{}: {}", self.name, " ".join(redact_url(c) for c in cmd))
         self._proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=size
@@ -339,7 +389,10 @@ class VideoSource:
                 msg = redact_text(err.decode(errors="replace").strip())[-300:]
                 raise ConnectionError(msg or "oqim tugadi")
             now = time.time()
-            img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+            if gpu:
+                img = nv12_to_bgr(buf, w, h, info.full_range)
+            else:
+                img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
             frame = Frame(img, now, index, self.name)
             index += 1
             st = self.stats
@@ -359,7 +412,7 @@ class VideoSource:
         return index
 
 
-def _read_exact(stream, size: int) -> bytes | None:
+def _read_exact(stream, size: int) -> bytearray | None:
     buf = bytearray(size)
     view = memoryview(buf)
     got = 0
@@ -368,4 +421,4 @@ def _read_exact(stream, size: int) -> bytes | None:
         if not n:
             return None
         got += n
-    return bytes(buf)
+    return buf

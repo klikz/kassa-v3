@@ -6,7 +6,7 @@ birlashtirilgan:
 - **cv_grok** dan: hodisa dvigateli (qo'llar uchrashuvi, salomlashish, stoldan olish) va Telegram
   xabarlari ko'rinishi.
 
-Aniqlanadigan hodisalar: qo'llar uchrashuvi (pul / salomlashish / boshqa deb belgilanadi), stoldan
+Aniqlanadigan hodisalar: qo'llar uchrashuvi (panelda pul / salomlashish / boshqa deb belgilanadi), stoldan
 olish va stol orqali o'tkazish, kassir tomoniga o'tish, begona odam kassir joyida, ishdan tashqari
 vaqtda odam. Har mijoz uchun alohida sessiya, bir nechta kassa. Hodisasiz tashrifdan bazada hech
 narsa qolmaydi.
@@ -20,14 +20,14 @@ kameralar -> vision  detektor, poza, yuz, kiyim, pol xaritasi, barmoq nuqtalari 
              desk    har kassaga bitta: sessiya, qo'l uchrashuvi, stol, pul/salomlashish taxmini
                |     PostgreSQL
                v
-       notifier (Telegram, belgi tugmalari)   web (panel)   recorder (video)
+       notifier (Telegram)   web (panel)   recorder (video)
 ```
 
 | Papka | Nima |
 |---|---|
 | `app/desk/` | hodisa dvigateli (`candidates`, `session`, `judge`, `hands`, `plog`, `desk_watch` cv_grok dan) |
 | `app/vision/` | kameralar tahlili, perception log (`plogstage.py`), vaqtinchalik mehmonlar (`guests.py`) |
-| `app/notify/` | Telegram xulosasi (`sessionfeed.py`) va tugmalar (`labels.py`) |
+| `app/notify/` | Telegram xulosasi (`sessionfeed.py`), paneldagi belgilash (`labels.py`) |
 | `app/hoi/`, `train/handclip.py` | qo'shimcha nomzodlar: HOI-DETR (soya), V-JEPA |
 | `tools/desk_replay.py`, `tools/replay_check.py`, `tools/compare_models.py` | sozlash va o'lchash |
 

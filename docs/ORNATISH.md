@@ -71,6 +71,14 @@ Xizmatlar: `web` (backend va panel, http://127.0.0.1:8801; boshqa kompyuterdan k
 boshqaruvga olinadi. Serverda doimiy ishlash uchun systemd (`deploy/install.sh`) afzal: systemd
 xizmati faol bo'lsa `make start` unga tegmaydi.
 
+### Tizim yonganda avtomatik ishga tushirish
+```bash
+make autostart       # foydalanuvchi systemd xizmatlari (sudo kerak emas), hozir ham ishga tushadi
+make autostart-off   # bekor qilish
+```
+Shundan keyin `make start|stop|restart|status` shu xizmatlarni boshqaradi; kunlik zaxira (03:00) ham
+yoqiladi. Terminalning `PATH` yoki `LD_LIBRARY_PATH` i o'zgarsa `make autostart` ni qayta bajaring.
+
 ## 7. Tahlil jarayoni (qo'lda, sinov uchun)
 ```bash
 uv run python -m app.vision.main            # bazadagi yoqilgan kameralar

@@ -22,12 +22,12 @@ def record(*people):
     return {"wh": [1000, 1000], "people": list(people)}
 
 
-def run(watch, side, frames, cashier={1}, customer={2}, step=0.1):
+def run(watch, side, frames, cashier={1}, customer={2}, step=0.1, anyone=False):
     """`frames(t)` gives the record at t; returns every meet that ended."""
     found = []
     t = 0.0
     while t <= 20.0:
-        found += watch.step(round(t, 3), side, frames(t), cashier, customer)
+        found += watch.step(round(t, 3), side, frames(t), cashier, customer, anyone)
         t += step
     return found + watch.flush(21.0)
 
@@ -70,11 +70,23 @@ def test_a_persons_own_hands_never_meet():
     assert run(MeetWatch(CONFIG), "cashier", frames) == []
 
 
-def test_someone_who_is_not_the_cashier_handing_to_the_customer_is_a_meet_of_theirs():
+def test_someone_who_is_not_the_cashier_counts_only_with_anyone():
     frames = lambda t: record(person(3, right=(500, 500)), person(2, left=(505, 500)))  # noqa: E731
-    found = run(MeetWatch(CONFIG), "cashier", frames)
+    assert run(MeetWatch(CONFIG), "cashier", frames) == []
+    found = run(MeetWatch(CONFIG), "cashier", frames, anyone=True)
     assert [(meet.cashier_track, meet.giver_role) for meet in found] == [(3, "other")]
     assert fuse_meets(found)[0]["from_role"] == "other"
+
+
+def test_the_cashiers_meeting_counts_in_the_waiting_area_too():
+    def frames(t):
+        rec = meeting(5.0, 6.5)(t)
+        for p in rec["people"]:
+            p["who"] = {**(p.get("who") or {}), "waiting": True}
+        return rec
+
+    assert len(run(MeetWatch(CONFIG), "cashier", frames)) == 1
+    assert run(MeetWatch(CONFIG), "cashier", frames, anyone=True) == []
 
 
 def test_the_sessions_customers_meeting_each_other_never_count():

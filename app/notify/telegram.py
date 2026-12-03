@@ -4,8 +4,8 @@
   chatni nomi bilan `telegram_chats` ga `pending` holatda yozadi. Admin panelda ruxsat beradi va
   qaysi hodisalar kelishini tanlaydi. Xabar faqat ruxsat berilgan chatlarga ketadi.
 - Sessiya zanjiri (`app/notify/sessionfeed.py`): har chatda bir vaqtda bitta zanjir, xabarlari
-  qat'iy tartibda; video alohida oqimda tayyorlanadi; har chatga daqiqasiga ko'pi bilan
-  `PER_MINUTE` xabar.
+  reply'siz, qat'iy tartibda, videolari bitta albomda; video alohida oqimda tayyorlanadi; har
+  chatga daqiqasiga ko'pi bilan `PER_MINUTE` xabar.
 - Navbat PostgreSQL'da (`telegram_queue`). Internet yoki Telegram uzilsa xabar navbatda qoladi va
   keyinroq qayta yuboriladi (15 s dan 10 daqiqagacha). Doimiy xatolar `failed` bo'ladi.
 
@@ -18,7 +18,6 @@ import json
 import signal
 import threading
 import time
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -43,6 +42,8 @@ API = "https://api.telegram.org"
 MAX_BACKOFF_S = 600
 PER_MINUTE = 20  # Telegram guruh chegarasi
 UPLOAD_TIMEOUT_S = 180
+ALBUM_MAX = 10  # Telegram albomi chegarasi
+ALBUM_BYTES = 49 * 1024 * 1024  # bitta so'rovdagi videolar hajmi
 VIDEO_ATTEMPTS = 4  # shuncha urinishdan keyin video o'rniga matn ketadi
 POLL_LOCK = 0x4B415353  # pg advisory lock: bir vaqtda faqat bitta getUpdates
 ACTIVE_MEMBER = {"member", "administrator", "creator"}
@@ -114,13 +115,15 @@ CAPTION_MAX = 1024
 
 
 def _album(client: httpx.Client, token: str, base: dict[str, Any], text: str,
-           photos: list[str]) -> int | None:  # fmt: skip
-    """Rasmlar albomi, matn birinchi rasm izohida; matn izohga sig'masa albomdan keyin alohida."""
+           paths: list[str], kind: str = "photo") -> list[int | None]:  # fmt: skip
+    """Rasm yoki video albomi, matn birinchisining izohida; izohga sig'masa albomdan keyin
+    alohida. Qaytaradi: albomdagi xabarlar raqamlari."""
     caption = text if len(text) <= CAPTION_MAX else ""
-    media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(photos))]
+    extra = {"supports_streaming": True} if kind == "video" else {}
+    media = [{"type": kind, "media": f"attach://p{i}", **extra} for i in range(len(paths))]
     if caption:
         media[0] |= {"caption": caption, "parse_mode": "HTML"}
-    handles = [open(p, "rb") for p in photos]  # noqa: SIM115 - quyida yopiladi
+    handles = [open(p, "rb") for p in paths]  # noqa: SIM115 - quyida yopiladi
     try:
         data = {k: v for k, v in base.items() if k != "parse_mode"} | {"media": json.dumps(media)}
         files = {f"p{i}": h for i, h in enumerate(handles)}
@@ -128,29 +131,23 @@ def _album(client: httpx.Client, token: str, base: dict[str, Any], text: str,
     finally:
         for h in handles:
             h.close()
-    first = res[0].get("message_id") if isinstance(res, list) and res else None
     if text and not caption:
         _call(client, token, "sendMessage", base | {"text": text[:4096]})
-    return first
+    ids = [r.get("message_id") for r in res] if isinstance(res, list) else []
+    return [*ids, *[None] * len(paths)][: len(paths)]
 
 
 def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str | None,
-         video: str | None = None, reply_to: int | None = None,
-         album: list[str] | None = None, markup: dict | None = None
-         ) -> int | None:  # fmt: skip
+         video: str | None = None, album: list[str] | None = None) -> int | None:  # fmt: skip
     """Matn, rasm, albom yoki video yuboradi; Telegram xabar raqamini qaytaradi."""
     if not chat_id:
         raise PermanentError("Chat berilmagan")
     base: dict[str, Any] = {"chat_id": chat_id, "parse_mode": "HTML"}
-    if reply_to:
-        base |= {"reply_to_message_id": reply_to, "allow_sending_without_reply": True}
-    if markup:
-        base["reply_markup"] = json.dumps(markup)
     photos = [p for p in album or [] if Path(p).is_file()]
     if len(photos) > 1:
-        return _album(client, token, base, text, photos)
+        return _album(client, token, base, text, photos)[0]
     if photos and len(text) > CAPTION_MAX:  # bitta rasm, matn izohga sig'maydi
-        first = send(client, token, chat_id, "", photos[0], reply_to=reply_to)
+        first = send(client, token, chat_id, "", photos[0])
         _call(client, token, "sendMessage", base | {"text": text[:4096]})
         return first
     if photos:
@@ -163,7 +160,7 @@ def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str |
             res = _call(client, token, "sendVideo", data, files={"video": f})
     elif image and Path(image).is_file() and len(text) > CAPTION_MAX:
         # matn rasm izohiga sig'maydi: kesilmasin deb alohida xabar
-        first = send(client, token, chat_id, "", image, reply_to=reply_to)
+        first = send(client, token, chat_id, "", image)
         _call(client, token, "sendMessage", base | {"text": text[:4096]})
         return first
     elif image and Path(image).is_file():
@@ -175,6 +172,16 @@ def send(client: httpx.Client, token: str, chat_id: str, text: str, image: str |
     else:
         res = _call(client, token, "sendMessage", base | {"text": text})
     return res.get("message_id") if isinstance(res, dict) else None
+
+
+def send_videos(client: httpx.Client, token: str, chat_id: str,
+                rows: list[TelegramMessage]) -> list[int | None]:  # fmt: skip
+    """Bir sessiyaning videolari bitta albomda, izohda har videoga bir qator."""
+    tag = f"#s{rows[0].session_id}"
+    lines = [m.text.replace(f" · {tag}", "") for m in rows]
+    base = {"chat_id": chat_id, "parse_mode": "HTML"}
+    return _album(client, token, base, "\n".join([*lines, tag]), [m.media_path for m in rows],
+                  kind="video")  # fmt: skip
 
 
 # --- Chatlarni aniqlash (getUpdates) ----------------------------------------
@@ -215,15 +222,8 @@ def _upsert_chat(
     return row
 
 
-def handle_update(db: Session, cfg: TelegramSettings, upd: dict[str, Any],
-                  api: Callable[[str, dict], Any] | None = None) -> None:  # fmt: skip
-    """`api`: bot so'rovi (tugma bosilishiga javob uchun)."""
+def handle_update(db: Session, cfg: TelegramSettings, upd: dict[str, Any]) -> None:
     now = datetime.now(UTC)
-    if cq := upd.get("callback_query"):
-        from app.notify.labels import handle_callback
-
-        handle_callback(db, cq, api or (lambda _m, _d: None), _who(cq.get("from")) or "noma'lum")
-        return
     if m := upd.get("my_chat_member"):
         row = _upsert_chat(db, cfg, m["chat"], now)
         status = m.get("new_chat_member", {}).get("status", "member")
@@ -264,16 +264,8 @@ def poll_updates(db: Session, client: httpx.Client, timeout: int = 0) -> int:
     data = {
         "offset": st.offset,
         "timeout": timeout,
-        "allowed_updates": '["my_chat_member","message","channel_post","callback_query"]',
+        "allowed_updates": '["my_chat_member","message","channel_post"]',
     }
-
-    def api(method: str, body: dict[str, Any]) -> Any:
-        body = {k: json.dumps(v) if isinstance(v, (dict, list)) else v for k, v in body.items()}
-        try:
-            return _call(client, cfg.bot_token, method, body)
-        except (PermanentError, ConnectionError, MigratedError) as e:
-            logger.debug("Telegram {}: {}", method, e)  # belgi baribir saqlanadi
-            return None
 
     try:
         updates = _call(client, cfg.bot_token, "getUpdates", data) or []
@@ -285,7 +277,7 @@ def poll_updates(db: Session, client: httpx.Client, timeout: int = 0) -> int:
     for upd in updates:
         try:
             with db.begin_nested():
-                handle_update(db, cfg, upd, api)
+                handle_update(db, cfg, upd)
         except Exception as e:  # noqa: BLE001 - bitta buzuq yangilanish navbatni to'xtatmasin
             logger.warning("Telegram yangilanishini o'qib bo'lmadi: {}", e)
         st.offset = max(st.offset, int(upd["update_id"]) + 1)
@@ -347,6 +339,37 @@ def _unsent_before_close(db: Session, close: TelegramMessage) -> bool:
         TelegramMessage.kind != "close").limit(1)) is not None  # fmt: skip
 
 
+def _rendering(db: Session, m: TelegramMessage) -> bool:
+    """Zanjirda hali tayyorlanayotgan video bormi (qulfsiz, `_unsent_before_close` kabi)."""
+    return db.scalar(select(TelegramMessage.id).where(
+        TelegramMessage.status == TelegramStatus.queued,
+        TelegramMessage.session_id == m.session_id,
+        TelegramMessage.chat_id == m.chat_id,
+        TelegramMessage.media_type == "render").limit(1)) is not None  # fmt: skip
+
+
+def _video_batch(first: TelegramMessage, rows: list[TelegramMessage], now: datetime,
+                 limit: int) -> list[TelegramMessage]:  # fmt: skip
+    """`first` dan boshlab bitta albomga sig'adigan ketma-ket tayyor videolar."""
+
+    def size(m: TelegramMessage) -> int | None:
+        p = Path(m.media_path or "")
+        return p.stat().st_size if m.media_type == "video" and p.is_file() else None
+
+    batch, total = [first], size(first)
+    if total is None:
+        return batch
+    for m in rows[rows.index(first) + 1 :]:
+        n = size(m)
+        if (len(batch) >= min(limit, ALBUM_MAX) or n is None or total + n > ALBUM_BYTES
+                or (m.session_id, m.chat_id) != (first.session_id, first.chat_id)
+                or m.next_try_at > now):  # fmt: skip
+            break
+        batch.append(m)
+        total += n
+    return batch
+
+
 def _drop_video(m: TelegramMessage, why: str) -> bool:
     """Video ketmayapti: zanjir to'xtab qolmasin, o'rniga sababi yoziladi."""
     if m.media_type != "video":
@@ -389,19 +412,23 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
     stats = {"sent": 0, "retry": 0, "failed": 0}
     recent: dict[str | None, int] = {}
     waiting: set[str | None] = set()  # zanjiri to'xtab turgan chatlar
+    handled: set[int] = set()  # albom bilan birga ketganlar
     for m in rows:
+        if m.id in handled:
+            continue
         in_chain = m.session_id is not None
         if in_chain:
             if m.chat_id in waiting:
                 continue
-            if m.media_type == "render" or m.next_try_at > now:
+            if (m.media_type == "render" or m.next_try_at > now
+                    or (m.media_type == "video" and _rendering(db, m))):  # fmt: skip
                 waiting.add(m.chat_id)  # keyingilari bundan oldin ketmasin
                 continue
             if m.kind == "close" and _unsent_before_close(db, m):
                 continue
         root = db.get(TelegramMessage, m.reply_to_id) if m.reply_to_id else None
         if root is not None and root.status == TelegramStatus.queued:
-            continue  # javob ildiz xabardan keyin ketadi
+            continue  # zanjir davomi birinchi xabaridan keyin ketadi
         if m.chat_id not in recent:
             recent[m.chat_id] = db.scalar(select(func.count()).where(
                 TelegramMessage.chat_id == m.chat_id,
@@ -409,62 +436,66 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
         if recent[m.chat_id] >= PER_MINUTE:
             waiting.add(m.chat_id)
             continue
-        m.attempts += 1
+        batch = [m]
+        if in_chain and m.media_type == "video":
+            batch = _video_batch(m, rows, now, PER_MINUTE - recent[m.chat_id])
+        handled.update(x.id for x in batch)
+        for x in batch:
+            x.attempts += 1
         chat = (
             db.scalar(select(TelegramChat).where(TelegramChat.chat_id == int(m.chat_id)))
             if m.chat_id and m.chat_id.lstrip("-").isdigit()
             else None
         )
-        markup = None
-        if (m.meta or {}).get("buttons"):
-            from app.notify.labels import keyboard
-
-            markup = keyboard(m.id)
         try:
-            m.tg_message_id = send(
-                client, cfg.bot_token, m.chat_id or "", m.text, m.image_path,
-                video=m.media_path if m.media_type == "video" else None,
-                album=(m.meta or {}).get("album"),
-                reply_to=root.tg_message_id if root is not None else None,
-                markup=markup)  # fmt: skip
-            recent[m.chat_id] += 1
-            m.status = TelegramStatus.sent
-            m.sent_at = datetime.now(UTC)
-            m.last_error = None
+            if len(batch) > 1:
+                ids = send_videos(client, cfg.bot_token, m.chat_id or "", batch)
+            else:
+                ids = [send(
+                    client, cfg.bot_token, m.chat_id or "", m.text, m.image_path,
+                    video=m.media_path if m.media_type == "video" else None,
+                    album=(m.meta or {}).get("album"))]  # fmt: skip
+            recent[m.chat_id] += len(batch)
+            for x, tg_id in zip(batch, ids, strict=True):
+                x.tg_message_id = tg_id
+                x.status = TelegramStatus.sent
+                x.sent_at = datetime.now(UTC)
+                x.last_error = None
             if chat:
                 chat.last_error = None
-            stats["sent"] += 1
+            stats["sent"] += len(batch)
         except MigratedError as e:
-            m.chat_id = str(e.new_chat_id)
+            new_id = str(e.new_chat_id)
+            for x in batch:
+                x.chat_id, x.last_error = new_id, str(e)
             if chat and not db.scalar(
                 select(TelegramChat).where(TelegramChat.chat_id == e.new_chat_id)
             ):
                 chat.chat_id = e.new_chat_id
                 chat.kind = "supergroup"
-            m.last_error = str(e)
-            stats["retry"] += 1
+            stats["retry"] += len(batch)
             waiting.add(m.chat_id)
         except PermanentError as e:
-            if _drop_video(m, "Telegram qabul qilmadi"):
-                m.last_error = str(e)
-                stats["retry"] += 1
-                waiting.add(m.chat_id)
-                db.commit()
-                continue
-            m.status = TelegramStatus.failed
-            m.last_error = str(e)
-            if chat:
-                chat.last_error = str(e)[:500]
-                if "kicked" in str(e) or "not a member" in str(e):
-                    chat.member_status = "kicked"
-            stats["failed"] += 1
+            for x in batch:
+                x.last_error = str(e)
+                if _drop_video(x, "Telegram qabul qilmadi"):
+                    stats["retry"] += 1
+                    waiting.add(x.chat_id)
+                    continue
+                x.status = TelegramStatus.failed
+                if chat:
+                    chat.last_error = str(e)[:500]
+                    if "kicked" in str(e) or "not a member" in str(e):
+                        chat.member_status = "kicked"
+                stats["failed"] += 1
         except ConnectionError as e:
-            delay = min(15 * 2 ** (m.attempts - 1), MAX_BACKOFF_S)
-            m.next_try_at = datetime.now(UTC) + timedelta(seconds=delay)
-            m.last_error = str(e)
-            if m.attempts >= VIDEO_ATTEMPTS:
-                _drop_video(m, "tarmoq xatosi")
-            stats["retry"] += 1
+            for x in batch:
+                delay = min(15 * 2 ** (x.attempts - 1), MAX_BACKOFF_S)
+                x.next_try_at = datetime.now(UTC) + timedelta(seconds=delay)
+                x.last_error = str(e)
+                if x.attempts >= VIDEO_ATTEMPTS:
+                    _drop_video(x, "tarmoq xatosi")
+                stats["retry"] += 1
             db.commit()
             break  # tarmoq yo'q: qolganlarini keyingi siklda
         db.commit()

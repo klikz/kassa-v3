@@ -24,7 +24,7 @@ deploy/import_v2.sh ~/Desktop/kassa-v2
 ```
 Olinadi: kameralar, chizma, kalibrovka, zonalar, shaxslar va yuzlar, jadval, foydalanuvchilar.
 Olinmaydi: sessiya, hodisa, Telegram chatlari va **bot tokeni**. kassa-v3 uchun @BotFather da alohida
-test bot oching va panelda kiriting: bitta tokenni ikki dastur o'qisa xabar va tugmalar yo'qoladi.
+test bot oching va panelda kiriting: bitta tokenni ikki dastur o'qisa xabar va chatlar yo'qoladi.
 
 ## 3. Modellar
 ```bash
@@ -81,8 +81,7 @@ Hammasini bitta jadvalda o'lchash: `uv run python -m tools.compare_models` → `
 Asosiydan yomon chiqqan nomzodni yoqmang; qaytarish: `tools.models rollback <vazifa>`.
 
 ## 7. Belgilash va o'qitish
-Telegram xabari ostidagi tugmalar (💵 🤝 📦 ❌) va panel (`/sessions/:id`, `/labeling`) bitta joyga
-yoziladi. 30+ belgidan keyin `uv run python -m tools.train_judge`, 300+ dan keyin V-JEPA. Topilmagan
+Uchrashuvlar panelda (`/sessions/:id`, `/labeling`) belgilanadi (💵 🤝 📦 ❌). 30+ belgidan keyin `uv run python -m tools.train_judge`, 300+ dan keyin V-JEPA. Topilmagan
 uchrashuv sessiya sahifasida videoning o'sha joyida qo'shiladi (recall shundan hisoblanadi).
 
 ## 8. Soya rejimi (3-5 kun)
@@ -99,5 +98,4 @@ trek yo'q) · 5 daqiqalik sessiya boshi videoda bor · `desk` qayta ishga tushis
 | Sessiya ochilmaydi | kamerada `till` (kassa raqami) va rol; chizmada stol; `customer_near_m` |
 | Hodisada rasm yo'q | `vision` ishlayaptimi (kadrlar uning xotirasidan, 25 s) |
 | Video boshi yo'q | `redis-cli -n 1 get kassa3:recorder_pins` (desk ishlamasa recorder hech narsani o'chirmaydi) |
-| Telegram tugmasi javob bermaydi | chatga ruxsat; bot tokeni boshqa dasturda ishlatilmayaptimi |
 | `stop` boshqa dasturni to'xtatdimi | `deploy/run.sh` faqat o'z papkasidagi jarayonlarni oladi |

@@ -101,7 +101,7 @@ def _get(db: Db, pid: int) -> Person:
     return p
 
 
-def _photos(db: Db, ids: list[int]) -> dict[int, int]:
+def best_photos(db: Db, ids: list[int]) -> dict[int, int]:
     """Har shaxsning eng yaxshi rasmli yuzi: avval old rakurs, keyin sifat bo'yicha."""
     f = FaceEmbedding
     rows = db.execute(
@@ -116,7 +116,7 @@ def _photos(db: Db, ids: list[int]) -> dict[int, int]:
 def _out(db: Db, p: Person, count: int | None = None,
          photos: dict[int, int] | None = None) -> PersonOut:  # fmt: skip
     if photos is None:
-        photos = _photos(db, [p.id])
+        photos = best_photos(db, [p.id])
     if count is None:
         count = db.scalar(select(func.count()).where(FaceEmbedding.person_id == p.id)) or 0
     complete = None
@@ -179,7 +179,7 @@ def list_persons(
             .group_by(FaceEmbedding.person_id)
         ).all()
     )
-    photos = _photos(db, [p.id for p in rows])
+    photos = best_photos(db, [p.id for p in rows])
     return [_out(db, p, counts.get(p.id, 0), photos) for p in rows]
 
 
@@ -210,7 +210,7 @@ def staff_suggestions(_: CurrentUser, db: Db) -> list[StaffSuggestion]:
     rows = db.scalars(select(Person).where(
         Person.id.in_(tot), Person.role == PersonRole.guest, Person.is_deleted.is_(False),
         Person.merged_into_id.is_(None))).all()  # fmt: skip
-    photos = _photos(db, [p.id for p in rows])
+    photos = best_photos(db, [p.id for p in rows])
     out = [StaffSuggestion(**_out(db, p, None, photos).model_dump(),
                            seat_seconds=round(tot[p.id]["seconds"]),
                            seat_days=tot[p.id]["days"]) for p in rows]  # fmt: skip

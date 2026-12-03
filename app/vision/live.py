@@ -1,6 +1,6 @@
 """Jonli ko'rinish uchun kadrlar: ramka, ism, sessiya va usul belgisi chizilgan JPEG.
 
-Kadr faqat kimdir shu kamerani ko'rayotgan bo'lsa tayyorlanadi: `web` MJPEG oqimi
+Kadr faqat kimdir shu kamerani ko'rayotgan bo'lsa tayyorlanadi: `web` kadr so'rovi
 `kassa3:live_watch:<kamera>` kalitini yangilab turadi. Kadr `kassa3:live_frame:<kamera>` da
 (eni 960, sekundiga 10 tagacha). Belgilar shu yerda chiziladi, shuning uchun ramka va tasvir
 doim bir kadrga tegishli (brauzerda alohida chizilsa kechikish farqi bo'ladi).

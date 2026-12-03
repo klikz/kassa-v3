@@ -2,12 +2,13 @@
 
 import subprocess
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import cv2
 import httpx
 import numpy as np
 
-from app.notify import sessionfeed
+from app.notify import sessionfeed, telegram
 from app.notify.messages import notify_event
 from app.notify.sessionvideo import render, windows
 from app.notify.telegram import TelegramSettings, process_queue
@@ -113,16 +114,16 @@ def test_thread_open_events_close_and_video(client: Client, monkeypatch, tmp_pat
         n_cam = db.query(Camera).filter(Camera.record.is_(True),
                                         Camera.role.in_(["cashier", "customer"])
                                         ).count()  # fmt: skip
-        assert n_cam and kinds == ["open", "summary", *["video"] * n_cam, "close"]
+        assert n_cam and kinds == ["open", *["video"] * n_cam, "close"]
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert all(r.reply_to_id == rows[0].id for r in rows[1:])
-        opening, listing, close = rows[0].text, rows[1].text, rows[-1].text
-        assert "×2" in listing and listing.count("Mijoz stoldan oldi") == 2
-        assert "Mehmon #1</b> (1-tashrif)" in listing and "Kassir: aniqlanmadi" in listing
-        assert "oldi-berdi" not in listing and "Sessiya yopildi" in listing
-        assert "3× stoldan olish" in close
-        assert opening.startswith("🟢") and close.startswith("🔴")
-        assert all(f"#s{s.id}" in r.text for r in (rows[0], rows[1], rows[-1]))
+        opening, close = rows[0].text, rows[-1].text
+        assert "×2" in close and close.count("Mijoz stoldan oldi") == 2
+        assert "Mehmon #1</b> (1-tashrif)" in opening and "Kassir: aniqlanmadi" in close
+        assert "oldi-berdi" not in close and "3× stoldan olish" in close
+        assert opening.startswith(f"{sessionfeed.SEPARATOR}\n🟢") and close.startswith("🔴")
+        assert close.endswith(sessionfeed.SEPARATOR)
+        assert all(f"#s{s.id}" in r.text for r in rows)
         assert sessionfeed.plan(db, NOW + timedelta(seconds=400)) == 0
 
         # video tayyorlash: yozuv yo'q -> urinishlardan keyin matn xabarga aylanadi
@@ -130,11 +131,11 @@ def test_thread_open_events_close_and_video(client: Client, monkeypatch, tmp_pat
             raise FileNotFoundError("yozuv yo'q")
 
         monkeypatch.setattr(sessionfeed, "render", boom)
-        video = rows[2]
+        video = rows[1]
         for _ in range(sessionfeed.MAX_RENDER_ATTEMPTS):
             video.next_try_at = NOW - timedelta(hours=1)
             db.commit()
-            for other in rows[3:-1]:
+            for other in rows[2:-1]:
                 other.next_try_at = NOW + timedelta(hours=1)
             db.commit()
             assert sessionfeed.render_one(db)
@@ -142,7 +143,7 @@ def test_thread_open_events_close_and_video(client: Client, monkeypatch, tmp_pat
 
 
 @requires_db
-def test_replies_wait_for_root_and_use_its_message_id(client: Client, monkeypatch, tmp_path):
+def test_chain_waits_for_first_message_and_has_no_replies(client: Client, monkeypatch, tmp_path):
     monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
     with SessionLocal() as db:
         _setup(db, send_video=False)
@@ -154,7 +155,7 @@ def test_replies_wait_for_root_and_use_its_message_id(client: Client, monkeypatc
         _shown(db, s, -50)
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=20))
-        assert _kinds(db) == ["open", "summary", "close"]
+        assert _kinds(db) == ["open", "close"]
 
     sent = []
 
@@ -174,7 +175,7 @@ def test_replies_wait_for_root_and_use_its_message_id(client: Client, monkeypatc
         http = httpx.Client(transport=httpx.MockTransport(up))
         process_queue(db, http)
         process_queue(db, http)
-    assert len(sent) == 3 and all("reply_to_message_id=501" in x for x in sent[1:])
+    assert len(sent) == 2 and not any("reply_to_message_id" in x for x in sent)
 
 
 @requires_db
@@ -251,73 +252,6 @@ def test_event_lines_say_who_gave_and_which_camera_saw():
 
 
 @requires_db
-def test_meets_carry_buttons_and_label_comes_back(client: Client, monkeypatch, tmp_path):
-    """Uchrashuv xabari ostidagi tugma: hodisa turi, baholash va namunalar yangilanadi."""
-    from app.notify.telegram import poll_updates
-    from app.storage.models import EventReview, LabelSample
-
-    monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
-    with SessionLocal() as db:
-        _setup(db, send_video=False)
-        s = _session(db, 100, till=1)
-        s.status, s.ended_at = SessionStatus.closed, NOW
-        e = Event(type=EventType.hand_contact, at=NOW - timedelta(seconds=90), session_id=s.id,
-                  status=EventStatus.confirmed, data={"views": ["cashier"]})  # fmt: skip
-        db.add(e)
-        db.flush()
-        for kind in ("hand", "video"):
-            db.add(LabelSample(kind=kind, event_id=e.id, at=NOW, image_path="x", data_path="x"))
-        db.commit()
-        sessionfeed.plan(db, NOW + timedelta(seconds=20))
-        assert _kinds(db) == ["open", "summary", "meet", "close"]
-        row = db.query(TelegramMessage).filter_by(kind="meet").one()
-        eid, mid = e.id, row.id
-
-    calls, updates = [], []
-
-    def api(req):
-        method = req.url.path.rsplit("/", 1)[-1]
-        calls.append((method, req.content.decode(errors="replace")))
-        result = updates if method == "getUpdates" else {"message_id": 900 + len(calls)}
-        return httpx.Response(200, json={"ok": True, "result": result})
-
-    http = httpx.Client(transport=httpx.MockTransport(api))
-    with SessionLocal() as db:
-        for _ in range(3):
-            process_queue(db, http)
-    assert any("inline_keyboard" in b and f"lbl%3A{mid}%3Am" in b for _m, b in calls)
-
-    def press(code, chat=42, uid=1):
-        updates[:] = [{"update_id": uid, "callback_query": {
-            "id": "q", "data": f"lbl:{mid}:{code}", "from": {"first_name": "Aziz"},
-            "message": {"message_id": 5, "chat": {"id": chat}}}}]  # fmt: skip
-        calls.clear()
-        with SessionLocal() as db:
-            poll_updates(db, http)
-        return [b for m, b in calls if m == "answerCallbackQuery"][0]
-
-    assert "ruxsat" in press("m", chat=77, uid=1)  # ruxsatsiz chat
-    with SessionLocal() as db:
-        assert db.get(Event, eid).type is EventType.hand_contact
-    press("m", uid=2)
-    with SessionLocal() as db:
-        got = db.get(Event, eid)
-        assert got.type is EventType.money_transfer and got.status is EventStatus.changed
-        assert {x.label for x in db.query(LabelSample)} == {"pul_berish"}
-        assert "Aziz" in db.query(EventReview).one().comment
-    assert any(m == "editMessageReplyMarkup" for m, _b in calls)
-    press("x", uid=3)  # fikridan qaytdi: hodisa emas
-    with SessionLocal() as db:
-        got = db.get(Event, eid)
-        assert got.type is EventType.hand_contact and got.status is EventStatus.rejected
-        assert {x.label for x in db.query(LabelSample)} == {"hodisa_emas"}
-    press("h", uid=4)
-    with SessionLocal() as db:
-        got = db.get(Event, eid)
-        assert got.type is EventType.handshake and got.status is EventStatus.changed
-
-
-@requires_db
 def test_refused_video_becomes_a_note_and_chain_goes_on(client: Client, monkeypatch, tmp_path):
     monkeypatch.setattr(sessionfeed, "_session_dir", lambda sid: tmp_path / str(sid))
     clip = tmp_path / "v.mp4"
@@ -335,7 +269,7 @@ def test_refused_video_becomes_a_note_and_chain_goes_on(client: Client, monkeypa
         db.commit()
 
     def api(req):
-        if "sendVideo" in str(req.url):
+        if "sendMediaGroup" in str(req.url):
             return httpx.Response(400, json={"description": "file is too big"})
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 1}})
 
@@ -389,24 +323,23 @@ def test_album_money_first_one_picture_per_group(client: Client, monkeypatch, tm
         s.status, s.ended_at = SessionStatus.closed, NOW + timedelta(seconds=80)
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=100))
-        assert _kinds(db) == ["open", "summary", "meet", "album", "close"]
+        assert _kinds(db) == ["open", "album", "close"]
         album = db.query(TelegramMessage).filter_by(kind="album").one()
         photos = album.meta["album"]
-        assert len(photos) == 1  # takrori bitta; qo'yish va bir kamerali o'tish yo'q
+        assert len(photos) == 2  # olish va pul; takrori bitta; qo'yish va bir kamerali o'tish yo'q
         marked = cv2.imread(photos[0])
         assert abs(int(marked[360, 640, 0]) - 90) < 6 and marked[10, 10, 0] < 75
-        text = db.query(TelegramMessage).filter_by(kind="summary").one().text
+        text = db.query(TelegramMessage).filter_by(kind="close").one().text
         assert "Kassir: Kassa 1" in text and "Hodisa: pul oldi-berdi" in text
-        close = db.query(TelegramMessage).filter_by(kind="close").one().text
-        assert "1× pul oldi-berdi" in close and "2× stoldan olish" in close
+        assert "1× pul oldi-berdi" in text and "2× stoldan olish" in text
         assert "stolga" not in text and "kassir tomoniga" not in text
         assert text.index("Pul oldi-berdi") > text.index("Mijoz stoldan oldi")  # vaqt tartibida
         http = httpx.Client(transport=httpx.MockTransport(up))
         for _ in range(4):
             process_queue(db, http)
     methods = [m for m, _ in sent]
-    assert methods == ["sendMessage", "sendMessage", "sendPhoto", "sendPhoto", "sendMessage"]
-    assert b"inline_keyboard" in sent[2][1] and b"reply_to_message_id" in sent[2][1]
+    assert methods == ["sendMessage", "sendMediaGroup", "sendMessage"]
+    assert not any(b"reply_to_message_id" in body for _, body in sent)
 
 
 @requires_db
@@ -435,7 +368,7 @@ def test_close_is_sent_after_all_videos(client: Client, monkeypatch, tmp_path):
         sessionfeed.plan(db, NOW + timedelta(seconds=20))
         process_queue(db, http)
         process_queue(db, http)  # video hali tayyor emas
-        assert sent == ["sendMessage", "sendMessage"]  # ochildi, hodisalar
+        assert sent == ["sendMessage"]  # faqat ochildi
         videos = db.query(TelegramMessage).filter_by(kind="video").all()
         assert {db.get(Camera, m.meta["camera_id"]).role.value for m in videos} == {
             "cashier", "customer"}  # fmt: skip
@@ -447,7 +380,7 @@ def test_close_is_sent_after_all_videos(client: Client, monkeypatch, tmp_path):
             pass
         process_queue(db, http)
         process_queue(db, http)
-    assert sent[2:] == ["sendVideo"] * len(videos) + ["sendMessage"]
+    assert sent[1:] == ["sendMediaGroup", "sendMessage"]  # videolar bitta albomda
 
 
 @requires_db
@@ -490,8 +423,8 @@ def test_close_waits_while_video_is_rendering(client: Client, monkeypatch, tmp_p
             pass
         process_queue(db, http)
         process_queue(db, http)
-    assert during[0] == ["sendMessage", "sendMessage"]
-    assert sent[2:] == ["sendVideo"] * (2 * len(videos)) + ["sendMessage"]
+    assert all(x == ["sendMessage"] for x in during)  # hamma video tayyor bo'lguncha kutadi
+    assert sent[1:] == ["sendMediaGroup", "sendMessage"]
 
 
 @requires_db
@@ -503,7 +436,10 @@ def test_chains_are_not_interleaved(client: Client, monkeypatch, tmp_path):
 
     def up(req):
         sent.append(req.content.decode(errors="replace"))
-        return httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent)}})
+        n = 100 * len(sent)
+        result = [{"message_id": n + i} for i in range(10)] if "MediaGroup" in str(req.url) \
+            else {"message_id": n}  # fmt: skip
+        return httpx.Response(200, json={"ok": True, "result": result})
 
     http = httpx.Client(transport=httpx.MockTransport(up))
     with SessionLocal() as db:
@@ -525,7 +461,7 @@ def test_chains_are_not_interleaved(client: Client, monkeypatch, tmp_path):
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=30))
         process_queue(db, http)  # birinchi video tayyor emas: ikkinchi zanjir boshlanmaydi
-        assert len(sent) == 2
+        assert len(sent) == 1
         monkeypatch.setattr(sessionfeed, "render", lambda *a, **k: [clip, clip])  # 2 qism
         for m in db.query(TelegramMessage).filter_by(media_type="render"):
             m.next_try_at = m.created_at
@@ -590,7 +526,36 @@ def test_after_hours_session_is_sent(client: Client, monkeypatch, tmp_path):
                      status=EventStatus.confirmed))  # fmt: skip
         db.commit()
         sessionfeed.plan(db, NOW + timedelta(seconds=20))
-        assert _kinds(db) == ["open", "summary", "close"]
+        assert _kinds(db) == ["open", "close"]
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert "Ishdan tashqari vaqt" in rows[0].text
         assert "Ishdan tashqari vaqtda odam" in rows[1].text
+
+
+def test_recorded_image_used_when_frames_are_gone(tmp_path, monkeypatch):
+    from app.capture import recorder
+    from app.desk.media import Job, MediaWorker
+
+    def grab(cam_dir, at, out, width=1600):
+        if cam_dir.name == "cus":
+            raise FileNotFoundError("yozuv yo'q")
+        out.write_bytes(b"jpg")
+        return out
+
+    monkeypatch.setattr(recorder, "grab_frame", grab)
+    worker = MediaWorker(None, tmp_path, tmp_path / "plog", tmp_path / "frames")
+    job = Job(1, "desk_take", 100.0, 101.0, {"cashier": "cas", "customer": "cus"},
+              ["customer"], {}, 0.0)  # fmt: skip
+    image, marks = worker._recorded_image(job)  # mijoz yozuvi yo'q: kassirnikidan
+    assert Path(image).read_bytes() == b"jpg" and marks == []
+
+
+def test_video_batch_respects_size_and_count(tmp_path, monkeypatch):
+    clip = tmp_path / "v.mp4"
+    clip.write_bytes(b"x" * 10)
+    rows = [TelegramMessage(session_id=1, chat_id="42", media_type="video", media_path=str(clip),
+                            next_try_at=NOW) for _ in range(12)]  # fmt: skip
+    assert len(telegram._video_batch(rows[0], rows, NOW, 20)) == 10
+    assert len(telegram._video_batch(rows[0], rows, NOW, 3)) == 3
+    monkeypatch.setattr(telegram, "ALBUM_BYTES", 25)
+    assert telegram._video_batch(rows[0], rows, NOW, 20) == rows[:2]

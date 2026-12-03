@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Merge } from 'lucide-react'
-import { api, faceUrl, personPath, personRoleLabel, type Person, type PersonDetail, type PersonRole } from '@/api/client'
+import { api, personPath, personRoleLabel, type Person, type PersonDetail, type PersonRole } from '@/api/client'
 import { FaceThumb } from '@/components/FaceThumb'
+import { PhotoModal } from '@/components/PhotoModal'
 import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
@@ -103,35 +104,6 @@ export default function Persons() {
       {preview && <PhotoModal person={preview} onClose={() => setPreview(null)} />}
       {merging && <MergeModal persons={chosen} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setSelected([]) }} />}
     </>
-  )
-}
-
-// Katta rasm; shaxsning boshqa yuzlari pastda, bosib almashtiriladi.
-function PhotoModal({ person, onClose }: { person: Person; onClose: () => void }) {
-  const [face, setFace] = useState(person.photo_face_id!)
-  const detail = useQuery({ queryKey: ['person', person.id], queryFn: () => api<PersonDetail>(`/api/persons/${person.id}`) })
-  const faces = detail.data?.faces.filter((f) => f.has_image) ?? []
-  return (
-    <Modal open onClose={onClose} title={person.name}>
-      <div className="space-y-3">
-        <img src={faceUrl(person.id, face)} alt={person.name} className="aspect-square w-full rounded-md bg-zinc-100 object-contain dark:bg-zinc-800" />
-        {detail.isError && <Alert tone="red">{detail.error.message}</Alert>}
-        {faces.length > 1 && (
-          <div className="grid max-h-40 grid-cols-6 gap-2 overflow-y-auto p-1">
-            {faces.map((f) => (
-              <button key={f.id} type="button" aria-label={`Yuz #${f.id}`} onClick={() => setFace(f.id)}
-                className={`rounded-md ${f.id === face ? 'ring-2 ring-sky-600' : ''}`}>
-                <img src={faceUrl(person.id, f.id)} alt="" loading="lazy" className="aspect-square w-full rounded-md object-cover" />
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
-          <Link className="inline-flex h-9 items-center px-3 text-sm text-sky-600 hover:underline" to={personPath(person)}>Batafsil</Link>
-          <Button variant="secondary" onClick={onClose}>Yopish</Button>
-        </div>
-      </div>
-    </Modal>
   )
 }
 

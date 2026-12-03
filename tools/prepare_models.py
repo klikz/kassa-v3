@@ -81,7 +81,7 @@ def fetch(name: str) -> None:
         sys.exit(f"{name}: sha256 mos emas ({digest[:16]} != {sha_prefix})")
     if member:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            (path,) = [n for n in z.namelist() if n.endswith("/" + member)]
+            (path,) = [n for n in z.namelist() if n == member or n.endswith("/" + member)]
             data = z.read(path)
     (MODELS / name).write_bytes(data)
 

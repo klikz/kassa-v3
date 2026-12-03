@@ -280,6 +280,10 @@ class SessionStage:
                     }  # fmt: skip
 
     def _name(self, pid: int) -> tuple[str, str]:
+        if pid <= 0:  # vaqtinchalik mehmon (`app/vision/guests.py`): hali bazada yo'q
+            from app.storage.models import PersonRole
+
+            return f"#{pid}", PersonRole.guest.value
         if pid not in self.names and self.Session is not None:
             from app.storage.models import Person
 

@@ -5,7 +5,8 @@ yoki faqat boshi/qo'li zonaga tushgan odam hisoblanmaydi. Holat `dwell_s` davomi
 o'zgaradi (chegarada o'chib-yonmasligi uchun).
 
 Kutayotgan odam yuzidan tanilsa ismi ko'rinadi, lekin: yangi "Mehmon" ochilmaydi, galereyaga
-rasm qo'shilmaydi, yangi sessiya ochilmaydi, stol hodisalariga kirmaydi. Ishdan tashqari vaqt
+rasm qo'shilmaydi, yangi sessiya ochilmaydi, stol oldidagi mijoz hisoblanmaydi (kassirning qo'l
+uchrashuvi bundan mustasno: u baribir yoziladi). Ishdan tashqari vaqt
 ogohlantirishi va video yozuvga ta'sir qilmaydi.
 """
 

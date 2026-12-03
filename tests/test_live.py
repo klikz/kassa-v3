@@ -1,4 +1,4 @@
-"""Jonli kuzatuv: kadr chizish, nashr qilish va MJPEG/holat API."""
+"""Jonli kuzatuv: kadr chizish, nashr qilish va kadr/holat API."""
 
 import json
 from types import SimpleNamespace
@@ -68,7 +68,14 @@ def test_publish_only_when_watched_and_api(client: Client):
     cam = st["cameras"]["cam-general"]
     assert cam["tracks"][0]["person"]["name"] == "Ali" and "kps" not in cam["tracks"][0]
     assert st["floor"]["tracks"][0]["gid"] == 1
-    assert client.get("/api/live/nope/mjpeg").status_code == 404
+    assert client.get("/api/live/nope/frame").status_code == 404
+    r.set(FRAME + "cam-general", b"jpg-1")
+    got = client.get("/api/live/cam-general/frame")
+    assert got.status_code == 200 and got.content == b"jpg-1" and r.get(WATCH + "cam-general")
+    tag = got.headers["etag"]
+    assert client.get("/api/live/cam-general/frame", params={"after": tag}).status_code == 204
+    r.set(FRAME + "cam-general", b"jpg-2")
+    assert client.get("/api/live/cam-general/frame", params={"after": tag}).content == b"jpg-2"
     cams = client.get("/api/live/cameras").json()
     assert {c["id"] for c in cams} >= {"cam-general"} and set(cams[0]) == {
         "id",
@@ -76,13 +83,3 @@ def test_publish_only_when_watched_and_api(client: Client):
         "role",
         "till",
     }
-
-
-def test_idle_stream_pings(monkeypatch):
-    """Kadr kelmasa ham oqim yozib turadi, aks holda uzilgan ulanish thread'ni band qiladi."""
-    from app.web.routes import live
-
-    monkeypatch.setattr(live, "IDLE_PING_S", 0.05)
-    gen = live._frames("cam-without-frames")
-    assert next(gen) == b"\r\n"
-    gen.close()
