@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 
 from app.capture.cameras import grab_snapshot, source_config
 from app.config import get_settings
+from app.logic.duplicates import similar_pairs
 from app.storage import faces as repo
 from app.storage.audit import audit
 from app.storage.models import (
@@ -25,6 +26,7 @@ from app.storage.models import (
     Event,
     FaceEmbedding,
     Person,
+    PersonDistinct,
     PersonRole,
     PersonSession,
     SessionLink,
@@ -163,7 +165,7 @@ def list_persons(
     db: Db,
     role: Annotated[list[PersonRole] | None, Query()] = None,
     q: str = "",
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 200,
 ) -> list[PersonOut]:
     stmt = select(Person).where(Person.is_deleted.is_(False), Person.merged_into_id.is_(None))
     if role:
@@ -217,6 +219,84 @@ def staff_suggestions(_: CurrentUser, db: Db) -> list[StaffSuggestion]:
     return sorted(out, key=lambda s: -s.seat_seconds)
 
 
+# --- O'xshash yuzlar (dublikat takliflari) -------------------------------------
+
+
+class DuplicatePair(BaseModel):
+    score: float
+    a: PersonOut  # birlashtirilsa qoladigan (taklif)
+    b: PersonOut
+
+
+class DuplicatesOut(BaseModel):
+    total: int
+    pairs: list[DuplicatePair]
+
+
+class PairIn(BaseModel):
+    a_id: int
+    b_id: int
+
+
+def _pair(a: int, b: int) -> tuple[int, int]:
+    return (a, b) if a < b else (b, a)
+
+
+def _distinct(db: Db) -> set[tuple[int, int]]:
+    return {(d.person_a_id, d.person_b_id) for d in db.scalars(select(PersonDistinct))}
+
+
+@router.get("/duplicates", response_model=DuplicatesOut)
+def duplicates(
+    _: CurrentUser,
+    db: Db,
+    min_score: Annotated[float, Query(ge=0.4, le=0.95)] = 0.5,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> DuplicatesOut:
+    """Yuzi o'xshash juftlar, "boshqa odam" deb belgilanganlarsiz. `min_score` ikki model
+    shkalasida; faqat SFace bo'lsa chegara `sface_shift` ga yuqori olinadi."""
+    ensemble = db.scalar(select(FaceEmbedding.id).where(FaceEmbedding.vector2.is_not(None))
+                         .limit(1)) is not None  # fmt: skip
+    if not ensemble:
+        min_score += repo.load_face_settings(db).sface_shift
+    skip = _distinct(db)
+    found = [x for x in similar_pairs(repo.load_gallery(db, ensemble=ensemble), min_score)
+             if (x[1], x[2]) not in skip]  # fmt: skip
+    top = found[:limit]
+    ids = {pid for _s, a, b in top for pid in (a, b)}
+    persons = {p.id: p for p in db.scalars(select(Person).where(Person.id.in_(ids)))}
+    counts = dict(db.execute(
+        select(FaceEmbedding.person_id, func.count())
+        .where(FaceEmbedding.person_id.in_(ids)).group_by(FaceEmbedding.person_id)
+    ).all())  # fmt: skip
+    photos = best_photos(db, list(ids))
+    out = {i: _out(db, p, counts.get(i, 0), photos) for i, p in persons.items()}
+
+    def rank(p: PersonOut) -> tuple:
+        """Asosiy: xodim, keyin ismi bor, keyin yuzi ko'p, keyin eskisi."""
+        return (p.role is PersonRole.guest, p.name.startswith("Mehmon"), -p.face_count, p.id)
+
+    pairs = []
+    for score, a, b in top:
+        main, other = sorted((out[a], out[b]), key=rank)
+        pairs.append(DuplicatePair(score=round(score, 3), a=main, b=other))
+    return DuplicatesOut(total=len(found), pairs=pairs)
+
+
+@router.post("/duplicates/distinct", status_code=204)
+def mark_distinct(body: PairIn, p: AdminUser, db: Db) -> None:
+    """Admin "boshqa-boshqa odam" dedi: juft qayta taklif qilinmaydi."""
+    if body.a_id == body.b_id:
+        raise HTTPException(422, "Ikki xil shaxs kerak")
+    _get(db, body.a_id)
+    _get(db, body.b_id)
+    a, b = _pair(body.a_id, body.b_id)
+    if db.get(PersonDistinct, (a, b)) is None:
+        db.add(PersonDistinct(person_a_id=a, person_b_id=b))
+        audit(db, p.user, "person_distinct", "person", a, {"other": b})
+        db.commit()
+
+
 @router.get("/{pid}", response_model=PersonDetail)
 def get_person(pid: int, _: CurrentUser, db: Db) -> PersonDetail:
     return _detail(db, _get(db, pid))
@@ -268,6 +348,16 @@ def merge_persons(pid: int, body: MergeIn, p: AdminUser, db: Db) -> PersonDetail
                        (SessionLink, SessionLink.person_id), (Event, Event.person_id)):  # fmt: skip
         r = db.execute(update(model).where(col.in_(ids)).values(person_id=target.id))
         moved[model.__tablename__] = r.rowcount
+    # manba "boshqa odam" deb belgilangan juftlar asosiy shaxsga o'tadi
+    marked = _distinct(db)
+    for a, b in marked:
+        if a not in ids and b not in ids:
+            continue
+        db.delete(db.get(PersonDistinct, (a, b)))
+        new = _pair(target.id if a in ids else a, target.id if b in ids else b)
+        if new[0] != new[1] and new not in marked:
+            db.add(PersonDistinct(person_a_id=new[0], person_b_id=new[1]))
+            marked = marked | {new}
     db.execute(update(Person).where(Person.merged_into_id.in_(ids))
                .values(merged_into_id=target.id))  # fmt: skip
     for s in sources:

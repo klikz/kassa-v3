@@ -72,3 +72,14 @@ def test_every_person_alerted_by_default():
     first = [g.observe("t1", "cam-general", 100 + i * 0.2) for i in range(40)]
     later = [g.observe("t2", "cam-general", 110 + i * 0.2) for i in range(40)]
     assert sum(d.alert for d in first) == 1 and sum(d.alert for d in later) == 1
+
+
+def test_static_object_needs_movement_on_single_camera():
+    g = AfterHoursGuard(AfterHoursConfig(min_visible_s=3, staff_grace_s=5))
+    ds = [g.observe("t1", "cam-k1-cashier", 100 + i * 0.2, moved=False) for i in range(60)]
+    assert not any(d.record or d.alert for d in ds)
+    # bir marta qimirlasa - tasdiq (birinchi ko'rinishdan hisoblanadi)
+    assert g.observe("t1", "cam-k1-cashier", 112.0, moved=True).record
+    # ikki kamerada ko'rinish harakatsiz ham tasdiq
+    g.observe("t2", "cam-general", 200.0, moved=False)
+    assert g.observe("t2", "cam-k1-cashier", 200.1, moved=False).record

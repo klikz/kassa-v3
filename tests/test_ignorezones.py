@@ -92,10 +92,12 @@ def test_motion_reference_points_skip_ignored_area():
     h = CameraHealth("cam", cfg())
     h.set_reference(BASE)
     h.set_ignore(tv)
-    xs = [k.pt[0] for k in h.ref.kp]
-    assert xs and max(xs) < 0.5 * h.ref.width
+    (ref,) = h.refs.values()
+    xs = [k.pt[0] for k in ref.kp]
+    assert xs and max(xs) < 0.5 * ref.width
     h.set_ignore(None)  # zona o'chirildi: nuqtalar butun kadrdan
-    assert max(k.pt[0] for k in h.ref.kp) > 0.5 * h.ref.width
+    (ref,) = h.refs.values()
+    assert max(k.pt[0] for k in ref.kp) > 0.5 * ref.width
 
 
 @requires_db

@@ -447,8 +447,15 @@ def join_views(events: list[dict]) -> list[dict]:
 # A desk event of one camera counts once the other camera saw the same kind on its desk (put; take or pass) starting
 # or ending within FUSE_S: one camera alone is fooled by its angle (on 2026-10-26 a customer's hand over the desk in
 # the cashier camera's picture stood a metre from it in the customer camera's, 130 of 198 customer puts). Each camera
-# names whose hand it sees, so the roles need not agree. Unconfirmed, an event waits this long (s) for the other.
+# names whose hand it sees; when the two name different roles, the customer camera's goes for both (it sees how far
+# the customer stands from the desk; the cashier camera, behind the desk, takes a customer a metre off for one at it).
+# Unconfirmed, an event waits this long (s) for the other.
 CONFIRM_WAIT_S = 5.0
+# The customer camera's customer standing farther than this (m, from the desk's edge, `who.edge`) has no hand on the
+# desk: a take or put named theirs is not kept. Overridden by `customer_reach_m` of the desk settings.
+REACH_M = 0.8
+# How far back (s) where each track stood is remembered: a put is found once its cells settled, a while after the hand.
+EDGE_KEEP_S = 2 * HAND_KEEP_S
 
 
 def _span(event: dict) -> tuple[float, float]:
@@ -462,6 +469,17 @@ def _span(event: dict) -> tuple[float, float]:
 
 def _family(kind: str) -> str:
     return "put" if kind == "desk_put" else "take"
+
+
+def _role(event: dict) -> str | None:
+    return event["from_role"] if event["kind"] == "desk_put" else event["to_role"]
+
+
+def _set_role(event: dict, role: str | None) -> None:
+    if event["kind"] == "desk_put":
+        event["from_role"] = role
+    else:
+        event["to_role"] = role
 
 
 # A track seen this many frames, mostly in the cashier's seat, stays the cashier while it leans out of it (handing
@@ -559,6 +577,7 @@ class CandidateWatch:
 
     def __init__(self, config: dict) -> None:
         self.config = config
+        self.reach_m = float(config.get("customer_reach_m", REACH_M))
         # What was found since the desk page was last told (`live_cells`: which desk cells), drained by the desk.
         self.fresh: list[dict] = []
         self.reset()
@@ -576,6 +595,8 @@ class CandidateWatch:
         self.desk_waiting: list[dict] = []
         # (side, track) -> [frames seen, frames in the cashier's seat]
         self.seated: dict[tuple[str, int], list[int]] = {}
+        # (side, track) -> [(tc, metres from the desk's edge)] of the last EDGE_KEEP_S
+        self.edges: dict[tuple[str, int], list[tuple[float, float]]] = {}
 
     def _cashiers(
         self, side: str, people: list[dict], seat, height: float, known: set[int]
@@ -611,6 +632,7 @@ class CandidateWatch:
         people = [person for person in record.get("people") or [] if person.get("id") is not None]
         height = float((record.get("wh") or [0, 0])[1])
         cashier = self._cashiers(side, people, seat, height, set(known_cashiers))
+        self._keep_edges(tc, side, people)
         customers = set(customer_tracks) - cashier
         self.meets_waiting += self.meets.step(tc, side, record, cashier, customers, anyone)
         self._judge_meets(tc)
@@ -621,6 +643,40 @@ class CandidateWatch:
         for event in self.passes.step(tc, side, record, roles):
             self._confirm(tc, side, event)
         self.found_cross += self.cross.step(tc, side, record, cashier, customers)
+
+    def _keep_edges(self, tc: float, side: str, people: list[dict]) -> None:
+        for person in people:
+            edge = (person.get("who") or {}).get("edge")
+            if edge is not None:
+                self.edges.setdefault((side, int(person["id"])), []).append((tc, float(edge)))
+        for key in [key for key in self.edges if key[0] == side]:
+            kept = [item for item in self.edges[key] if item[0] >= tc - EDGE_KEEP_S]
+            if kept:
+                self.edges[key] = kept
+            else:
+                del self.edges[key]
+
+    def _edge(self, side: str, track, start: float, end: float) -> float | None:
+        """How near (m) the track came to the desk's edge from `start` to `end`; None, not known."""
+        if track is None:
+            return None
+        seen = [
+            edge
+            for at, edge in self.edges.get((side, int(track)), [])
+            if start - HAND_BEFORE_S <= at <= end
+        ]
+        return min(seen) if seen else None
+
+    def _out_of_reach(self, side: str, event: dict) -> bool:
+        """The customer camera's customer named for a desk event stood too far from the desk to reach it."""
+        if side != "customer" or _role(event) != "customer":
+            return False
+        features = event["features"][side]
+        edge = self._edge(side, features.get("track"), *_span(event))
+        if edge is None:
+            return False
+        features["edge"] = round(edge, 2)
+        return edge > self.reach_m
 
     def _judge_meets(self, tc: float | None) -> None:
         """Meetings whose other camera's look is in (all of them when `tc` is None): kept unless the angle's."""
@@ -643,7 +699,10 @@ class CandidateWatch:
             )
 
     def _confirm(self, tc: float, side: str, event: dict) -> None:
-        """Keep `event` and the other camera's like it once both cameras saw it."""
+        """Keep `event` and the other camera's like it once both cameras saw it; the customer camera names whose."""
+        if self._out_of_reach(side, event):
+            # Not the customer's: the hand over the cells was someone else's in the picture only.
+            _set_role(event, None)
         item = {
             "event": event,
             "side": side,
@@ -658,6 +717,17 @@ class CandidateWatch:
                 continue
             other_start, other_end = _span(other["event"])
             if start <= other_end + FUSE_S and end >= other_start - FUSE_S:
+                mine, theirs = (item, other) if side == "customer" else (other, item)
+                role = _role(mine["event"])
+                if role is None:
+                    # The customer camera saw the change, nobody in reach: the other camera's role, unless customer.
+                    role = _role(theirs["event"])
+                    role = None if role == "customer" else role
+                    _set_role(mine["event"], role)
+                if role is None:
+                    continue
+                if _role(theirs["event"]) != role:
+                    _set_role(theirs["event"], role)
                 for found in (other, item):
                     if not found["kept"]:
                         found["kept"] = True

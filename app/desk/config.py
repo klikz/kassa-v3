@@ -30,6 +30,8 @@ class DeskSettings(BaseModel):
     min_session_s: float = Field(default=8.0, ge=0, le=600)  # hodisasiz qisqa turish tashlanadi
     customer_min_height: float = Field(default=0.35, ge=0, le=1)  # pol joyi noma'lum bo'lsa
     customer_near_m: float = Field(default=1.2, ge=0.1, le=5)  # stol chetidan shuncha yaqin: mijoz
+    # mijoz kamerasida mijoz stol chetidan shundan uzoq bo'lsa stoldagi narsaga qo'li yetmaydi
+    customer_reach_m: float = Field(default=0.8, ge=0.2, le=3)
     contact_ratio: float = Field(default=0.35, gt=0, le=2)  # qo'llar masofasi / yelka eni
     meet_min_s: float = Field(default=0.15, ge=0, le=5)
     meet_gap_s: float = Field(default=0.5, ge=0.05, le=5)

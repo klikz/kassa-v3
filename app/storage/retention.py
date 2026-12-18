@@ -47,10 +47,12 @@ def purge_db(db: Session, cfg: RetentionSettings, now: datetime | None = None) -
     out["samples"] = len(old)
     r = db.execute(delete(Track).where(Track.ended_at < now - timedelta(days=cfg.tracks_days)))
     out["tracks"] = r.rowcount or 0
-    # uzoq vaqt ko'rinmagan mehmonlarning yuz vektorlari (shaxsiy ma'lumot): sessiyalar qoladi
+    # uzoq vaqt ko'rinmagan mehmonlarning yuz vektorlari (shaxsiy ma'lumot): sessiyalar qoladi.
+    # Qo'lda yuklangan rasmlar o'chirilmaydi.
     lim = now - timedelta(days=cfg.guest_faces_days)
     guests = select(Person.id).where(Person.role == PersonRole.guest, Person.last_seen_at < lim)
-    faces = db.scalars(select(FaceEmbedding).where(FaceEmbedding.person_id.in_(guests))).all()
+    faces = db.scalars(select(FaceEmbedding).where(
+        FaceEmbedding.person_id.in_(guests), FaceEmbedding.source != "upload")).all()
     for f in faces:
         _unlink(f.image_path)
         db.delete(f)

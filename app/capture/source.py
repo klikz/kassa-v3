@@ -120,6 +120,11 @@ class StreamInfo:
 
 GPU_RETRY_S = 600.0  # GPU yo'li ishlamagan manbada shundan keyin yana sinab ko'riladi
 GPU_CODECS = {"h264", "hevc", "av1", "vp9"}  # NVDEC + scale_cuda yo'li sinalgan kodeklar
+# FFmpeg ba'zan uzilishdan keyin xato bermay osilib qoladi (jarayon tirik, kadr yo'q, RTSP
+# `-timeout` ham ishlamaydi: 2026-12-06 da kassir va umumiy kamera shunday to'xtab qolgan).
+# Shuncha vaqt kadr kelmasa jarayon o'ldiriladi va manba qayta ulanadi.
+STALL_FIRST_S = 30.0  # ulangandan keyin birinchi kadrgacha (GPU tayyorlanishi bilan)
+STALL_S = 15.0  # kadrlar orasida
 # to'liq diapazonli (0..255) YUV -> OpenCV kutadigan cheklangan (16..235 / 16..240) diapazon
 _Y = np.arange(256)
 _LUT_Y = np.clip(np.round(16 + _Y * 219 / 255), 0, 255).astype(np.uint8)
@@ -374,42 +379,77 @@ class VideoSource:
         size = w * h * 3 // 2 if gpu else w * h * 3
         cmd = ffmpeg_command(self.cfg, info, gpu)
         logger.debug("{}: {}", self.name, " ".join(redact_url(c) for c in cmd))
-        self._proc = subprocess.Popen(
+        proc = self._proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=size
         )
-        assert self._proc.stdout is not None
-        stdout = self._proc.stdout
-        while not self._stop.is_set():
-            buf = _read_exact(stdout, size)
-            if buf is None:
-                err = b""
-                if self._proc.stderr:
+        assert proc.stdout is not None
+        stdout = proc.stdout
+        # stderr fonda o'qiladi: aks holda xato xabarlari quvurni to'ldirib FFmpeg'ni to'xtatadi
+        err_tail = bytearray()
+        drain = threading.Thread(target=_drain, args=(proc.stderr, err_tail),
+                                 name=f"err:{self.name}", daemon=True)  # fmt: skip
+        drain.start()
+        last = [time.monotonic(), False]  # oxirgi kadr vaqti, kadr kelganmi
+        stalled = threading.Event()
+        done = threading.Event()
+
+        def watchdog() -> None:
+            while not done.wait(1.0):
+                limit = STALL_S if last[1] else STALL_FIRST_S
+                if time.monotonic() - last[0] > limit and proc.poll() is None:
+                    stalled.set()
+                    with contextlib.suppress(OSError):
+                        proc.kill()
+                    return
+
+        threading.Thread(target=watchdog, name=f"wd:{self.name}", daemon=True).start()
+        try:
+            while not self._stop.is_set():
+                buf = _read_exact(stdout, size)
+                if buf is None:
                     self._kill()
-                    err = self._proc.stderr.read() or b""
-                msg = redact_text(err.decode(errors="replace").strip())[-300:]
-                raise ConnectionError(msg or "oqim tugadi")
-            now = time.time()
-            if gpu:
-                img = nv12_to_bgr(buf, w, h, info.full_range)
-            else:
-                img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
-            frame = Frame(img, now, index, self.name)
-            index += 1
-            st = self.stats
-            st.connected = True
-            st.frames += 1
-            st.last_frame_at = now
-            st.last_error = None
-            st._fps_window.append(now)
-            if len(st._fps_window) > 50:
-                st._fps_window.pop(0)
-            if len(st._fps_window) > 1:
-                span = st._fps_window[-1] - st._fps_window[0]
-                st.fps = (len(st._fps_window) - 1) / span if span > 0 else 0.0
-            with self._lock:
-                self._frame = frame
-                self._lock.notify_all()
+                    drain.join(timeout=2)
+                    if stalled.is_set():
+                        limit = STALL_S if last[1] else STALL_FIRST_S
+                        raise ConnectionError(f"{limit:.0f} s kadr kelmadi, FFmpeg osilib qoldi")
+                    msg = redact_text(bytes(err_tail).decode(errors="replace").strip())[-300:]
+                    raise ConnectionError(msg or "oqim tugadi")
+                last[0], last[1] = time.monotonic(), True
+                now = time.time()
+                if gpu:
+                    img = nv12_to_bgr(buf, w, h, info.full_range)
+                else:
+                    img = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
+                frame = Frame(img, now, index, self.name)
+                index += 1
+                st = self.stats
+                st.connected = True
+                st.frames += 1
+                st.last_frame_at = now
+                st.last_error = None
+                st._fps_window.append(now)
+                if len(st._fps_window) > 50:
+                    st._fps_window.pop(0)
+                if len(st._fps_window) > 1:
+                    span = st._fps_window[-1] - st._fps_window[0]
+                    st.fps = (len(st._fps_window) - 1) / span if span > 0 else 0.0
+                with self._lock:
+                    self._frame = frame
+                    self._lock.notify_all()
+        finally:
+            done.set()
         return index
+
+
+def _drain(stream, tail: bytearray, keep: int = 4096) -> None:
+    """Oqimni oxirigacha o'qiydi, oxirgi `keep` baytini `tail`da saqlaydi."""
+    if stream is None:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        while chunk := stream.read1(4096):
+            tail += chunk
+            if len(tail) > keep:
+                del tail[:-keep]
 
 
 def _read_exact(stream, size: int) -> bytearray | None:

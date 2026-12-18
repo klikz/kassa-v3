@@ -11,7 +11,7 @@ TABLES = {
     "users", "persons", "face_embeddings", "appearance_samples", "sessions", "session_links",
     "tracks", "events", "event_reviews", "cameras", "zones", "floorplans", "calibrations",
     "label_samples",
-    "schedules", "holidays", "settings", "audit_log", "telegram_queue",
+    "schedules", "holidays", "settings", "audit_log", "telegram_queue", "person_distinct",
 }  # fmt: skip
 
 

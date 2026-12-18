@@ -91,7 +91,9 @@ def test_after_hours_stage_records_and_alerts(client):
                                "method": "YUZ", "conf": 0.9})  # fmt: skip
     stranger.data["session"] = {"sid": 7, "id": None}
     worker.data["session"] = {"sid": 8, "id": None}
-    for i in range(80):  # 8 s
+    for i in range(80):  # 8 s, ikkalasi yurib boradi
+        for t in (stranger, worker):
+            t.box = np.array([100 + i * 5, 50, 200 + i * 5, 300.0])
         st.process([("cam-general", frame, [stranger, worker])], 1000 + i * 0.1)
     with SessionLocal() as db:
         evs = db.query(Event).order_by(Event.id).all()
@@ -113,3 +115,28 @@ def test_after_hours_stage_records_and_alerts(client):
     for i in range(80):
         st2.process([("cam-general", frame, [_track(9)])], 2000 + i * 0.1)
     assert st2.stats == {"recorded": 0, "alerts": 0}
+
+
+def test_after_hours_stage_ignores_static_phantom():
+    """Tungi IR da odam deb olingan stol: qimirlamaydi, treki qayta ochiladi -> hodisa yo'q."""
+    from app.logic.schedule import Interval
+    from app.vision.afterhours import AfterHoursStage
+
+    st = AfterHoursStage(None, clock=lambda: datetime(2026, 11, 30, 23, 0))
+    st.weekly = [Interval(wd, time(9), time(18)) for wd in range(5)]
+    frame = np.zeros((360, 640, 3), np.uint8)
+    ts = 1000.0
+    for gid in range(20, 30):  # har biri 10 s ko'rinadi, keyin yangi raqam bilan qaytadi
+        t = _track(gid, gid=gid)
+        for i in range(100):
+            jitter = (i % 3) - 1  # Kalman ramkasining kichik tebranishi
+            t.box = np.array([100 + jitter, 50, 200 + jitter, 300.0])
+            st.process([("cam-k1-cashier", frame, [t])], ts)
+            ts += 0.1
+        ts += 2.0
+    assert st.stats == {"recorded": 0, "alerts": 0}
+    walker = _track(99, gid=99)  # haqiqiy odam: yurib kiradi
+    for i in range(50):
+        walker.box = np.array([100 + i * 6, 50, 200 + i * 6, 300.0])
+        st.process([("cam-k1-cashier", frame, [walker])], ts + i * 0.1)
+    assert st.stats["recorded"] == 1

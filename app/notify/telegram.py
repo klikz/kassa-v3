@@ -307,9 +307,11 @@ def enqueue(
     event_id: int | None = None,
     chats: list[TelegramChat] | None = None,
     force: bool = False,
+    delay_s: float = 0,
 ) -> list[TelegramMessage]:
     """Xabarni ruxsat berilgan har bir chat uchun navbatga qo'yadi
-    (commit chaqiruvchida). Xabar yuborish doim yoqilgan (ovozsiz rejim yo'q)."""
+    (commit chaqiruvchida). Xabar yuborish doim yoqilgan (ovozsiz rejim yo'q).
+    `delay_s`: rasm kutilayotganda xabar shuncha vaqt kutadi (`backfill_images`)."""
     out = []
     for chat in chats if chats is not None else target_chats(db):
         msg = TelegramMessage(
@@ -318,9 +320,74 @@ def enqueue(
             text=text[:4000],
             image_path=image_path,
         )
+        if delay_s:
+            msg.next_try_at = datetime.now(UTC) + timedelta(seconds=delay_s)
         db.add(msg)
         out.append(msg)
     return out
+
+
+# --- rasm to'ldirish (sessiyasiz hodisalar) -------------------------------------
+
+IMAGE_WAIT_S = 120  # MediaWorker rasmi shuncha vaqt kutiladi, keyin yozuvdan olinadi
+IMAGE_DELAY_S = 5  # rasm tayyorlanmagan xabar shuncha vaqt orqaga suriladi
+
+
+def _grab_event_frame(e: Any, m: TelegramMessage) -> bool:
+    """Oxirgi chora: kamera yozuvidan hodisa vaqtidagi kadrni olib, xabarga biriktiradi."""
+    from app.capture.recorder import grab_frame
+    from app.config import get_settings
+
+    if not e.camera_id:
+        return False
+    at = e.at if e.ended_at is None else e.at + (e.ended_at - e.at) / 2
+    data_dir = get_settings().data_dir
+    day = at.astimezone().strftime("%Y-%m-%d")
+    out = data_dir / "events" / day / f"tg-{m.id}.jpg"
+    try:
+        grab_frame(data_dir / "recordings" / e.camera_id, at, out)
+    except Exception as exc:  # noqa: BLE001 - yozuv yo'q: xabar rasmsiz ketadi
+        logger.debug("yozuvdan kadr olinmadi ({}): {}", e.camera_id, exc)
+        return False
+    m.image_path = str(out)
+    return True
+
+
+def backfill_images(db: Session) -> int:
+    """Rasmsiz alohida xabarlarni to'ldiradi: hodisa rasmi (kontur bilan) bo'lsa - qo'yadi;
+    rasm hali tayyorlanayotgan bo'lsa xabar biroz orqaga suriladi; oxirgi chora - yozuvdan
+    kadr olinadi. Zanjir xabarlari (sessiya) albomlarda ketgani uchun o'tkazib yuboriladi."""
+    from app.notify.sessionfeed import event_image
+    from app.storage.models import Event, EventStatus
+
+    now = datetime.now(UTC)
+    rows = db.scalars(
+        select(TelegramMessage)
+        .where(
+            TelegramMessage.status == TelegramStatus.queued,
+            TelegramMessage.session_id.is_(None),
+            TelegramMessage.image_path.is_(None),
+            TelegramMessage.event_id.is_not(None),
+            TelegramMessage.media_type.is_(None),
+        )
+        .limit(50)
+    ).all()
+    changed = 0
+    for m in rows:
+        e = db.get(Event, m.event_id)
+        if e is None:
+            continue
+        if e.image_path and Path(e.image_path).is_file():
+            m.image_path = event_image(e, None) or e.image_path
+            changed += 1
+        elif e.status is EventStatus.pending and (now - e.at).total_seconds() < IMAGE_WAIT_S:
+            m.next_try_at = max(m.next_try_at, now) + timedelta(seconds=IMAGE_DELAY_S)
+            changed += 1
+        elif _grab_event_frame(e, m):
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
 
 
 def _chain_order(m: TelegramMessage) -> tuple:
@@ -380,9 +447,32 @@ def _drop_video(m: TelegramMessage, why: str) -> bool:
     return True
 
 
+def _discard_videos(db: Session, paths: set[str]) -> int:
+    """Telegram uchun tayyorlangan sessiya videolari (video saqlash o'chiq bo'lsa): navbatda
+    shu faylni kutayotgan xabar qolmagan bo'lsa o'chiriladi. Faqat `clips/sessions/` ichidan."""
+    from app.config import get_settings
+
+    root = (get_settings().data_dir / "clips" / "sessions").resolve()
+    removed = 0
+    for path in paths:
+        p = Path(path).resolve()
+        if not p.is_relative_to(root) or db.scalar(select(TelegramMessage.id).where(
+                TelegramMessage.status == TelegramStatus.queued,
+                TelegramMessage.media_type == "video",
+                TelegramMessage.media_path == path).limit(1)) is not None:  # fmt: skip
+            continue
+        p.unlink(missing_ok=True)
+        removed += 1
+    return removed
+
+
 def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[str, int]:
     """Navbatdagi vaqti kelgan xabarlarni yuboradi."""
+    from app.storage.capture import load_capture
+
     cfg = load_settings(db)
+    keep_videos = load_capture(db).session_video
+    spent: set[str] = set()  # urinilgan video fayllari (video saqlash o'chiq bo'lsa tozalanadi)
     now = datetime.now(UTC)
     # har chatda faqat eng eski tugamagan zanjir yuboriladi (zanjir kaliti: ildiz xabar id si)
     chain = func.coalesce(TelegramMessage.reply_to_id, TelegramMessage.id)
@@ -440,6 +530,7 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
         if in_chain and m.media_type == "video":
             batch = _video_batch(m, rows, now, PER_MINUTE - recent[m.chat_id])
         handled.update(x.id for x in batch)
+        spent.update(x.media_path for x in batch if x.media_type == "video" and x.media_path)
         for x in batch:
             x.attempts += 1
         chat = (
@@ -500,6 +591,8 @@ def process_queue(db: Session, client: httpx.Client, limit: int = 20) -> dict[st
             break  # tarmoq yo'q: qolganlarini keyingi siklda
         db.commit()
     db.commit()
+    if not keep_videos and spent:
+        _discard_videos(db, spent)
     return stats
 
 
@@ -573,6 +666,7 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
                 except Exception as e:  # noqa: BLE001 - zanjir xatosi boshqa xabarlarni to'smasin
                     logger.error("sessiya zanjiri xatosi: {}", e)
                 with SessionLocal() as db:
+                    backfill_images(db)  # rasmsiz alohida xabarlarga rasm topilsin
                     st = process_queue(db, client)
                 if any(st.values()):
                     logger.info("Telegram: {}", st)

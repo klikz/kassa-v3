@@ -32,6 +32,8 @@ from app.notify.telegram import (
     process_queue,
 )
 from app.storage.audit import audit
+from app.storage.capture import SETTINGS_KEY as CAPTURE_KEY
+from app.storage.capture import CaptureSettings
 from app.storage.faces import bump_version, load_face_settings
 from app.storage.models import TelegramChat, TelegramChatStatus, TelegramMessage
 from app.storage.retention import SETTINGS_KEY as RETENTION_KEY
@@ -318,6 +320,22 @@ def get_retention(_: CurrentUser, db: Db) -> RetentionSettings:
 def put_retention(body: RetentionSettings, p: AdminUser, db: Db) -> RetentionSettings:
     put_setting(db, RETENTION_KEY, body)
     audit(db, p.user, "settings_retention", "settings", RETENTION_KEY, body.model_dump())
+    db.commit()
+    return body
+
+
+# --- Ma'lumot yig'ish va video saqlash ------------------------------------------
+
+
+@router.get("/capture", response_model=CaptureSettings)
+def get_capture(_: CurrentUser, db: Db) -> CaptureSettings:
+    return get_setting(db, CAPTURE_KEY, CaptureSettings)
+
+
+@router.put("/capture", response_model=CaptureSettings)
+def put_capture(body: CaptureSettings, p: AdminUser, db: Db) -> CaptureSettings:
+    put_setting(db, CAPTURE_KEY, body)
+    audit(db, p.user, "settings_capture", "settings", CAPTURE_KEY, body.model_dump())
     db.commit()
     return body
 

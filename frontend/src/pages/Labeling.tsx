@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '@/api/client'
 import { useIsAdmin } from '@/hooks/auth'
+import { useCapture } from '@/hooks/capture'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Loading, PageHeader } from '@/components/ui'
 
@@ -76,6 +77,7 @@ function SampleView({ s, onPick, busy, disabled }: { s: Sample; onPick: (l: stri
 }
 
 export default function Labeling() {
+  const cap = useCapture()
   const isAdmin = useIsAdmin()
   const qc = useQueryClient()
   const [tab, setTab] = useState<'unlabeled' | 'labeled'>('unlabeled')
@@ -113,6 +115,7 @@ export default function Labeling() {
     <>
       <PageHeader title="Rasm orqali belgilash" description="Qo'l kontaktida rasm avtomatik olinadi. Har rasmda nima bo'lganini belgilang - shu belgilar bilan model o'qitiladi. Maqsad har sinfga 200+." />
       <Progress stats={stats.data} />
+      {cap && !cap.label_images && <Alert>Rasm yig'ish Sozlamalarda o'chirilgan: yangi rasmlar kelmaydi. Oldingilari shu yerda qoladi.</Alert>}
       {save.error && <Alert tone="red">{save.error.message}</Alert>}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <Button variant={tab === 'unlabeled' ? 'primary' : 'secondary'} onClick={() => { setTab('unlabeled'); setOpen(null) }}>Belgilanmagan ({stats.data.unlabeled})</Button>

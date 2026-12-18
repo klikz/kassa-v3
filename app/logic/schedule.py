@@ -58,6 +58,10 @@ class AfterHoursConfig:
     # ogohlantirishlar orasidagi eng kam oraliq (0: har odamga alohida xabar, takror yo'q)
     cooldown_s: float = 0.0
     max_gap_s: float = 1.0  # shundan uzun uzilish "uzluksiz" ko'rinishni buzadi
+    # bitta kamerada tasdiq uchun ramka markazi kamida shuncha siljishi kerak (ramka balandligi
+    # ulushi): qimirlamaydigan narsa (tungi IR da stol, stul, kiyim) odam deb olinsa, treki
+    # uzilib-qayta ochilgani sari har gal yangi hodisa bo'lardi; haqiqiy odam xonaga yurib kiradi
+    min_move: float = 0.15
 
 
 @dataclass
@@ -69,6 +73,7 @@ class _Track:
     recorded: bool = False
     alerted: bool = False
     intruded: bool = False
+    moved: bool = False
 
 
 @dataclass
@@ -82,8 +87,9 @@ class Decision:
 class AfterHoursGuard:
     """Ishdan tashqari vaqtda ko'ringan odamlar bo'yicha qaror.
 
-    Soxta signalni kamaytirish: odam `min_visible_s` uzluksiz ko'rinishi yoki bir vaqtda
-    ikki xil kamerada ko'rinishi kerak (soya, chiroq, hasharot filtrlanadi).
+    Soxta signalni kamaytirish: odam `min_visible_s` uzluksiz ko'rinishi va qimirlagan bo'lishi
+    (`moved`: ramka `min_move` dan ko'p siljigan) yoki bir vaqtda ikki xil kamerada ko'rinishi
+    kerak (soya, chiroq, hasharot, odamga o'xshagan qo'zg'almas narsa filtrlanadi).
     Tasdiqlangan har odamga `staff_grace_s` dan keyin bitta ogohlantirish beriladi (xodim deb
     tanilgan bo'lsa ham: ishdan tashqari vaqtdagi hamma narsa yuboriladi, xabarda kimligi
     ko'rinadi). Xodim deb tanilmagani esa begona (`intruder`): unga sessiya ochiladi.
@@ -95,7 +101,9 @@ class AfterHoursGuard:
         self.tracks: dict[str, _Track] = {}
         self._last_alert: float | None = None
 
-    def observe(self, track_id: str, camera_id: str, ts: float, is_staff: bool = False) -> Decision:
+    def observe(
+        self, track_id: str, camera_id: str, ts: float, is_staff: bool = False, moved: bool = True
+    ) -> Decision:
         c = self.cfg
         tr = self.tracks.get(track_id)
         if tr is None or ts - tr.last_seen > c.max_gap_s:
@@ -103,14 +111,15 @@ class AfterHoursGuard:
             if track_id in self.tracks:  # uzilishdan keyin: holatni saqlab, vaqtni qayta boshlash
                 old = self.tracks[track_id]
                 tr.staff, tr.recorded, tr.alerted = old.staff, old.recorded, old.alerted
-                tr.intruded = old.intruded
+                tr.intruded, tr.moved = old.intruded, old.moved
             self.tracks[track_id] = tr
         tr.last_seen = ts
         tr.cameras[camera_id] = ts
         tr.staff = tr.staff or is_staff
+        tr.moved = tr.moved or moved
         d = Decision()
         multi = sum(1 for t in tr.cameras.values() if ts - t <= c.max_gap_s) >= 2
-        confirmed = multi or ts - tr.first_seen >= c.min_visible_s
+        confirmed = multi or (tr.moved and ts - tr.first_seen >= c.min_visible_s)
         if not confirmed:
             return d
         if not tr.recorded:

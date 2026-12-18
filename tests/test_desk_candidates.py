@@ -319,7 +319,7 @@ def test_a_desk_event_one_camera_alone_saw_is_not_kept():
             12.0,
             "cashier",
             desk("desk_put", "cashier", 11.0, 12.0),
-        ),  # seen by both, named apart: kept
+        ),  # seen by both, named apart: kept as the customer camera named it
         (12.5, "customer", desk("desk_put", "customer", 11.2, 12.5, "cashier")),
         (13.0, "customer", desk("desk_take", "customer", 12.0, 13.0)),  # a take is no put
         (30.0, "customer", desk("desk_put", "customer", 29.0, 30.0)),
@@ -334,9 +334,89 @@ def test_a_desk_event_one_camera_alone_saw_is_not_kept():
         watch.step(tc, side, {"people": []}, None, set())
     found = watch.take(40.0)
     assert [(item["kind"], item["views"], item["from_role"]) for item in found] == [
-        ("desk_put", ["cashier"], "customer"),
-        ("desk_put", ["customer"], "cashier"),
+        ("desk_put", ["cashier", "customer"], "cashier"),
     ]
+
+
+def _desk_take(side, start, end, role, track=7):
+    return {
+        "kind": "desk_take",
+        "start": start,
+        "end": end,
+        "from_role": None,
+        "to_role": role,
+        "views": [side],
+        "features": {side: {"cells": 1, "track": track}},
+    }
+
+
+def _run_takes(steps, config=None):
+    from types import SimpleNamespace
+
+    from app.desk.candidates import CandidateWatch
+
+    watch = CandidateWatch(config or {})
+    for tc, side, record, event in steps:
+        watch.passes = SimpleNamespace(step=lambda *args, event=event: [event] if event else [])
+        watch.step(tc, side, record, None, set())
+    return watch.take(40.0)
+
+
+def _standing(edge):
+    return {"people": [{"id": 7, "box": [0, 0, 10, 10], "kp": [], "who": {"edge": edge}}]}
+
+
+def test_the_customer_camera_names_whose_take_it_was():
+    # The cashier camera saw the customer's hand over the cells; the customer camera saw the cashier take.
+    found = _run_takes(
+        [
+            (2.0, "cashier", {"people": []}, _desk_take("cashier", 1.0, 2.0, "customer", track=3)),
+            (2.2, "customer", {"people": []}, _desk_take("customer", 1.1, 2.2, "cashier")),
+        ]
+    )
+    assert [(item["to_role"], item["views"]) for item in found] == [
+        ("cashier", ["cashier", "customer"])
+    ]
+
+
+def test_a_customer_out_of_reach_takes_nothing_off_the_desk():
+    far = _run_takes(
+        [
+            (1.0, "customer", _standing(1.5), None),
+            (2.0, "cashier", {"people": []}, _desk_take("cashier", 1.0, 2.0, "customer", track=3)),
+            (2.2, "customer", _standing(1.5), _desk_take("customer", 1.1, 2.2, "customer")),
+        ]
+    )
+    assert [item["to_role"] for item in far] == []
+    near = _run_takes(
+        [
+            (1.0, "customer", _standing(0.3), None),
+            (2.0, "cashier", {"people": []}, _desk_take("cashier", 1.0, 2.0, "customer", track=3)),
+            (2.2, "customer", _standing(0.3), _desk_take("customer", 1.1, 2.2, "customer")),
+        ]
+    )
+    assert [item["to_role"] for item in near] == ["customer"]
+    assert near[0]["features"]["customer"]["edge"] == 0.3
+    # The reach is a setting.
+    wide = _run_takes(
+        [
+            (1.0, "customer", _standing(1.5), None),
+            (2.0, "cashier", {"people": []}, _desk_take("cashier", 1.0, 2.0, "customer", track=3)),
+            (2.2, "customer", _standing(1.5), _desk_take("customer", 1.1, 2.2, "customer")),
+        ],
+        {"customer_reach_m": 2.0},
+    )
+    assert [item["to_role"] for item in wide] == ["customer"]
+
+
+def test_where_the_customer_stands_unknown_keeps_the_take():
+    found = _run_takes(
+        [
+            (2.0, "cashier", {"people": []}, _desk_take("cashier", 1.0, 2.0, "customer", track=3)),
+            (2.2, "customer", {"people": []}, _desk_take("customer", 1.1, 2.2, "customer")),
+        ]
+    )
+    assert [item["to_role"] for item in found] == ["customer"]
 
 
 def test_the_default_minimum_keeps_a_quick_hand_over():

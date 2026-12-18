@@ -9,6 +9,8 @@ doim bir kadrga tegishli (brauzerda alohida chizilsa kechikish farqi bo'ladi).
 from __future__ import annotations
 
 import time
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -52,15 +54,15 @@ def track_label(t) -> tuple[str, str]:
     return " · ".join(parts), method
 
 
-def _ascii(text: str) -> str:
-    # OpenCV shrifti faqat ASCII: o'zbekcha belgilar (o', g') allaqachon ASCII
-    return (
-        text.replace("·", "|")
-        .replace("ʻ", "'")
-        .replace("ʼ", "'")
-        .encode("ascii", "replace")
-        .decode()
-    )
+# OpenCV ning eski (Hershey) shrifti faqat ASCII: ismlar kirillcha, shuning uchun TrueType.
+# DejaVu da o'zbek kirill harflari (ў қ ғ ҳ) hammasi bor; o'rnatilgan "sans" da ҳ yo'q.
+FONT_FILE = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+FONT_PX = 14
+
+
+@lru_cache(maxsize=1)
+def _font() -> cv2.FontFace:
+    return cv2.FontFace(str(FONT_FILE) if FONT_FILE.is_file() else "sans")
 
 
 def render(frame: np.ndarray, tracks: list, width: int = 960) -> np.ndarray:
@@ -72,12 +74,11 @@ def render(frame: np.ndarray, tracks: list, width: int = 960) -> np.ndarray:
         color = COLORS.get(method, DEFAULT)
         thick = 2 if t.det_index >= 0 else 1
         cv2.rectangle(img, (x1, y1), (x2, y2), color, thick)
-        label = _ascii(text)
-        (tw, th), base = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
-        ty = max(y1, th + base + 4)
-        cv2.rectangle(img, (x1, ty - th - base - 4), (x1 + tw + 6, ty), color, -1)
-        cv2.putText(img, label, (x1 + 3, ty - base - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
-                    (20, 20, 20), 1, cv2.LINE_AA)  # fmt: skip
+        # (x, y) - boshlanish nuqtasiga nisbatan: y manfiy (asos chizig'idan tepasi)
+        _x, top, tw, th = cv2.getTextSize((0, 0), text, (0, 0), _font(), FONT_PX)
+        ty = max(y1, th + 4)
+        cv2.rectangle(img, (x1, ty - th - 4), (x1 + tw + 6, ty), color, -1)
+        cv2.putText(img, text, (x1 + 3, ty - th - 2 - top), (20, 20, 20), _font(), FONT_PX)
     return img
 
 

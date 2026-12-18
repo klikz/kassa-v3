@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime
 from typing import Any
 
@@ -252,12 +253,22 @@ def save_calibration(
     cal.image_size = list(body.image_size) if body.image_size else None
     db.flush()
     regenerate_auto_zones(db, fp, only_camera=camera_id)
+    _reset_move_reference(camera_id)
     audit(
         db, p.user, "calibration_save", "camera", camera_id,
         {"plane": plane.value, "error_m": round(res.error_m, 4), "points": len(body.image_points)},
     )  # fmt: skip
     db.commit()
     return _cal_out(cal, res)
+
+
+def _reset_move_reference(camera_id: str) -> None:
+    """Kamera qayta kalibrlandi (ehtimol joyi o'zgargan): surilish tayanchi qaytadan olinsin."""
+    from app.config import get_settings
+    from app.vision.healthstage import request_reset
+
+    with contextlib.suppress(OSError):
+        request_reset(get_settings().data_dir, camera_id)
 
 
 @router.delete("/calibrations/{camera_id}/{plane}", status_code=204)

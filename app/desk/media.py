@@ -75,6 +75,7 @@ class MediaWorker:
         on_ready: Callable[[Any, Any], None] | None = None,
         handclip: Any | None = None,  # HandClipModel
         clock: Callable[[], float] = time.time,
+        capture: Callable[[], Any] | None = None,  # () -> CaptureSettings
     ) -> None:
         self.Session = session_factory
         self.data_dir = Path(data_dir)
@@ -86,6 +87,11 @@ class MediaWorker:
         self.hoi = HoiSpool(self.data_dir)
         self.hoi_pruned = 0.0
         self.clock = clock
+        if capture is None:
+            from app.storage.capture import CaptureCache
+
+            capture = CaptureCache(session_factory).get
+        self.capture = capture
         self.jobs: list[Job] = []
 
     def add(self, job: Job) -> None:
@@ -145,13 +151,15 @@ class MediaWorker:
 
         job.tries += 1
         last = job.tries >= MAX_TRIES
-        image, marks, people, ready = self._image(job)
+        image, marks, people, ready, images = self._image(job)
         # `vision` xotirasida kadr qolmagan: endi kelmaydi, rasm yozuvdan olinadi
         if not ready and (last or self.clock() - job.end > KEEP_S):
-            image, marks = self._recorded_image(job)
+            image, marks, images = self._recorded_image(job)
             ready = image is not None
-        clips = self._clips(job)
-        complete = ready and len(clips) == len(job.cams)
+        cap = self.capture()
+        # video saqlash o'chiq: hodisada faqat rasm qoladi, klip kutilmaydi
+        clips = self._clips(job) if cap.session_video else {}
+        complete = ready and (not cap.session_video or len(clips) == len(job.cams))
         if not complete and not last:
             job.due = self.clock() + RETRY_S
             return False
@@ -175,12 +183,14 @@ class MediaWorker:
                 e.clip_path = clips.get(main or "") or next(iter(clips.values()))
             if marks:
                 data["focus"] = marks
+            if images:
+                data["images"] = images
             e.data = data
             e.image_path = image
             e.status = EventStatus.confirmed
             if verdict is not None:
                 self._apply_clip(e, verdict)
-            self._label(db, e, samples)
+            self._label(db, e, samples, cap)
             if self.on_ready is not None:
                 self.on_ready(db, e)
             db.commit()
@@ -208,12 +218,12 @@ class MediaWorker:
             out.append((int(p["id"]), role, k))
         return out, rec
 
-    def _image(self, job: Job) -> tuple[str | None, list, dict, bool]:
-        """(rasm yo'li, kontur, kameralar bo'yicha kadrlar, hammasi topildimi)."""
+    def _image(self, job: Job) -> tuple[str | None, list, dict, bool, dict]:
+        """(asosiy rasm, uning konturi, kameralar bo'yicha kadrlar, topildimi, har tomon rasmi)."""
         people: dict[str, list] = {}
         found: dict[str, tuple[float, Path]] = {}
         mid = (job.start + job.end) / 2
-        for side in job.views or list(job.cams):
+        for side in dict.fromkeys((*job.views, *job.cams)):
             cam = job.cams.get(side)
             hit = nearest(self.frames_root, cam, mid) if cam else None
             if hit is not None:
@@ -228,13 +238,19 @@ class MediaWorker:
                 items.append((hit[0], hit[1], who))
             people[side] = items
         if not found:
-            return None, [], people, False
-        side = next(s for s in (*job.views, *job.cams) if s in found)
-        at, src = found[side]
-        out = self._image_path(job)
-        shutil.copyfile(src, out)
-        marks = self._focus(job, side, at, out)
-        return str(out), marks, people, True
+            return None, [], people, False, {}
+        images = {}
+        for side, (at, src) in found.items():
+            out = self._image_path(job)
+            shutil.copyfile(src, out)
+            images[side] = self._side_image(job, side, at, out)
+        main = images[next(iter(found))]
+        return main["path"], main["focus"], people, True, images
+
+    def _side_image(self, job: Job, side: str, at: float, out: Path) -> dict:
+        """Bir tomon rasmi: yo'li, kamerasi, konturi (sahifa har kamerasini ko'rsatadi)."""
+        focus = self._focus(job, side, at, out)
+        return {"path": str(out), "camera": job.cams[side], "focus": focus}
 
     def _image_path(self, job: Job) -> Path:
         day = datetime.fromtimestamp(job.start).strftime("%Y-%m-%d")
@@ -242,23 +258,27 @@ class MediaWorker:
         out.parent.mkdir(parents=True, exist_ok=True)
         return out
 
-    def _recorded_image(self, job: Job) -> tuple[str | None, list]:
-        """Hodisa o'rtasidagi kadr kamera yozuvidan, uni ko'rgan kameradan boshlab."""
+    def _recorded_image(self, job: Job) -> tuple[str | None, list, dict]:
+        """Hodisa o'rtasidagi kadr har kamera yozuvidan; asosiysi uni ko'rgan kameradan."""
         from app.capture.recorder import grab_frame
 
         mid = (job.start + job.end) / 2
-        out = self._image_path(job)
+        images = {}
         for side in dict.fromkeys((*job.views, *job.cams)):
             cam = job.cams.get(side)
             if cam is None:
                 continue
+            out = self._image_path(job)
             try:
                 grab_frame(self.data_dir / "recordings" / cam, datetime.fromtimestamp(mid), out)
             except Exception as e:  # noqa: BLE001 - segment hali yopilmagan bo'lishi mumkin
                 logger.debug("yozuvdan kadr olinmadi ({}): {}", cam, e)
                 continue
-            return str(out), self._focus(job, side, mid, out)
-        return None, []
+            images[side] = self._side_image(job, side, mid, out)
+        if not images:
+            return None, [], {}
+        main = next(iter(images.values()))
+        return main["path"], main["focus"], images
 
     def _focus(self, job: Job, side: str, at: float, image: Path) -> list:
         try:
@@ -360,13 +380,17 @@ class MediaWorker:
         except OSError as e:
             logger.warning("HOI so'rovi yozilmadi: {}", e)
 
-    def _label(self, db, e, samples: list[tuple[str, dict]]) -> None:
+    def _label(self, db, e, samples: list[tuple[str, dict]], cap) -> None:
         from app.storage.videosamples import add_video_sample
         from app.vision.labelcapture import save_samples
 
+        if not (cap.label_images or cap.staged_videos):
+            return
         try:
             with db.begin_nested():
-                save_samples(db, e, samples)
-                add_video_sample(db, e)
+                if cap.label_images:
+                    save_samples(db, e, samples)
+                if cap.staged_videos:
+                    add_video_sample(db, e)
         except Exception as ex:  # noqa: BLE001 - namuna saqlanmasa ham hodisa yoziladi
             logger.warning("o'qitish namunasi saqlanmadi: {}", ex)

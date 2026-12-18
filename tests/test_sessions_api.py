@@ -55,7 +55,8 @@ def _seed(tmp_path):
                   person_id=ali.id),
             Event(type=EventType.desk_take, at=s1.started_at + timedelta(minutes=5),
                   session_id=s1.id, person_id=ali.id, confidence=0.9,
-                  camera_id="cam-k1-cashier", image_path=str(img)),
+                  camera_id="cam-k1-cashier", image_path=str(img),
+                  data={"images": {"customer": {"path": str(img), "camera": "cam-k1-customer"}}}),
         ])  # fmt: skip
         db.commit()
         return ali.id, s1.id, s2.id
@@ -92,6 +93,8 @@ def test_sessions_and_events_api(client: Client, tmp_path, monkeypatch):
     eid = ev["items"][0]["id"]
     assert ev["items"][0]["has_image"]
     assert client.get(f"/api/events/{eid}/image").status_code == 200
+    assert client.get(f"/api/events/{eid}/image/customer").status_code == 200
+    assert client.get(f"/api/events/{eid}/image/cashier").status_code == 404
     assert client.get(f"/api/events/{eid}/clip").status_code == 404
     r = client.post(f"/api/events/{eid}/review", json={"correct": False, "comment": "soya"})
     assert r.json()["status"] == "rejected" and r.json()["review"]["user"] == "admin"

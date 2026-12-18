@@ -221,15 +221,30 @@ def prune_idle(recordings: Path, activity: list[tuple[datetime, datetime]], *,
     return removed
 
 
-def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
-                       ) -> list[tuple[datetime, datetime]]:  # fmt: skip
+def activity_intervals(
+    db, since_utc: datetime, open_max_h: float = 12, *, session_video: bool = True,
+    telegram_video: bool = False, render_grace_s: float = 1800,
+) -> list[tuple[datetime, datetime]]:  # fmt: skip
     """Bazadan videosi saqlanadigan oraliqlar (mahalliy vaqtga o'tkazilgan, tz siz): sessiyalar,
     sahnalashtirilgan yozuvlar (yaroqsizlari hisobga olinmaydi) va sessiyasiz qolgan (rad
     etilmagan) hodisalar. Tugamagan sessiya va yozuv hozirgacha deb olinadi, lekin `open_max_h`
-    dan eski tugamaganlari (jarayon to'xtab yopilmay qolganlar) hisobga olinmaydi."""
-    from sqlalchemy import and_, or_, select
+    dan eski tugamaganlari (jarayon to'xtab yopilmay qolganlar) hisobga olinmaydi.
 
-    from app.storage.models import Event, EventStatus, EventType, PersonSession, StagedTake
+    `session_video=False` (Sozlamalar → video saqlash o'chiq): faqat sahnalashtirilgan yozuvlar
+    qoladi. `telegram_video` bo'lsa Telegram videosi hali tayyorlanmagan sessiyalar ham qoladi:
+    ochiq, `render_grace_s` ichida yopilgan (navbatga hali tushmagan) yoki navbatda video
+    topshirig'i bor sessiyalar."""
+    from sqlalchemy import and_, exists, or_, select
+
+    from app.storage.models import (
+        Event,
+        EventStatus,
+        EventType,
+        PersonSession,
+        StagedTake,
+        TelegramMessage,
+        TelegramStatus,
+    )
 
     now = datetime.now().astimezone()
     open_from = now - timedelta(hours=open_max_h)
@@ -237,13 +252,29 @@ def activity_intervals(db, since_utc: datetime, open_max_h: float = 12
     def local(d: datetime | None) -> datetime:
         return (d or now).astimezone().replace(tzinfo=None)
 
+    def recent(a, b):
+        return or_(b >= since_utc, and_(b.is_(None), a >= open_from))
+
     out = []
-    for a, b, extra in ((PersonSession.started_at, PersonSession.ended_at, True),
-                        (StagedTake.started_at, StagedTake.ended_at,
-                         StagedTake.valid.is_(True))):  # fmt: skip
-        cond = and_(or_(b >= since_utc, and_(b.is_(None), a >= open_from)), extra)
-        rows = db.execute(select(a, b).where(cond)).all()
+    a, b = StagedTake.started_at, StagedTake.ended_at
+    rows = db.execute(select(a, b).where(recent(a, b), StagedTake.valid.is_(True))).all()
+    out += [(local(x), local(y)) for x, y in rows]
+    a, b = PersonSession.started_at, PersonSession.ended_at
+    if session_video:
+        rows = db.execute(select(a, b).where(recent(a, b))).all()
         out += [(local(x), local(y)) for x, y in rows]
+    else:
+        if telegram_video:
+            pending = exists().where(
+                TelegramMessage.session_id == PersonSession.id,
+                TelegramMessage.media_type == "render",
+                TelegramMessage.status == TelegramStatus.queued,
+            )  # fmt: skip
+            fresh = now - timedelta(seconds=render_grace_s)
+            cond = or_(and_(b.is_(None), a >= open_from), b >= fresh, pending)
+            rows = db.execute(select(a, b).where(recent(a, b), cond)).all()
+            out += [(local(x), local(y)) for x, y in rows]
+        return out
     # sessiyasiz hodisa (eshik yoki kalibrovka yo'q, egasi kuzatilmagan)
     visit_types = [t for t in EventType if not t.value.startswith(("session_", "camera_"))]
     rows = db.execute(
@@ -438,10 +469,19 @@ def main() -> None:  # pragma: no cover - systemd orqali ishlaydi
             from app.storage.settings import get_setting as _gs
 
             try:
-                since = datetime.now() - timedelta(hours=6)
+                from app.notify.telegram import load_settings as _tg
+                from app.storage.capture import load_capture
+
                 with SessionLocal() as db:
                     margin = _gs(db, RKEY, RS).session_margin_s
-                    act = activity_intervals(db, since.astimezone() - timedelta(hours=1))
+                    cap, tg = load_capture(db), _tg(db)
+                    # video saqlash o'chiq: Telegram videosi tayyorlangan sessiyalar ham
+                    # o'chishi uchun oyna kengroq
+                    since = datetime.now() - timedelta(hours=6 if cap.session_video else 24)
+                    act = activity_intervals(
+                        db, since.astimezone() - timedelta(hours=1),
+                        session_video=cap.session_video,
+                        telegram_video=tg.session_feed and tg.send_video)  # fmt: skip
                 pins = pinned_intervals(get_redis())
                 n = 0
                 if pins is not None:

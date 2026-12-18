@@ -13,7 +13,15 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.storage.models import Camera, Event, EventType, Person, PersonRole, PersonSession
+from app.storage.models import (
+    Camera,
+    Event,
+    EventStatus,
+    EventType,
+    Person,
+    PersonRole,
+    PersonSession,
+)
 
 TITLES: dict[str, tuple[str, str]] = {
     "after_hours": ("🚨", "Ishdan tashqari vaqtda xonada odam"),
@@ -167,10 +175,13 @@ def event_text(
     return "\n".join(lines)
 
 
+IMAGE_DELAY_S = 5.0  # rasm kelmaganda xabar shuncha vaqt kutadi (notifier to'ldiradi)
+
+
 def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
     """Hodisani ruxsat berilgan chatlarga navbatga qo'yadi (commit chaqiruvchida).
     Qaytaradi: navbatga qo'yilgan xabarlar soni."""
-    from app.notify.sessionfeed import FEED_TYPES
+    from app.notify.sessionfeed import FEED_TYPES, event_image
     from app.notify.telegram import enqueue, load_settings
 
     cfg = load_settings(db)
@@ -186,7 +197,14 @@ def notify_event(db: Session, e: Event, *, recovered: bool = False) -> int:
         if not orphan(e):
             return 0
         text += "\nℹ️ Mijoz sessiyasi yo'q: alohida xabar"
-    msgs = enqueue(db, text, image_path=None if recovered else e.image_path, event_id=e.id)
+    image = None if recovered else e.image_path
+    if image:
+        image = event_image(e, None) or image  # kontur bilan chizilgan nusxa
+    delay = 0.0
+    if image is None and e.status is EventStatus.pending:
+        # rasmni MediaWorker tayyorlamoqda: xabar biroz kutadi, notifier keyin to'ldiradi
+        delay = IMAGE_DELAY_S
+    msgs = enqueue(db, text, image_path=image, event_id=e.id, delay_s=delay)
     return len(msgs)
 
 

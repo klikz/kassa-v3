@@ -8,8 +8,9 @@ import {
 } from '@/api/client'
 import { SessionPhoto } from '@/components/SessionPhoto'
 import { useIsAdmin } from '@/hooks/auth'
+import { useCapture } from '@/hooks/capture'
 import { fmtDate } from '@/lib/utils'
-import { Alert, Badge, Card, ErrorState, Loading, PageHeader } from '@/components/ui'
+import { Alert, Badge, Card, ErrorState, Loading, Modal, PageHeader } from '@/components/ui'
 
 const btn = 'rounded border px-2 py-0.5 text-xs hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800'
 const clock = (at: string) => new Date(at).toLocaleTimeString('uz', { hour12: false })
@@ -53,7 +54,63 @@ function Missed({ sid, at }: { sid: number; at: () => string | null }) {
   )
 }
 
+// Hodisa rasmlari: har kameradan (kassir va mijoz yuziga qaragan) bittadan; eski hodisalarda bitta rasm
+const SIDES = [['cashier', 'Kassir kamerasi'], ['customer', 'Mijoz kamerasi']] as const
+type Shot = { src: string; label: string }
+
+function eventShots(e: EventRow): Shot[] {
+  const images = (e.data?.images ?? {}) as Record<string, { camera?: string }>
+  const shots = SIDES.filter(([side]) => images[side]).map(([side, label]) => ({
+    src: `/api/events/${e.id}/image/${side}`, label: images[side].camera ? `${label} · ${images[side].camera}` : label,
+  }))
+  if (shots.length) return shots
+  return e.has_image ? [{ src: `/api/events/${e.id}/image`, label: e.camera_id ?? '' }] : []
+}
+
+function EventPhotos({ s, videoOff }: { s: SessionDetailT; videoOff: boolean }) {
+  const shots = s.events.map((e) => ({ e, shots: eventShots(e) })).filter((x) => x.shots.length > 0)
+  const [open, setOpen] = useState<EventRow | null>(null)
+  if (!videoOff && shots.length === 0) return null
+  return (
+    <Card className="p-5 lg:col-span-3">
+      <h2 className="mb-1 font-semibold">Hodisa rasmlari</h2>
+      {videoOff && <p className="mb-3 text-xs text-zinc-500">Sessiyalar videosini saqlash o'chirilgan (Sozlamalar): hodisalardan faqat rasm qoladi.</p>}
+      {shots.length === 0 ? <p className="text-sm text-zinc-500">Bu sessiyada rasmli hodisa yo'q.</p> : (
+        <div className="mt-2 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {shots.map(({ e, shots: pics }) => (
+            <button key={e.id} type="button" onClick={() => setOpen(e)} className="text-left">
+              <div className={`grid gap-1 ${pics.length > 1 ? 'grid-cols-2' : ''}`}>
+                {pics.map((p) => (
+                  <figure key={p.src}>
+                    <img src={p.src} alt="" loading="lazy" className="aspect-video w-full rounded bg-zinc-100 object-cover dark:bg-zinc-800" />
+                    <figcaption className="truncate text-[11px] text-zinc-500">{p.label}</figcaption>
+                  </figure>
+                ))}
+              </div>
+              <div className="mt-1 text-xs"><span className="text-zinc-500">{clock(e.at)}</span> {eventTypeLabel[e.type]}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {open && (
+        <Modal open onClose={() => setOpen(null)} title={`${eventTypeLabel[open.type]} · ${clock(open.at)}`}>
+          <div className={`grid gap-3 ${eventShots(open).length > 1 ? 'md:grid-cols-2' : ''}`}>
+            {eventShots(open).map((p) => (
+              <figure key={p.src}>
+                <img src={p.src} alt="" className="w-full rounded bg-zinc-100 object-contain dark:bg-zinc-800" />
+                <figcaption className="mt-1 text-xs text-zinc-500">{p.label}</figcaption>
+              </figure>
+            ))}
+          </div>
+          <div className="mt-3 flex justify-end"><Link className="text-sm text-sky-600 hover:underline" to={`/events/${open.id}`}>Hodisani ochish</Link></div>
+        </Modal>
+      )}
+    </Card>
+  )
+}
+
 function VideoCard({ s }: { s: SessionDetailT }) {
+  const cap = useCapture()
   const vq = useQuery({ queryKey: ['session-videos', s.id], queryFn: () => api<SessionVideoT[]>(`/api/sessions/${s.id}/videos`), refetchInterval: 15000 })
   const [sel, setSel] = useState<string | null>(null)
   const ref = useRef<HTMLVideoElement>(null)
@@ -79,7 +136,10 @@ function VideoCard({ s }: { s: SessionDetailT }) {
   }
   const now = () => (t0 !== null && ref.current ? new Date(t0 + ref.current.currentTime * 1000).toISOString() : null)
   const rate = (r: number) => { if (ref.current) ref.current.playbackRate = r }
+  // eski videosi bor sessiyada video ko'rinaveradi
+  if (cap && !cap.session_video && !vq.isPending && vids.length === 0) return <EventPhotos s={s} videoOff />
   return (
+    <>
     <Card className="p-5 lg:col-span-3">
       <h2 className="mb-3 font-semibold">Videolar</h2>
       {vq.isPending ? <p className="text-sm text-zinc-500">Yuklanmoqda…</p> : !cur ? (
@@ -123,6 +183,8 @@ function VideoCard({ s }: { s: SessionDetailT }) {
         </div>
       )}
     </Card>
+    <EventPhotos s={s} videoOff={false} />
+    </>
   )
 }
 

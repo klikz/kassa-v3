@@ -3,11 +3,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Merge } from 'lucide-react'
 import { api, personPath, personRoleLabel, type Person, type PersonDetail, type PersonRole } from '@/api/client'
+import { DuplicatePairs } from '@/components/DuplicatePairs'
 import { FaceThumb } from '@/components/FaceThumb'
 import { PhotoModal } from '@/components/PhotoModal'
 import { useIsAdmin } from '@/hooks/auth'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, Modal, PageHeader, Select } from '@/components/ui'
+
+// raqamlar son sifatida: "Mehmon 2" "Mehmon 10" dan oldin
+const byName = new Intl.Collator('uz', { numeric: true, sensitivity: 'base' })
+
+// API ruxsat etgan eng katta son: ro'yxatda hamma shaxs ko'rinsin
+const LIST_LIMIT = 5000
 
 const ROLE_FILTERS: { value: string; label: string; roles: PersonRole[] }[] = [
   { value: '', label: 'Hammasi', roles: [] },
@@ -20,14 +27,16 @@ export default function Persons() {
   const [params, setParams] = useSearchParams()
   const role = params.get('role') ?? ''
   const q = params.get('q') ?? ''
+  const dup = params.get('view') === 'dup'
   const [selected, setSelected] = useState<number[]>([])
   const [merging, setMerging] = useState(false)
   const [preview, setPreview] = useState<Person | null>(null)
   const roles = ROLE_FILTERS.find((r) => r.value === role)?.roles ?? []
-  const query = new URLSearchParams()
+  const query = new URLSearchParams({ limit: String(LIST_LIMIT) })
   roles.forEach((r) => query.append('role', r))
   if (q) query.set('q', q)
   const list = useQuery({ queryKey: ['persons', role, q], queryFn: () => api<Person[]>(`/api/persons?${query}`) })
+  const rows = [...(list.data ?? [])].sort((a, b) => byName.compare(a.name, b.name))
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(params)
     if (v) n.set(k, v)
@@ -35,7 +44,7 @@ export default function Persons() {
     setParams(n, { replace: true })
   }
   const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
-  const chosen = list.data?.filter((p) => selected.includes(p.id)) ?? []
+  const chosen = rows.filter((p) => selected.includes(p.id))
 
   return (
     <>
@@ -48,12 +57,22 @@ export default function Persons() {
           </Button>
         )}
       />
+      <div className="mb-3 flex gap-2">
+        <Button variant={dup ? 'secondary' : 'primary'} onClick={() => set('view', '')}>Ro'yxat</Button>
+        <Button variant={dup ? 'primary' : 'secondary'} onClick={() => { setSelected([]); set('view', 'dup') }}>O'xshash yuzlar</Button>
+      </div>
+      {dup ? <DuplicatePairs /> : <>
       <div className="mb-3 flex flex-wrap gap-2">
         <Select className="w-44" value={role} onChange={(e) => set('role', e.target.value)}>
           {ROLE_FILTERS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
         </Select>
         <Input className="w-64" placeholder="Ism yoki izoh bo'yicha qidirish" defaultValue={q}
           onChange={(e) => set('q', e.target.value.trim())} />
+        {list.data && (
+          <span className="self-center text-sm text-zinc-500">
+            {rows.length} ta shaxs{rows.length === LIST_LIMIT && " (ro'yxat to'liq emas, qidiruvdan foydalaning)"}
+          </span>
+        )}
       </div>
       <Card className="flex flex-1 flex-col overflow-x-auto">
         {list.isPending ? (
@@ -76,7 +95,7 @@ export default function Persons() {
               </tr>
             </thead>
             <tbody>
-              {list.data.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id} className="border-b border-zinc-100 last:border-0 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
                   {isAdmin && (
                     <td className="px-4 py-2">
@@ -101,6 +120,7 @@ export default function Persons() {
           </table>
         )}
       </Card>
+      </>}
       {preview && <PhotoModal person={preview} onClose={() => setPreview(null)} />}
       {merging && <MergeModal persons={chosen} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setSelected([]) }} />}
     </>

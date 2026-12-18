@@ -171,6 +171,20 @@ class Person(TimestampMixin, Base):
     faces: Mapped[list[FaceEmbedding]] = relationship(back_populates="person")
 
 
+class PersonDistinct(TimestampMixin, Base):
+    """Admin "boshqa-boshqa odam" degan juft (`person_a_id` < `person_b_id`): qayta taklif
+    qilinmaydi."""
+
+    __tablename__ = "person_distinct"
+
+    person_a_id: Mapped[int] = mapped_column(
+        ForeignKey("persons.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_b_id: Mapped[int] = mapped_column(
+        ForeignKey("persons.id", ondelete="CASCADE"), primary_key=True
+    )
+
+
 class FaceEmbedding(TimestampMixin, Base):
     __tablename__ = "face_embeddings"
 

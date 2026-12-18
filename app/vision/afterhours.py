@@ -3,7 +3,9 @@
 Jadval va bayramlar bazadan 60 s da bir o'qiladi. Ish vaqtidan tashqarida har ko'ringan odam
 `AfterHoursGuard` ga beriladi: kalit umumiy trek (bir odamni ko'rgan kameralar birga) yoki
 kamera treki. Tasdiqlangach (3 s uzluksiz yoki 2 kamera) hodisa darhol yoziladi (ramka
-chizilgan kadr bilan); 5 s dan keyin har odamga Telegram ogohlantirish, xodim bo'lsa ham
+chizilgan kadr bilan). Bitta kamerada tasdiq uchun ramka qimirlagan bo'lishi kerak
+(`min_move`): tungi IR da odam deb olingan stol yoki stul treki uzilib-qayta ochilgani sari
+yangi hodisa bermaydi. 5 s dan keyin har odamga Telegram ogohlantirish, xodim bo'lsa ham
 (xabarda kimligi). Xodim = yuz bo'yicha (yoki sessiyasi orqali) kassir/kassa xodimi deb
 tanilgan. Xodim deb tanilmagan odamga sessiya yaratiladi (`activator` =
 `SessionStage.activate`): uning zanjiri (rasmlar, video) sessiya tugagach yuboriladi.
@@ -51,6 +53,8 @@ class AfterHoursStage:
         self.resolver = resolver or (lambda pid: pid)
         self.activator = activator
         self.seen_at: dict[str, float] = {}  # kalit -> hodisa yozilgan vaqt
+        # (kalit, kamera) -> (birinchi ramka markazi x, y, oxirgi ko'rilgan vaqt)
+        self.origin: dict[tuple[str, str], tuple[float, float, float]] = {}
         self.models = models or {}
         self.guard = AfterHoursGuard(cfg)
         self.clock = clock or (lambda: datetime.now().astimezone())
@@ -87,7 +91,7 @@ class AfterHoursStage:
                 if t.det_index < 0:
                     continue
                 key = track_key(cam, t)
-                d = self.guard.observe(key, cam, ts, is_staff(t))
+                d = self.guard.observe(key, cam, ts, is_staff(t), self._moved(key, cam, t, ts))
                 if d.record:
                     self._record(key, cam, frame, t, ts, d.reason)
                 if d.intruder:  # xabardan oldin: unda sessiya raqami bo'lsin
@@ -95,6 +99,19 @@ class AfterHoursStage:
                 if d.alert:
                     self._alert(key, cam, frame, t, ts, d.reason)
         self.guard.forget_older_than(ts)
+        for k in [k for k, v in self.origin.items() if ts - v[2] > 60.0]:
+            del self.origin[k]
+
+    def _moved(self, key: str, cam: str, t, ts: float) -> bool:
+        """Ramka markazi shu kameradagi birinchi joyidan `min_move` x balandlik siljidimi."""
+        x1, y1, x2, y2 = (float(v) for v in t.box[:4])
+        cx, cy, h = (x1 + x2) / 2, (y1 + y2) / 2, max(y2 - y1, 1.0)
+        o = self.origin.get((key, cam))
+        if o is None:
+            self.origin[(key, cam)] = (cx, cy, ts)
+            return False
+        self.origin[(key, cam)] = (o[0], o[1], ts)
+        return ((cx - o[0]) ** 2 + (cy - o[1]) ** 2) ** 0.5 >= self.guard.cfg.min_move * h
 
     def _snapshot(self, frame: np.ndarray, t) -> str | None:
         from app.config import get_settings
@@ -174,6 +191,8 @@ class AfterHoursStage:
                 if pid and not e.person_id:  # tasdiqdan keyin tanilgan bo'lsa
                     e.person_id = pid
                     e.methods, e.confidence = [p["method"]], float(p.get("conf") or 0.0)
+                if not e.image_path:  # hodisa kadri saqlanmagan bo'lsa: shu kadrdan
+                    e.image_path = self._snapshot(frame, t)
                 e.data = {**(e.data or {}), "alerted": True, "alert_reason": reason}
                 notify_event(db, e)
                 db.commit()

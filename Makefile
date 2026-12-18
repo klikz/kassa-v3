@@ -5,11 +5,13 @@
 #   make status | restart | logs
 #   make autostart - tizim yonganda o'zi ishga tushsin (autostart-off: bekor qilish)
 # Faqat ba'zi xizmatlar: make start SERVICES="web notifier"
+#   make push   - barcha o'zgarishlarni commit qilib GitHub'ga yuklash (default comment: ".")
+#   make update - GitHub'dan oxirgi versiyani PC'ga yuklab olish
 
 SERVICES ?= web vision desk recorder notifier
 export SERVICES
 
-.PHONY: autostart autostart-off start stop restart status logs install build test lint dev-frontend
+.PHONY: autostart autostart-off start stop restart status logs install build test lint dev-frontend push update
 
 start:
 	@deploy/run.sh start
@@ -49,3 +51,11 @@ lint:
 
 dev-frontend:  ## frontend ishlab chiqish serveri (:5173, API -> :8801)
 	cd frontend && npm run dev
+
+push:  ## barcha o'zgarishlarni commit qilib, GitHub'ga yuklash (MSG="..." bilan comment berish mumkin)
+	git add -A
+	git diff --cached --quiet || git commit -m "$${MSG:-.}"
+	git push origin HEAD
+
+update:  ## GitHub'dagi oxirgi versiyani PC'ga yuklash
+	git pull --ff-only

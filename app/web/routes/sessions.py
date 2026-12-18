@@ -423,6 +423,13 @@ def event_image(eid: int, _: CurrentUser, db: Db) -> FileResponse:
     return _file(_get_event(db, eid).image_path)
 
 
+@router.get("/events/{eid}/image/{side}", response_class=FileResponse)
+def event_side_image(eid: int, side: str, _: CurrentUser, db: Db) -> FileResponse:
+    """Hodisaning bitta kameradagi rasmi (`cashier` | `customer` tomoni)."""
+    images = (_get_event(db, eid).data or {}).get("images") or {}
+    return _file((images.get(side) or {}).get("path"))
+
+
 @router.get("/events/{eid}/clip", response_class=FileResponse)
 def event_clip(eid: int, _: CurrentUser, db: Db) -> FileResponse:
     return _file(_get_event(db, eid).clip_path)

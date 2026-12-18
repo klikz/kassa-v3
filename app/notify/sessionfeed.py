@@ -7,9 +7,9 @@ Telegram qidiruvida topiladi). Sessiya `SEPARATOR` chiziqlari orasida bitta xaba
 2. hodisa rasmlari albomi, vaqt tartibida (har guruhdan bitta rasm);
 3. kassir va mijoz kamerasi videolari bitta albomda, sessiyadan `pre_event_s` oldin boshlanib
    `post_exit_s` keyin tugaydi; yuborib bo'lmasa o'rniga sababi yoziladi;
-4. 🔴 "Sessiya tugadi" va to'liq ma'lumot: vaqt, kassir, hodisalar tartib bilan (takrorlar bitta
-   qatorda, qaysi kamera ko'rgani; bergan odam kassir bo'lmasa ogohlantirish, bu faqat ishdan
-   tashqari vaqtda bo'ladi).
+4. 🔴 "Sessiya tugadi": vaqt, kassir va hodisalar soni. Hodisalar ro'yxati takrorlanmaydi: u
+   rasmlar albomi izohida (takrorlar bitta qatorda, qaysi kamera ko'rgani; bergan odam kassir
+   bo'lmasa ogohlantirish, bu faqat ishdan tashqari vaqtda bo'ladi).
 Ko'rsatiladigan hodisalar: qo'l uchrashuvlari, mijoz stoldan olgani (yoki kassir qo'yganini
 olgani), ikki kamera tasdiqlagan kassir tomoniga o'tish va ishdan tashqari vaqtdagi hamma hodisa
 (`shown`); qolganlari panelda. Ko'rsatiladigan hodisasi yo'q sessiya zanjirga chiqmaydi.
@@ -70,7 +70,6 @@ LOOKBACK_H = 12
 RENDER_WAIT_S = 8  # oxirgi segment diskka yozilib ulgurishi uchun
 SETTLE_S = 10  # tugagandan keyin oxirgi hodisalar yozilib ulgurishi uchun
 PENDING_WAIT_S = 600  # tekshirilayotgan hodisa shundan uzoq kutilmaydi
-EVENT_LINES = 25  # xulosadagi hodisalar
 MAX_PHOTOS = 20  # hodisa rasmlari
 ALBUM_MAX = 10  # Telegram albomi chegarasi
 MONEY = {"money_transfer"}
@@ -270,11 +269,9 @@ def open_text(db: Session, s: PersonSession, person: Person | None, events: list
 
 def close_text(db: Session, s: PersonSession, events: list[Event], groups: list[list[Event]],
                panel: str = "") -> str:  # fmt: skip
-    """Zanjir oxiri: vaqt, kassir va hodisalar tartib bilan."""
+    """Zanjir oxiri: vaqt, kassir va hodisalar soni."""
     end = s.ended_at or datetime.now(UTC)
     cashier = cashier_of(db, s, events)
-    givers = {(e.data or {}).get("giver_person_id") for e in events} - {None}
-    names = {p.id: p.name for p in db.scalars(select(Person).where(Person.id.in_(givers)))}
     lines = [f"🔴 <b>Sessiya tugadi</b> {tag(s.id)}"]
     if any(e.type.value in MONEY for e in events):
         lines.append("✅ <b>Hodisa: pul oldi-berdi</b>")
@@ -286,12 +283,6 @@ def close_text(db: Session, s: PersonSession, events: list[Event], groups: list[
     if s.entered_at is not None:
         left = f", chiqdi {_clock(s.left_at)}" if s.left_at is not None else ""
         lines.append(f"Xonaga kirdi {_clock(s.entered_at)}{left}")
-    moments = [event_line(g, names) for g in groups]
-    if len(moments) > EVENT_LINES:
-        rest = len(moments) - EVENT_LINES
-        moments = [*moments[:EVENT_LINES], f"… yana {rest} ta hodisa (panelda)"]
-    if moments:
-        lines += ["Hodisalar:", *moments]
     if summary := counts(groups):
         lines.append(f"📊 {summary}")
     if panel:
@@ -300,8 +291,9 @@ def close_text(db: Session, s: PersonSession, events: list[Event], groups: list[
     return "\n".join(lines)
 
 
-def event_image(e: Event, sid: int) -> str | None:
-    """Hodisa rasmi, tegishli joyi kontur bilan (kontur ma'lumoti bo'lmasa asl rasm)."""
+def event_image(e: Event, sid: int | None) -> str | None:
+    """Hodisa rasmi, tegishli joyi kontur bilan (kontur ma'lumoti bo'lmasa asl rasm).
+    `sid` None: sessiyasiz hodisa — konturli nusxa rasm yoniga yoziladi."""
     if not e.image_path or not Path(e.image_path).is_file():
         return None
     data = e.data or {}
@@ -313,7 +305,11 @@ def event_image(e: Event, sid: int) -> str | None:
         polygons = focus.regions(e.type.value, [], (img.shape[1], img.shape[0]), at=data["at"])
     if not polygons:
         return e.image_path
-    out = _session_dir(sid) / f"event-{e.id}.jpg"
+    if sid is None:
+        day = e.at.astimezone().strftime("%Y-%m-%d")
+        out = get_settings().data_dir / "events" / day / f"marked-{e.id}.jpg"
+    else:
+        out = _session_dir(sid) / f"event-{e.id}.jpg"
     out.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(out), focus.draw(img, polygons), [cv2.IMWRITE_JPEG_QUALITY, 90])
     return str(out)
@@ -419,9 +415,11 @@ def _plan_session(db: Session, cfg, chat, s: PersonSession, now: datetime,
         pictures = [(g, p) for g in groups
                     if (p := next(filter(None, (event_image(e, s.id) for e in g)), None))
                     ][:MAX_PHOTOS]  # fmt: skip
+        givers = {(e.data or {}).get("giver_person_id") for e in events} - {None}
+        names = {p.id: p.name for p in db.scalars(select(Person).where(Person.id.in_(givers)))}
         for i in range(0, len(pictures), ALBUM_MAX):
             part = pictures[i : i + ALBUM_MAX]
-            text = "\n".join(event_line(g) for g, _ in part)
+            text = "\n".join(event_line(g, names) for g, _ in part)
             _queue(db, chat, s.id, "album", f"{text}\n{tag(s.id)}", root=root,
                    meta={"album": [p for _, p in part]})  # fmt: skip
             added += 1

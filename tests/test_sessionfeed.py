@@ -118,7 +118,7 @@ def test_thread_open_events_close_and_video(client: Client, monkeypatch, tmp_pat
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert all(r.reply_to_id == rows[0].id for r in rows[1:])
         opening, close = rows[0].text, rows[-1].text
-        assert "×2" in close and close.count("Mijoz stoldan oldi") == 2
+        assert "Hodisalar:" not in close and "stoldan oldi" not in close
         assert "Mehmon #1</b> (1-tashrif)" in opening and "Kassir: aniqlanmadi" in close
         assert "oldi-berdi" not in close and "3× stoldan olish" in close
         assert opening.startswith(f"{sessionfeed.SEPARATOR}\n🟢") and close.startswith("🔴")
@@ -333,7 +333,9 @@ def test_album_money_first_one_picture_per_group(client: Client, monkeypatch, tm
         assert "Kassir: Kassa 1" in text and "Hodisa: pul oldi-berdi" in text
         assert "1× pul oldi-berdi" in text and "2× stoldan olish" in text
         assert "stolga" not in text and "kassir tomoniga" not in text
-        assert text.index("Pul oldi-berdi") > text.index("Mijoz stoldan oldi")  # vaqt tartibida
+        assert "Hodisalar:" not in text and "Mijoz stoldan oldi" not in text
+        caption = album.text  # hodisa qatorlari faqat rasmlar izohida, vaqt tartibida
+        assert caption.index("Pul oldi-berdi") > caption.index("Mijoz stoldan oldi")
         http = httpx.Client(transport=httpx.MockTransport(up))
         for _ in range(4):
             process_queue(db, http)
@@ -529,7 +531,7 @@ def test_after_hours_session_is_sent(client: Client, monkeypatch, tmp_path):
         assert _kinds(db) == ["open", "close"]
         rows = db.query(TelegramMessage).order_by(TelegramMessage.id).all()
         assert "Ishdan tashqari vaqt" in rows[0].text
-        assert "Ishdan tashqari vaqtda odam" in rows[1].text
+        assert "1× ishdan tashqari vaqtda odam" in rows[1].text
 
 
 def test_recorded_image_used_when_frames_are_gone(tmp_path, monkeypatch):
@@ -546,8 +548,26 @@ def test_recorded_image_used_when_frames_are_gone(tmp_path, monkeypatch):
     worker = MediaWorker(None, tmp_path, tmp_path / "plog", tmp_path / "frames")
     job = Job(1, "desk_take", 100.0, 101.0, {"cashier": "cas", "customer": "cus"},
               ["customer"], {}, 0.0)  # fmt: skip
-    image, marks = worker._recorded_image(job)  # mijoz yozuvi yo'q: kassirnikidan
+    image, marks, images = worker._recorded_image(job)  # mijoz yozuvi yo'q: kassirnikidan
     assert Path(image).read_bytes() == b"jpg" and marks == []
+    assert list(images) == ["cashier"] and images["cashier"]["camera"] == "cas"
+
+
+def test_event_keeps_a_picture_of_each_camera(tmp_path, monkeypatch):
+    from app.desk import media
+    from app.desk.media import Job, MediaWorker
+
+    frames = {"cas": tmp_path / "cas.jpg", "cus": tmp_path / "cus.jpg"}
+    for cam, path in frames.items():
+        path.write_bytes(cam.encode())
+    monkeypatch.setattr(media, "nearest", lambda root, cam, t, **kw: (t, frames[cam]))
+    worker = MediaWorker(None, tmp_path, tmp_path / "plog", tmp_path / "frames")
+    job = Job(1, "desk_take", 100.0, 101.0, {"cashier": "cas", "customer": "cus"},
+              ["cashier"], {}, 0.0)  # fmt: skip
+    image, _marks, _people, ready, images = worker._image(job)
+    assert ready and set(images) == {"cashier", "customer"}
+    assert image == images["cashier"]["path"]  # asosiysi hodisani ko'rgan kameradan
+    assert Path(images["customer"]["path"]).read_bytes() == b"cus"
 
 
 def test_video_batch_respects_size_and_count(tmp_path, monkeypatch):

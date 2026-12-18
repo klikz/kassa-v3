@@ -157,3 +157,33 @@ def test_gpu_path_gives_same_picture_as_cpu(tmp_path):
             got[gpu] = next(src.frames(timeout=10)).image.astype(int)
     assert got[True].shape == got[False].shape == (180, 320, 3)
     assert np.abs(got[True] - got[False]).mean() < 4
+
+
+def test_hung_ffmpeg_is_killed_and_reconnects(monkeypatch):
+    """FFmpeg tirik, lekin kadr bermasa (2026-12-06) nazoratchi uni o'ldirib qayta ulaydi."""
+    import sys
+
+    from app.capture import source as s
+
+    w, h = 4, 2
+    # 2 ta kadr beradi, keyin stderr'ga ko'p yozib (quvur to'lmasligi kerak) abadiy osiladi
+    script = (
+        f"import sys,time; sys.stdout.buffer.write(bytes({w * h * 3 * 2})); sys.stdout.flush();"
+        "sys.stderr.write('x'*200000); sys.stderr.flush(); time.sleep(600)"
+    )
+    monkeypatch.setattr(s, "probe", lambda cfg: s.StreamInfo(w, h, 25.0, "rawvideo"))
+    cmd = [sys.executable, "-c", script]
+    monkeypatch.setattr(s, "ffmpeg_command", lambda cfg, info, gpu=False: cmd)
+    monkeypatch.setattr(s, "STALL_S", 0.5)
+    monkeypatch.setattr(s, "STALL_FIRST_S", 3.0)
+    src = VideoSource(SourceConfig(SourceKind.rtsp, "rtsp://x", hwaccel=False), max_backoff=0.1)
+    src.start()
+    try:
+        deadline = time.time() + 15
+        while src.stats.reconnects < 2 and time.time() < deadline:
+            time.sleep(0.05)
+        assert src.stats.reconnects >= 2
+        assert src.stats.frames >= 4  # har ulanishda kadr o'qildi
+        assert "kadr kelmadi" in (src.stats.last_error or "")
+    finally:
+        src.stop()

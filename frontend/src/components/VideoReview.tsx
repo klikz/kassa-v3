@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link } from 'react-router-dom'
 import { api, eventTypeLabel, type EventType } from '@/api/client'
 import { useIsAdmin } from '@/hooks/auth'
+import { useCapture } from '@/hooks/capture'
 import { fmtDate } from '@/lib/utils'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Loading, Select } from '@/components/ui'
 
@@ -85,6 +86,7 @@ function Player({ v, onPick, busy, disabled, onRetype }: { v: Video; onPick: (l:
 }
 
 export function VideoReview() {
+  const cap = useCapture()
   const isAdmin = useIsAdmin()
   const qc = useQueryClient()
   const [state, setState] = useState<'unlabeled' | 'labeled'>('unlabeled')
@@ -127,6 +129,9 @@ export function VideoReview() {
   const d = list.data
   return (
     <div className="flex flex-1 flex-col gap-3">
+      {cap && !(cap.staged_videos && cap.session_video) && (
+        <Alert>Avtomatik videolar yig'ilmayapti: {cap.session_video ? "yig'ish" : 'sessiyalar videosini saqlash'} Sozlamalarda o'chirilgan. Oldingi videolar shu yerda qoladi.</Alert>
+      )}
       <Card className="grid gap-3 p-4 text-sm sm:grid-cols-2">
         {(['hand', 'desk'] as Group[]).map((g) => (
           <div key={g} className="flex flex-wrap items-center gap-2">

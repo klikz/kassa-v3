@@ -190,6 +190,9 @@ export interface FaceSettings {
   sface_shift: number; ensemble: boolean; auto_add: boolean; max_auto_vectors: number
 }
 
+/** Sozlamalar → "Ma'lumot yig'ish va video" (`/api/settings/capture`). */
+export interface CaptureSettings { label_images: boolean; staged_videos: boolean; session_video: boolean }
+
 export interface AppearanceSettings {
   threshold: number; margin: number; reid_weight: number; color_veto: number; min_quality: number; add_quality: number
   add_max_similar: number; max_samples: number; samples_to_decide: number; memory_s: number

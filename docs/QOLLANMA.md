@@ -113,6 +113,11 @@ Notanish odam yuzi birinchi ko'rilganda "Mehmon #N" ochiladi. Bir odam ikki mart
 bo'lsa, ikkalasini belgilab **Birlashtirish**: yuzlar, sessiyalar va hodisalar bitta shaxsga
 o'tadi. **O'chirish**: yuz ma'lumotlari butunlay o'chadi, sessiyalar tarix uchun qoladi.
 
+**O'xshash yuzlar** bo'limi yuzi o'xshash juftlarni ko'rsatadi. **Bir xil**: ikkalasi "Asosiy"
+deb belgilangan shaxsga birlashtiriladi (ortga qaytarilmaydi). **Boshqa-boshqa**: ikkalasi
+alohida qoladi va bu juft qayta chiqmaydi. Egizak va qarindoshlar ham o'xshash chiqishi mumkin,
+shuning uchun rasmni bosib tekshiring.
+
 ### 3.6. Ish jadvali (`/schedule`)
 Hafta kunlari bo'yicha ish soatlari, bayramlar va ko'chirilgan ish kunlari. Jadvaldan tashqarida
 xonada odam ko'rinsa (3 s uzluksiz yoki ikki kamerada) hodisa yoziladi va 5 s dan keyin har
@@ -153,8 +158,8 @@ chizig'i bilan ajratilgan:
 1. mijoz yuzi, ostida 🟢 Sessiya boshlandi, vaqt va mijoz (nechanchi tashrif);
 2. hodisa rasmlari bitta albomda;
 3. kassir va mijoz kamerasi videolari bitta albomda;
-4. 🔴 Sessiya tugadi: vaqt, kassir, hodisalar ro'yxati (qaysi kamera ko'rgani, bergan odam kassir
-   bo'lmasa ⚠️) va hodisalar soni.
+4. 🔴 Sessiya tugadi: vaqt, kassir va hodisalar soni. Hodisalar qatorlari (qaysi kamera ko'rgani,
+   bergan odam kassir bo'lmasa ⚠️) rasmlar albomi izohida.
 
 Darhol keladigan xabarlar: ishdan tashqari vaqtda odam, begona odam kassir joyida, ishdan tashqari
 vaqtda xodimning harakati, kamera muammolari. Hodisasiz sessiya yuborilmaydi. Yuz rasmlari va videolar
@@ -194,6 +199,17 @@ sessiyadan oldin/keyin saqlanadigan qism. Uzluksiz yozuv saqlanmaydi: faqat sess
 sessiyaga bog'lanmay qolgan hodisalar, sahnalashtirilgan yozuvlar) videosi qoladi. Hodisasiz
 vaqt yozuvi bir necha daqiqadan keyin o'chiriladi.
 
+**Ma'lumot yig'ish va video** kartasi (hammasi dastlab yoqiq, o'zgarish 1 daqiqa ichida kuchga
+kiradi, oldin yig'ilgan fayllarga tegilmaydi):
+- *Rasm belgilash uchun avtomatik yig'ish* — qo'l uchrashuvida `/labeling` uchun rasm olinadi.
+- *Sahnalashtirish uchun avtomatik videolar* — stol va qo'l hodisalarining videolari
+  `/staged` → "Avtomatik videolar" ga yig'iladi (video saqlash yoqiq bo'lsagina).
+- *Sessiyalar videosini saqlash* — o'chiq bo'lsa sessiya va hodisalarda faqat rasm qoladi:
+  hodisa klipi kesilmaydi, sessiya sahifasida video o'rnida "Hodisa rasmlari" chiqadi, xom yozuv
+  faqat qo'lda sahnalashtirilgan yozuvlar uchun saqlanadi. Telegramda "Sessiya videosini
+  yuborish" yoqiq bo'lsa video baribir tayyorlanib yuboriladi, yuborilgach fayli o'chiriladi.
+  Qo'l modeli (handclip) va hodisa rasmlari ishlashda davom etadi.
+
 ## 4. O'rnatish (Ubuntu server)
 Tez ishga tushirish (systemd'siz): `make start` (barcha xizmatlar, panel http://127.0.0.1:8801),
 `make stop`, `make status`, `make logs`. Doimiy ishlash uchun systemd:
@@ -231,7 +247,7 @@ Kameralar vaqti shu serverdan olinadi (`docs/ORNATISH.md`, "Vaqt (NTP)").
 | Belgi | Nima qilish kerak |
 |---|---|
 | Kamera "Tahlil yo'q" | `systemctl status kassa-vision`, kamera tarmoqda ekanini tekshiring |
-| "Kamera uzildi / to'sildi / qotdi / surildi" | Kamerani joyida tekshiring; surilgan bo'lsa qayta kalibrlang |
+| "Kamera uzildi / to'sildi / qotdi / surildi" | Kamerani joyida tekshiring; surilgan bo'lsa qayta kalibrlang. Surilish 5 daqiqa uzluksiz saqlangandagina xabar qilinadi; bir kamera va bir tur uchun 6 soatda bitta Telegram xabari (hodisa `/events` da baribir yoziladi). Tayanch kadr `data/camhealth/<kamera>_day.jpg` / `_ir.jpg` da; qayta kalibrlash uni yangilaydi. Sozlamalar: `settings` jadvalida `camera_health` kaliti (`moved_s`, `move_frac`, `notify_cooldown_s`) |
 | Sessiyalar ochilmayapti | Sessiya faqat hodisada ochiladi (`/events` ni qarang); pol kalibrovkasi, stol zonalari va chizmadagi eshik joyini tekshiring |
 | Xodim tanilmayapti | Xodim sahifasida yuz rakurslari to'liqligini tekshiring, kerak bo'lsa yana rasm qo'shing |
 | Telegram kelmayapti | `/settings`: token, chat ruxsati; sessiyada ko'rsatiladigan hodisa borligi; bot tokeni boshqa dasturda ham ishlatilmayotgani |

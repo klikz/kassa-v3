@@ -336,3 +336,41 @@ def test_staff_suggestions_lists_long_seated_guests(client):
     assert res.status_code == 200, res.text
     assert [(x["id"], x["seat_seconds"]) for x in res.json()] == [(ids[0], 900)]
     r.delete(key)
+
+
+def test_duplicate_suggestions_distinct_and_merge(client: Client, monkeypatch, tmp_path):
+    from app.storage import faces as repo
+
+    monkeypatch.setattr(repo, "faces_dir", lambda: tmp_path)
+    client.login("admin", "admin123")
+    v = rand_vec()
+    with SessionLocal() as db:
+        persons = [Person(name=n, role=PersonRole.guest) for n in ("Mehmon #1", "Ali", "Vali")]
+        db.add_all(persons)
+        db.flush()
+        for p in persons:
+            repo.add_face(db, p.id, near(v, 0.95), quality=0.8, pose="old")
+        other = Person(name="Begona", role=PersonRole.guest)
+        db.add(other)
+        db.flush()
+        repo.add_face(db, other.id, rand_vec(), quality=0.8, pose="old")
+        db.commit()
+        guest, ali, vali = (p.id for p in persons)
+
+    def pairs():
+        r = client.get("/api/persons/duplicates")
+        assert r.status_code == 200, r.text
+        return {frozenset((x["a"]["id"], x["b"]["id"])) for x in r.json()["pairs"]}
+
+    assert pairs() == {frozenset(x) for x in ((guest, ali), (guest, vali), (ali, vali))}
+    first = client.get("/api/persons/duplicates").json()["pairs"]
+    assert all(x["a"]["id"] != guest for x in first)  # ismli shaxs asosiy bo'ladi
+
+    body = {"a_id": vali, "b_id": guest}
+    for _ in range(2):  # qayta bosilsa ham xato emas
+        assert client.post("/api/persons/duplicates/distinct", json=body).status_code == 204
+    assert pairs() == {frozenset((guest, ali)), frozenset((ali, vali))}
+    # birlashtirilganda "boshqa odam" belgisi asosiy shaxsga o'tadi
+    r = client.post(f"/api/persons/{ali}/merge", json={"source_ids": [guest]})
+    assert r.status_code == 200, r.text
+    assert pairs() == set()

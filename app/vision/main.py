@@ -368,8 +368,8 @@ class Pipeline:
                 max(f.ts for _, f in batch),
             )
         if self.health is not None:
-            for w, f in batch:
-                self.health.observe(w.camera_id, f.image)
+            for w, f, _d, _k, tracks in results:
+                self.health.observe(w.camera_id, f.image, [t.box for t in tracks])
         if self.live is not None:
             self.live.publish([(w.camera_id, f.image, tracks) for w, f, _d, _k, tracks in results])
         if pipe is not None:
@@ -770,6 +770,7 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
         from app.vision.staffstage import StaffStage
 
         staff = StaffStage(appearance, floor, redis, None if args.no_db else SessionLocal)
+    from app.config import get_settings
     from app.logic.ignorezones import IgnoreZones
     from app.vision.afterhours import AfterHoursStage
     from app.vision.healthstage import HealthStage
@@ -779,7 +780,11 @@ def main() -> None:  # pragma: no cover - GPU va kamera talab qiladi
 
     ignore = IgnoreZones(None if args.no_db else SessionLocal)
     health = HealthStage(
-        [w.camera_id for w in workers], None if args.no_db else SessionLocal, redis, ignore=ignore
+        [w.camera_id for w in workers],
+        None if args.no_db else SessionLocal,
+        redis,
+        ignore=ignore,
+        data_dir=get_settings().data_dir,
     )
     activator = None if sessions is None else sessions.activate
     after = AfterHoursStage(None if args.no_db else SessionLocal, models=model_versions,

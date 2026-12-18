@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Check, KeyRound, RefreshCw, Save, Send, Trash2, Users } from 'lucide-react'
-import { api, type AppearanceSettings, type FaceSettings } from '@/api/client'
+import { api, type AppearanceSettings, type CaptureSettings, type FaceSettings } from '@/api/client'
 import { Alert, Badge, Button, Card, Empty, ErrorState, Input, Label, Loading, PageHeader, Select } from '@/components/ui'
 import { useIsAdmin } from '@/hooks/auth'
+import { CAPTURE_KEY } from '@/hooks/capture'
 import { fmtDate } from '@/lib/utils'
 
 interface TelegramOut {
@@ -64,6 +65,7 @@ export default function Settings() {
             {q.data.has_token && <Chats bot={q.data.bot_username} />}
           </>
         )}
+        <CaptureCard />
         <FaceCard />
         <AppearanceCard />
         <DeskCard />
@@ -126,6 +128,43 @@ function BotCard({ data }: { data: TelegramOut }) {
         </div>
       )}
       {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+    </Card>
+  )
+}
+
+function CaptureCard() {
+  const q = useQuery({ queryKey: CAPTURE_KEY, queryFn: () => api<CaptureSettings>('/api/settings/capture') })
+  if (q.isPending) return <Card className="p-5"><Loading /></Card>
+  if (q.isError) return <Card className="p-5"><ErrorState error={q.error} onRetry={() => q.refetch()} /></Card>
+  return <CaptureForm key={JSON.stringify(q.data)} data={q.data} />
+}
+
+function CaptureForm({ data }: { data: CaptureSettings }) {
+  const qc = useQueryClient()
+  const [f, setF] = useState(data)
+  const save = useMutation({
+    mutationFn: () => api<CaptureSettings>('/api/settings/capture', { method: 'PUT', json: f }),
+    onSuccess: (d) => qc.setQueryData(CAPTURE_KEY, d),
+  })
+  const row = (k: keyof CaptureSettings, title: string, hint: string) => (
+    <div>
+      <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.checked })} /> {title}</label>
+      <p className="ml-6 text-xs text-zinc-500">{hint}</p>
+    </div>
+  )
+  return (
+    <Card className="space-y-4 p-5">
+      <h2 className="font-semibold">Ma'lumot yig'ish va video</h2>
+      <div className="space-y-3">
+        {row('label_images', "Rasm belgilash uchun avtomatik yig'ish", "Har qo'l uchrashuvida kassa kameralaridan rasm olinadi (Rasm belgilash sahifasi).")}
+        {row('staged_videos', 'Sahnalashtirish uchun avtomatik videolar', f.session_video
+          ? "Stol va qo'l hodisalarining videolari Sahnalashtirish → Avtomatik videolar ga yig'iladi."
+          : "Video saqlash o'chiq — hodisa klipi bo'lmagani uchun videolar yig'ilmaydi.")}
+        {row('session_video', 'Sessiyalar videosini saqlash', "O'chiq bo'lsa sessiya va hodisalarda faqat rasm qoladi. Telegram videosi (yoqilgan bo'lsa) yuborilgach o'chiriladi.")}
+      </div>
+      <p className="text-xs text-zinc-500">Oldin yig'ilgan rasm va videolarga tegilmaydi. O'zgarish 1 daqiqa ichida kuchga kiradi.</p>
+      {save.isError && <Alert tone="red">{save.error.message}</Alert>}
+      <Button onClick={() => save.mutate()} loading={save.isPending}><Save className="size-4" /> Saqlash</Button>
     </Card>
   )
 }
@@ -341,7 +380,7 @@ function VisionCard() {
 }
 
 interface DeskSettings {
-  customer_min_s: number; leave_s: number; return_s: number; min_session_s: number; customer_near_m: number
+  customer_min_s: number; leave_s: number; return_s: number; min_session_s: number; customer_near_m: number; customer_reach_m: number
   contact_ratio: number; meet_min_s: number; meet_gap_s: number; cross_min_s: number; stranger_s: number; log_keep_days: number
 }
 
@@ -350,6 +389,7 @@ const DESK_FIELDS: Field<DeskSettings>[] = [
   ['leave_s', "Shuncha ko'rinmasa yopiladi (s)", '', 1],
   ['return_s', 'Shu ichida qaytsa davom etadi (s)', '', 5],
   ['customer_near_m', 'Stol chetidan shuncha yaqin: mijoz (m)', '', 0.1],
+  ['customer_reach_m', "Mijoz qo'li stolga yetadigan masofa (m)", "Mijoz kamerasida undan uzoq turgan mijozga stoldan olish yozilmaydi", 0.1],
   ['contact_ratio', "Qo'llar yaqinligi (yelka eniga nisbatan)", '', 0.01],
   ['meet_min_s', 'Uchrashuv kamida (s)', '', 0.05],
   ['meet_gap_s', 'Uchrashuvdagi uzilish (s)', '', 0.05],
